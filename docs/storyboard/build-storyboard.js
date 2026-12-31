@@ -105,6 +105,7 @@ page({
     '<div class="panel"><h3>Visual, multimodal replies</h3><p>Through <b>MCP Apps</b> (<code class="inl">ui://</code> views), key answers render cards and charts right inside chat: multi-goal dashboards, FTP and weight trends, weekly calendars, logged-ride receipts, paired with concise coach prose.</p></div>' +
     '</div>' +
     '<div class="panel"><div class="ph"><h3>Push and pull</h3><span class="pill">Chat + email</span></div><p>Riders can ask anything anytime (<i>"how\'s my FTP?"</i>, <i>"only have 40 minutes today"</i>), and the coach reaches out on its own with a morning brief, timely insights, and periodic chart emails from a generic app address.</p></div>' +
+    '<div class="panel"><div class="ph"><h3>Local rides, on the rider\'s terms</h3><span class="pill">City · events · search</span></div><p>Onboarding asks for the rider\'s city only, never a street address. Any ride the rider names, from a club or solo, can go on the plan, with lighter days before it and a personal day-before brief that uses the local forecast. When the rider asks <i>"find rides near me"</i>, the chat app\'s web search returns a few nearby rides ranked by fit with the plan. PedalBuddy never registers, cancels, or messages anyone for the rider.</p></div>' +
     '<div class="note-box"><div class="nb-h"><span>GROUNDED IN RESEARCH</span></div>Built on <b>docs/research/cycling-coaching-market-research.md</b> and <b>docs/research/nutrition-and-sleep.md</b>, and follows the conversational, visual-card MCP design patterns proven in RightAge (BioAge).</div>'
 });
 
@@ -128,7 +129,7 @@ page({
 });
 
 page({
-  kicker: 'Personas & Journey', title: 'Three riders, fifteen scenes', badge: 'Overview', tone: 'cyan',
+  kicker: 'Personas & Journey', title: 'Three riders, sixteen scenes', badge: 'Overview', tone: 'cyan',
   caption: 'The same coach serves a long-distance rider, an amateur racer, and an elite rider with a human coach, without clutter.',
   body: '<table class="t"><tr><th style="width:20%">Rider</th><th style="width:27%">Active goals</th><th style="width:25%">Involvement & style</th><th>Data sources</th></tr>' +
     '<tr><td><b>Kaushik</b><br>46, Redmond, WA, working parent, doesn\'t race<br><span style="color:#8ca3b3">Long-distance / event + weight & health</span></td><td><b>Primary:</b> finish 2-day STP (206 mi, Jul 18–19)<br>Lose 5 lb (185 → 180 lb)<br>Raise FTP 180 → 210 W<br>5 long rides (50+ mi) in 5 weeks</td><td><b>Day-by-day adaptive</b><br><i>Recommend for me</i> → Polarized Weekend-Anchor + midweek 30/15</td><td>30/15 iOS app, Garmin Edge, Withings scale, manual chat logs; pushes 30/15 rides to Strava</td></tr>' +
@@ -136,10 +137,10 @@ page({
     '<tr><td><b>Devon</b><br>27<br><span style="color:#8ca3b3">Cat 1 domestic team rider with a human coach</span></td><td><b>Primary:</b> peak for July regional stage race (plan owned by human coach)<br>Late-race durability after 2,500 kJ & race-day fueling</td><td><b>Analytics & co-pilot mode</b><br>Defers all workout changes to human coach</td><td>Intervals.icu (read-only), WHOOP, manual debrief notes</td></tr>' +
     '</table>' +
     '<div class="journey">' +
-    '<div class="jphase"><div class="ph"><h3>Phase 1 · Connect, onboard & set goals</h3><span class="pill">Scenes 1–3</span></div><div class="jgrid"><div><b>1</b> First connect & one-tap consent</div><div><b>2</b> Under-3-minute questionnaire & plan-style choice</div><div><b>3</b> Multiple goals & first weekly plan</div><div><b>6</b> Linking automatic data sources</div></div></div>' +
-    '<div class="jphase"><div class="ph"><h3>Phase 2 · Everyday coaching loop</h3><span class="pill">Scenes 4–8</span></div><div class="jgrid"><div><b>4</b> Morning brief, day-type fueling & sleep</div><div><b>5</b> Plain-language manual ride log</div><div><b>7</b> 30/15 session synced & posted to Strava</div><div><b>8</b> "How am I doing?" status & trend charts</div></div></div>' +
-    '<div class="jphase"><div class="ph"><h3>Phase 3 · Insights, setbacks & emails</h3><span class="pill">Scenes 9–11</span></div><div class="jgrid"><div><b>9</b> Goal conflict: weight loss vs. peak build</div><div><b>10</b> Weekly insight email with charts</div><div><b>11</b> Missed days & calm welcome back</div><div></div></div></div>' +
-    '<div class="jphase"><div class="ph"><h3>Phase 4 · Racers, event day & control</h3><span class="pill">Scenes 12–15</span></div><div class="jgrid"><div><b>12</b> Maya\'s race-week taper & openers</div><div><b>13</b> Devon\'s co-pilot alongside a human coach</div><div><b>14</b> STP weekend & what comes next</div><div><b>15</b> Preferences, export & two-step deletion</div></div></div>' +
+    '<div class="jphase"><div class="ph"><h3>Phase 1 · Connect, onboard & set goals</h3><span class="pill">Scenes 1–3</span></div><div class="jgrid"><div><b>1</b> First connect & one-tap consent</div><div><b>2</b> Under-3-minute questionnaire, city & plan style</div><div><b>3</b> Multiple goals & first weekly plan</div><div><b>7</b> Linking automatic data sources</div></div></div>' +
+    '<div class="jphase"><div class="ph"><h3>Phase 2 · Everyday coaching loop</h3><span class="pill">Scenes 4–9</span></div><div class="jgrid"><div><b>4</b> Morning brief, day-type fueling & sleep</div><div><b>5</b> Plain-language manual ride log</div><div><b>6</b> Local rides: find rides near me & day-before brief</div><div><b>8</b> 30/15 session synced & posted to Strava</div><div><b>9</b> "How am I doing?" status & trend charts</div><div></div></div></div>' +
+    '<div class="jphase"><div class="ph"><h3>Phase 3 · Insights, setbacks & emails</h3><span class="pill">Scenes 10–12</span></div><div class="jgrid"><div><b>10</b> Goal conflict: weight loss vs. peak build</div><div><b>11</b> Weekly insight email with charts</div><div><b>12</b> Missed days & calm welcome back</div><div></div></div></div>' +
+    '<div class="jphase"><div class="ph"><h3>Phase 4 · Racers, event day & control</h3><span class="pill">Scenes 13–16</span></div><div class="jgrid"><div><b>13</b> Maya\'s race-week taper & openers</div><div><b>14</b> Devon\'s co-pilot alongside a human coach</div><div><b>15</b> STP weekend & what comes next</div><div><b>16</b> Preferences, export & two-step deletion</div></div></div>' +
     '</div>' +
     '<div class="note-box"><div class="nb-h"><span>HOW TO READ EACH SCENE</span></div>Each scene shows the rider\'s message or trigger, the MCP tool call(s) the chat app makes (illustrative names), the visual card, and the coach\'s reply. All numbers are storyboard illustrations, not real rider data.</div>'
 });
@@ -171,7 +172,7 @@ page({
     '</div>' +
     chat({ compact: true, messages:
       bot('<p>You\'re connected, and I can see your 30/15 Coach history (last FTP: <b>180 W</b>). Let\'s set up your coaching profile. It takes under 3 minutes.</p>' +
-        '<p><b>Quick basics to start:</b><br>1. What are you riding toward right now? (You can list more than one goal.)<br>2. How many days and hours can you realistically ride in a normal week, and which days work best for longer rides?<br>3. What gear or apps do you use (trainer, Garmin/Wahoo, smart scale, wearables, or none)?</p>', 'PedalBuddy connected · get_progress') }) +
+        '<p><b>Quick basics to start:</b><br>1. What are you riding toward right now? (You can list more than one goal.)<br>2. How many days and hours can you realistically ride in a normal week, and which days work best for longer rides?<br>3. What gear or apps do you use (trainer, Garmin/Wahoo, smart scale, wearables, or none)?<br>4. What city do you ride from? City only is enough; no street address needed.</p>', 'PedalBuddy connected · get_progress') }) +
     '<div class="side-note"><b>Behind the scenes:</b> one tap issues an OAuth 2.1 PKCE token, saves the browser timezone (America/Los_Angeles), and sends a security notice email ("Claude was connected to your PedalBuddy account"). PedalBuddy and the 30/15 Coach app share one account, so past 30/15 sessions are visible right away. An empty profile gets text only, with no empty charts.</div>'
 });
 
@@ -180,9 +181,10 @@ page({
   scene: 2, kicker: 'Scene 2 · Questionnaire & Plan Style', title: 'Answer in plain English, then confirm a prefilled setup', badge: 'Kaushik · Claude', tone: 'mint',
   caption: 'Instead of a 30-field form, the rider answers a few basics and gets a suggested setup to confirm or tweak in one reply. The rider picks the plan style and training approach; no single philosophy is pushed.',
   body: chat({ compact: true, messages:
-    user('"Main goal is finishing the 2-day STP (206 miles) on July 18–19. I\'d also like to lose 5 pounds (I\'m around 185 lb now) and bump my FTP from 180 to 210 W. I don\'t race. I can ride 4 days a week, about 6–7 hours total, with Saturday or Sunday for a long ride. I have a smart trainer with the 30/15 app, a Garmin Edge, and a Withings scale."') +
+    user('"Main goal is finishing the 2-day STP (206 miles) on July 18–19. I\'d also like to lose 5 pounds (I\'m around 185 lb now) and bump my FTP from 180 to 210 W. I don\'t race. I can ride 4 days a week, about 6–7 hours total, with Saturday or Sunday for a long ride. I ride from Redmond, WA. I have a smart trainer with the 30/15 app, a Garmin Edge, and a Withings scale."') +
     bot(card(
       top('Suggested coaching setup', 'Confirm or tweak in 1 reply') +
+      '<div class="mc-row"><span class="k">City</span><span class="v">Redmond, WA · city only, no street address</span></div>' +
       '<div class="grp"><div class="grp-l">How hands-on should I be?</div><div class="chips"><span class="chip">Full week-by-week plan</span><span class="chip on">✓ Day-by-day adaptive · suggested</span><span class="chip">Light weekend-only check-ins</span><span class="chip">Gentle pings</span><span class="chip">Co-pilot (you have a coach)</span></div></div>' +
       '<div class="grp"><div class="grp-l">Training style</div><div class="chips"><span class="chip on">✓ Recommend for me → Polarized</span><span class="chip">Pyramidal</span><span class="chip">Sweet spot</span><span class="chip">Time-crunched HIIT (30/15)</span><span class="chip">Traditional base</span><span class="chip">Hard/easy</span></div><div class="opt"><span class="d">Suggestion: Weekend-Anchor + midweek 30/15. Mostly easy Zone 2, plus 1–2 hard days.</span></div></div>' +
       '<div class="grp"><div class="grp-l">Brief & mail</div>' +
@@ -191,7 +193,7 @@ page({
         '<div class="opt"><span class="box on">✓</span><span>Weekly insight email with charts</span></div>' +
         '<div class="opt"><span class="box"></span><span>Weekly cycling news & video digest (Sunday email)</span></div></div>',
       '', 'width:470px') +
-    '<p style="margin-top:8px">Got it. I saved your schedule and gear. Based on 6–7 hours a week and an STP target, I\'ve prefilled a starting setup above: <b>day-by-day adaptive</b> coaching with a <b>Polarized Weekend-Anchor</b> style (easy midweek miles, one 30/15 session for FTP, and a progressive weekend long ride), plus a 7:00 AM brief and weekly chart email.</p><p>Does that look right, or do you want to change anything, like the plan style or training approach?</p>',
+    '<p style="margin-top:8px">Got it. I saved your schedule, city, and gear. Based on 6–7 hours a week and an STP target, I\'ve prefilled a starting setup above: <b>day-by-day adaptive</b> coaching with a <b>Polarized Weekend-Anchor</b> style (easy midweek miles, one 30/15 session for FTP, and a progressive weekend long ride), plus a 7:00 AM brief and weekly chart email.</p><p>Does that look right, or do you want to change anything, like the plan style or training approach?</p>',
     'set_profile · saved immediately') })
 });
 
@@ -225,7 +227,7 @@ page({
 // Scene 4
 page({
   scene: 4, kicker: 'Scene 4 · Morning Brief', title: 'A 7:00 AM brief: today\'s ride, yesterday, fuel and sleep', badge: 'Scheduled · Claude', tone: 'cyan',
-  caption: 'The scheduled brief leads with today\'s session and a summary of yesterday, adds fueling and sleep for the day type, and checks goal progress. The cycling-world digest is not part of the morning brief; it arrives weekly in the Sunday insight email (Scene 10).',
+  caption: 'The scheduled brief leads with today\'s session and a summary of yesterday, adds fueling and sleep for the day type, and checks goal progress. The cycling-world digest is not part of the morning brief; it arrives weekly in the Sunday insight email (Scene 11).',
   body: '<div class="cols-chat" style="grid-template-columns:.62fr 1.38fr">' +
     '<div class="stack"><div class="lbl2">1 · Phone notification · 7:00 AM</div>' +
       '<div class="lock-phone"><div class="lock-time">7:00</div><div class="lock-date">Tuesday, Jan 5</div><div class="lock-notif"><div class="ln-icon" style="background:#06121a;color:#3dd6f5">P</div><div class="ln-body"><div class="ln-top"><b>Claude</b><span>now</span></div><div class="ln-msg">Your PedalBuddy morning brief is ready: 30/15 day, hard-day fueling.</div></div></div></div>' +
@@ -268,9 +270,75 @@ page({
     '<div class="panel"><h3>Corrections</h3><p>"Actually it was 58 miles" updates the matching record in one line instead of creating a duplicate.</p></div></div>'
 });
 
-// Scene 6
+
+// Scene 6a · Local rides: find rides near me
+const rideCard = (n, name, meta, fit, best) =>
+  '<div style="display:flex;gap:9px;padding:7px 9px;border-radius:10px;border:1px solid ' + (best ? 'rgba(61,214,245,.55)' : 'rgba(255,255,255,.09)') + ';background:' + (best ? 'rgba(61,214,245,.08)' : 'rgba(255,255,255,.03)') + '">' +
+  '<div style="font-weight:700;color:' + (best ? '#7ae4fa' : '#9fb4c2') + ';font-size:12px;width:14px">' + n + '</div>' +
+  '<div style="flex:1"><div style="display:flex;justify-content:space-between;gap:8px"><span style="color:#fff;font-weight:600;font-size:12px">' + name + '</span>' + (best ? '<span class="chip on">Best fit for your plan</span>' : '') + '</div>' +
+  '<div class="mc-sub">' + meta + '</div><div style="font-size:11px;color:#dce8f0;margin-top:2px">' + fit + ' <span class="lnk" style="color:#7ae4fa">Source page →</span></div></div></div>';
 page({
-  scene: 6, kicker: 'Scene 6 · Automatic Sync', title: 'Link Garmin and Withings once; rides, sleep and weight flow in', badge: 'Kaushik & Maya · Claude', tone: 'cyan',
+  scene: 6, kicker: 'Scene 6 · Local Rides', title: '"Find rides near me this Saturday"', badge: 'Kaushik · Claude + web search', tone: 'cyan',
+  caption: 'On request, the chat app searches the web for the rider\'s saved city and reads club and event pages. PedalBuddy ranks a few rides by fit with the plan. Search is read-only: it never registers or cancels, and the rider confirms details on the linked page. Rides shown are illustrative.',
+  body: chat({ compact: true, messages:
+    user('"Find rides near me this Saturday."') +
+    bot(card(
+      top('Rides near Redmond · Sat Jan 16', 'Illustrative rides') +
+      rideCard(1, 'Eastside endurance ride · 52 mi', 'Sat 8:00 AM · steady pace · ~1,900 ft climbing · Marymoor Park', 'Fits your Saturday long ride (50+ mi).', true) +
+      rideCard(2, 'Sammamish social loop · 32 mi', 'Sat 9:00 AM · relaxed pace · ~1,100 ft · Redmond', 'Shorter than your planned long ride.', false) +
+      rideCard(3, 'Foothills century · 100 mi', 'Sat 7:00 AM · brisk pace · ~5,400 ft · Issaquah', 'A big step up from your longest ride (60 mi).', false) +
+      '<div class="mc-sub">Details come from each ride\'s own page. Check the linked page before you go.</div>',
+      '', 'width:500px') +
+    '<p style="margin-top:8px">I found three rides near Redmond this Saturday. The <b>52-mile eastside endurance ride</b> is the best fit: it\'s steady-paced and matches the long ride in your plan, so it would count toward your <b>5 long rides</b>. The 32-mile social loop is a nice easy day if your legs are tired, and the 100-mile century is a big jump this early in the build.</p><p>Details come from each ride\'s own page, so check the linked page for the start time and meeting point. Want me to add one to your plan?</p>',
+    'web search · get_plan · read-only') }) +
+    '<div class="grid2"><div class="panel"><h3>How the search works</h3><p>Claude\'s own web search looks for rides near the saved city, <b>Redmond, WA</b>. PedalBuddy supplies the city, goals, and this week\'s plan so results are ranked by fit. A PedalBuddy <code class="inl">find_rides</code> tool with a paid search service comes only if results are uneven across apps.</p></div>' +
+    '<div class="panel"><h3>Limits, said plainly</h3><p>Results are only as good as each club\'s page. Coverage is strong in big cities and thin in small towns. No per-club scrapers, no stored copies of club calendars, and no logins.</p></div></div>'
+});
+
+// Scene 6b · Local rides: add to plan and day-before brief
+page({
+  scene: 6, kicker: 'Scene 6 · Local Rides', title: 'Add the ride to the plan, with lighter days before it', badge: 'Kaushik · Claude', tone: 'mint',
+  caption: 'One general event tool puts any ride the rider names on the plan, from a search result, a pasted link, or a description. The day before, a personal brief covers the forecast, target pace, fueling for the rider\'s weight and the ride\'s length, and dinner. Afterward the ride is credited to goals.',
+  body: chat({ compact: true, messages:
+      user('"Add the 52-mile ride on Saturday."') +
+      bot(card(
+        top('Week 3 · Saturday ride added', 'add_event') +
+        weekTable([
+          ['Thu', 'Easy Zone 2 + cadence', '60m', 'mod', 'Moderate'],
+          ['Fri', 'Easy spin (lighter)', '40m', 'easy', 'Easy day'],
+          ['Sat', '<b>Event:</b> Eastside endurance ride · 52 mi · 8:00 AM · Marymoor Park', '', 'long', 'Long day'],
+          ['Sun', 'Rest or optional 30m spin', '', 'easy', 'Easy day'],
+        ]) +
+        '<div class="mc-sub">Day-before brief: Friday 6:00 PM, with the forecast</div>',
+        '', 'width:100%') +
+      '<p style="margin-top:6px">Added the <b>52-mile ride on Saturday at 8:00 AM</b> from Marymoor Park. I made Friday a lighter 40-minute spin so your legs are fresh. I\'ll send your day-before brief on Friday evening.</p>',
+      'add_event') }) +
+    '<div class="grid2"><div class="panel"><h3>Any ride, by link or in words</h3><p>"Add this ride: &lt;link&gt;" or "I\'m doing a solo century from Redmond on March 6, starting at 7." The chat app reads the page, and <code class="inl">add_event</code> takes the same date, start time, distance, climbing, and start location. Works in any city, with no code per club.</p></div>' +
+    '<div class="panel"><h3>Lighter days before</h3><p>Friday becomes an easy 40-minute spin, and Sunday stays a rest day, so Saturday\'s 52 miles land on fresh legs.</p></div></div>'
+});
+
+// Scene 6c · Local rides: day-before brief
+page({
+  scene: 6, kicker: 'Scene 6 · Local Rides', title: 'The day-before brief: forecast, pace, fueling, dinner', badge: 'Kaushik · Claude', tone: 'cyan',
+  caption: 'The evening before a planned ride, a scheduled read-only brief uses the saved city for the local forecast and daylight, and gives a target pace, fueling for the rider\'s weight and the ride\'s length, and dinner the night before. Afterward the ride is logged and credited to goals.',
+  body: chat({ compact: true, messages:
+      bot(card(
+        top('Day-before brief · tomorrow, Sat Jan 16', 'Illustrative forecast') +
+        '<div class="mc-h" style="font-size:13.5px">Eastside endurance ride · 52 mi · 8:00 AM</div>' +
+        '<div class="mc-sub">Start: Marymoor Park, Redmond</div>' +
+        '<div class="mc-row"><span class="k">Forecast</span><span class="v">41°F, light rain early, drying by 10 AM<br>SW wind 8 mph · sunset 4:52 PM</span></div>' +
+        '<div class="mc-row"><span class="k">Pace</span><span class="v">Steady, conversational · about 3.5–4 hours</span></div>' +
+        '<div class="mc-row"><span class="k">Fueling</span><span class="v">60–75 g carbs/hour · carb mix in both bottles + a snack each hour</span></div>' +
+        '<div class="mc-row"><span class="k">Tonight</span><span class="v">Carb-rich dinner · lay out rain jacket, lights, and bottles</span></div>',
+        '', 'width:440px') +
+      '<p style="margin-top:6px">Tomorrow\'s ride starts at <b>8:00 AM</b>. Expect <b>41°F and light rain early</b>, so bring a rain jacket and lights. Keep it steady, and aim for <b>60–75 g of carbs per hour</b>.</p>',
+      'get_today_brief · read-only') }) +
+    '<div class="panel"><h3>Afterward: logged and credited</h3><p>When the ride syncs from Garmin or Kaushik says "Did the 52-mile ride, 3h 40m", PedalBuddy matches it to the planned event and credits it: <b>long rides (50+ mi): 3 of 5</b>.</p></div></div>'
+});
+
+// Scene 7
+page({
+  scene: 7, kicker: 'Scene 7 · Automatic Sync', title: 'Link Garmin and Withings once; rides, sleep and weight flow in', badge: 'Kaushik & Maya · Claude', tone: 'cyan',
   caption: 'Automatic data removes typing. Each source shows its direction: reads come from Garmin, Intervals.icu, scales and wearables; Strava is upload-only.',
   body: chat({ messages:
     user('"Connect my Garmin and Withings scale so I don\'t have to type weight and outdoor rides."') +
@@ -286,13 +354,13 @@ page({
       '', 'width:470px') +
     '<p style="margin-top:8px">Tap the Garmin and Withings links above to authorize them. Once linked, outdoor rides, sleep, and morning weigh-ins flow in automatically and deduplicate against anything you log by hand. If you also want your indoor 30/15 sessions posted to Strava for friends, we can link Strava upload-only anytime.</p>',
     'connect_source') }) +
-    '<div class="panel"><h3>How Strava is handled</h3><p>Strava\'s API agreement prohibits feeding Strava API data into third-party AI models, so PedalBuddy does <b>not</b> pull rides from Strava into the coaching backend. Riders connect Garmin or Intervals.icu, log in chat, or, if they use Strava\'s official connector in Claude, let Claude pass a user-approved summary into chat. Sending 30/15 rides <i>to</i> Strava is Scene 7.</p></div>' +
+    '<div class="panel"><h3>How Strava is handled</h3><p>Strava\'s API agreement prohibits feeding Strava API data into third-party AI models, so PedalBuddy does <b>not</b> pull rides from Strava into the coaching backend. Riders connect Garmin or Intervals.icu, log in chat, or, if they use Strava\'s official connector in Claude, let Claude pass a user-approved summary into chat. Sending 30/15 rides <i>to</i> Strava is Scene 8.</p></div>' +
     '<div class="variant-note"><b>Decision (confirmed Dec 31, 2026):</b> Intervals.icu is the first automatic ride integration, with the Garmin partner program application filed in parallel. Phone health stores (Apple Health, Health Connect) come later through the 30/15 mobile app, since a web server cannot read them directly.</div>'
 });
 
-// Scene 7
+// Scene 8
 page({
-  scene: 7, kicker: 'Scene 7 · 30/15 Ride to Strava', title: 'A finished 30/15 session syncs in and posts to Strava for friends', badge: 'Kaushik · 30/15 app → Strava', tone: 'mint',
+  scene: 8, kicker: 'Scene 8 · 30/15 Ride to Strava', title: 'A finished 30/15 session syncs in and posts to Strava for friends', badge: 'Kaushik · 30/15 app → Strava', tone: 'mint',
   caption: 'The 30/15 Coach app and PedalBuddy share one account, so the session appears without export. With "Post 30/15 rides to Strava" on, it is uploaded so riding buddies can see it and give kudos.',
   body: chat({ messages:
     '<div class="msg-a"><div class="a-head" style="color:#8a8178">Earlier · 30/15 Coach app on the trainer</div><div class="a-body"><p>Rønnestad 30/15 session completed: 3×13 (30s hard / 15s easy). Saved to the shared account and queued for Strava upload.</p></div></div>' +
@@ -310,7 +378,7 @@ page({
     '<div class="side-note"><b>Upload only.</b> The server sends the .FIT file or activity summary to Strava (<code class="inl">POST /uploads</code>) through <code class="inl">share_activity</code>. Nothing is read back from Strava into the coach.</div>'
 });
 
-// Scene 8
+// Scene 9
 const ftpChart = lineChart({ x: [0, 60], y: [172, 216], yticks: [180, 195, 210], target: 210, targetLabel: '210 W',
   segments: [[[0, 180], [10, 180], [20, 181]], [[27, 183], [36, 186], [45, 190], [60, 192]]],
   xlabels: [[0, 'Dec 16'], [20, 'Jan 5'], [40, 'Jan 25'], [60, 'Feb 14']] });
@@ -318,7 +386,7 @@ const wtChart = lineChart({ x: [0, 60], y: [178.5, 187], yticks: [180, 183, 186]
   segments: [[[0, 185.2], [8, 185.0], [18, 184.2]], [[40, 183.3], [50, 182.9], [60, 182.6]]], gap: [20, 38],
   xlabels: [[0, 'Dec 16'], [20, 'Jan 5'], [40, 'Jan 25'], [60, 'Feb 14']] });
 page({
-  scene: 8, kicker: 'Scene 8 · "How Am I Doing?"', title: 'Status across every goal, plus FTP and weight trends', badge: 'Kaushik · Claude', tone: 'mint',
+  scene: 9, kicker: 'Scene 9 · "How Am I Doing?"', title: 'Status across every goal, plus FTP and weight trends', badge: 'Kaushik · Claude', tone: 'mint',
   caption: 'A pull question gets a multimodal answer: a multi-goal status card and trend charts with real gaps (missing days stay empty, never invented) and plain dates.',
   body: chat({ compact: true, messages:
     user('"How am I doing across all my goals? Show me my FTP and weight trends."') +
@@ -339,9 +407,9 @@ page({
     '<div class="side-note"><b>Same pattern for single questions.</b> "How\'s my FTP?" returns just the FTP chart card and two sentences. Any stored metric (weekly hours, sleep, HRV, long-ride count) can be charted over any range.</div>'
 });
 
-// Scene 9
+// Scene 10
 page({
-  scene: 9, kicker: 'Scene 9 · Goal Conflict', title: 'When losing weight starts to fight the STP build', badge: 'Kaushik · Proactive insight', tone: 'pink',
+  scene: 10, kicker: 'Scene 10 · Goal Conflict', title: 'When losing weight starts to fight the STP build', badge: 'Kaushik · Proactive insight', tone: 'pink',
   caption: 'A push insight spots under-fueling during peak volume and offers a rebalance that protects the primary goal. The rider decides; the coach never shames.',
   body: chat({ messages:
     user('"My legs felt dead on today\'s 30/15, barely finished Set 2. What\'s going on?"') +
@@ -362,12 +430,12 @@ page({
     '<div class="side-note"><b>Also pushed:</b> the same insight can arrive inside the morning brief before the rider asks, as a calm heads-up rather than a warning.</div>'
 });
 
-// Scene 10
+// Scene 11
 const m1 = lineChart({ w: 200, h: 78, x: [0, 20], y: [174, 214], yticks: [180, 210], target: 210, targetLabel: '210', segments: [[[0, 180], [4, 182], [8, 186], [12, 192], [16, 195], [20, 198]]], xlabels: [[0, 'Jan'], [20, 'May']] });
 const m2 = lineChart({ w: 200, h: 78, x: [0, 20], y: [178.5, 186.5], yticks: [180, 185], target: 180, targetLabel: '180', color: '#3dd6f5', segments: [[[0, 185], [4, 184.2], [8, 183.1], [12, 182.4]], [[15, 181.6], [20, 181.2]]], xlabels: [[0, 'Jan'], [20, 'May']] });
 const m3 = bars([5.5, 5.8, 6.4, 6.1, 6.9, 7.2, 6.6, 7.4], ['', '', '', '', '', '', '', ''], { w: 200, h: 78 });
 page({
-  scene: 10, kicker: 'Scene 10 · Insight Email', title: 'Sunday insight email with trend charts, from a generic address', badge: 'Email', tone: 'cyan',
+  scene: 11, kicker: 'Scene 11 · Insight Email', title: 'Sunday insight email with trend charts, from a generic address', badge: 'Email', tone: 'cyan',
   caption: 'The weekly email shows charts for the metrics tied to the rider\'s own goals, a goal snapshot, and one focus for next week. A short daily email covers the brief if chat wasn\'t opened.',
   body: '<div class="cols-chat" style="grid-template-columns:1.5fr .5fr">' +
     '<div class="stack"><div class="lbl2">Weekly insight email · Sunday 6:00 PM</div>' +
@@ -399,9 +467,9 @@ page({
     '</div></div>'
 });
 
-// Scene 11
+// Scene 12
 page({
-  scene: 11, kicker: 'Scene 11 · Missed Days', title: 'Back from a work trip: no broken streak, no guilt', badge: 'Kaushik · Claude', tone: 'mint',
+  scene: 12, kicker: 'Scene 12 · Missed Days', title: 'Back from a work trip: no broken streak, no guilt', badge: 'Kaushik · Claude', tone: 'mint',
   caption: 'After five quiet days the coach welcomes the rider back, offers an optional one-line catch-up, and reshuffles the weekend so missed hours aren\'t crammed into Sunday.',
   body: chat({ messages:
     bot(card(
@@ -420,9 +488,9 @@ page({
     '<div class="side-note">If the rider stays quiet for several days, one calm welcome-back email may go out. Never a nag sequence.</div>'
 });
 
-// Scene 12
+// Scene 13
 page({
-  scene: 12, kicker: 'Scene 12 · Racer\'s Taper', title: 'Maya\'s race-week taper and Saturday openers', badge: 'Maya · Week-by-week plan', tone: 'cyan',
+  scene: 13, kicker: 'Scene 13 · Racer\'s Taper', title: 'Maya\'s race-week taper and Saturday openers', badge: 'Maya · Week-by-week plan', tone: 'cyan',
   caption: 'For a rider on a full week-by-week plan, taper week cuts volume about in half while keeping short, sharp efforts, with race-week carb and sleep cues.',
   body: chat({ host: 'ChatGPT', messages:
     user('"State Crit is Sunday. Walk me through taper week and my Saturday openers."') +
@@ -444,9 +512,9 @@ page({
     'get_plan · get_progress', 'ChatGPT') })
 });
 
-// Scene 13
+// Scene 14
 page({
-  scene: 13, kicker: 'Scene 13 · Co-Pilot With a Human Coach', title: 'Devon\'s durability debrief and race fueling card', badge: 'Devon · Co-pilot mode', tone: 'mint',
+  scene: 14, kicker: 'Scene 14 · Co-Pilot With a Human Coach', title: 'Devon\'s durability debrief and race fueling card', badge: 'Devon · Co-pilot mode', tone: 'mint',
   caption: 'When a human coach owns the calendar, PedalBuddy never alters or second-guesses the plan. It acts as a fast debrief and fueling co-pilot.',
   body: chat({ messages:
     user('"Look at today\'s 4-hour ride from Intervals.icu. How did my 5-minute power hold up after 2,500 kJ? And draft a 90 g/hr bottle + gel plan for Saturday\'s 110-mile road race."') +
@@ -463,9 +531,9 @@ page({
     'get_progress · latest_activity · durability') })
 });
 
-// Scene 14
+// Scene 15
 page({
-  scene: 14, kicker: 'Scene 14 · Event Weekend', title: 'STP: Day 1 recovery cues, then 206 miles done', badge: 'Kaushik · Claude', tone: 'cyan',
+  scene: 15, kicker: 'Scene 15 · Event Weekend', title: 'STP: Day 1 recovery cues, then 206 miles done', badge: 'Kaushik · Claude', tone: 'cyan',
   caption: 'On STP weekend the coach logs Day 1, gives a calm overnight reset for Day 2, then celebrates the finish and offers a next chapter without pressure.',
   body: chat({ compact: true, messages:
     '<div class="msg-u"><div class="bub-u"><span style="display:block;font-size:10px;color:#78716c;margin-bottom:2px">Saturday night in Centralia</span>"Day 1 done! 105 miles in 7 hours 15 minutes. Legs are tired, stomach held up great on 60 g/hr. How do I set myself up for Day 2?"</div></div>' +
@@ -487,7 +555,7 @@ page({
 
 // Scene 15a
 page({
-  scene: 15, kicker: 'Scene 15 · Control & Export', title: 'Pause in one line, and export everything as a ZIP', badge: 'Kaushik · Claude', tone: 'cyan',
+  scene: 16, kicker: 'Scene 16 · Control & Export', title: 'Pause in one line, and export everything as a ZIP', badge: 'Kaushik · Claude', tone: 'cyan',
   caption: 'Preferences and pauses change in one line with no confirmation friction. The export is a ZIP that only the signed-in owner can download, and it expires after download or 24 hours.',
   body: chat({ title: 'PedalBuddy · Data & privacy', messages:
     user('"Pause my daily emails for two weeks while I\'m on vacation, and turn off the weekly cycling digest."') +
@@ -505,7 +573,7 @@ page({
 
 // Scene 15b
 page({
-  scene: 15, kicker: 'Scene 15 · Deleting Data', title: 'One warning with an export offer, then an explicit yes, then gone', badge: 'Kaushik · Claude', tone: 'pink',
+  scene: 16, kicker: 'Scene 16 · Deleting Data', title: 'One warning with an export offer, then an explicit yes, then gone', badge: 'Kaushik · Claude', tone: 'pink',
   caption: 'Deletion always shows a warning with an export offer first, and only an explicit yes in the latest message deletes.',
   body: chat({ title: 'PedalBuddy · Data & privacy', messages:
     user('"Delete my PedalBuddy data."') +
@@ -522,7 +590,7 @@ page({
 
 // ============================ APPENDICES ============================
 page({
-  kicker: 'Appendix A', title: 'Candidate MCP tool catalog (provisional)', badge: '14 tools', tone: 'cyan',
+  kicker: 'Appendix A', title: 'Candidate MCP tool catalog (provisional)', badge: '15 tools', tone: 'cyan',
   caption: 'A small, generic, long-lived tool set. New goal types, metrics, or integrations add data, not new tools.',
   body: '<table class="t"><tr><th>Tool</th><th>Type</th><th>View (ui://)</th><th>Purpose</th></tr>' +
   [
@@ -531,6 +599,7 @@ page({
     ['get_trends','Read-only','metric-trends','Time-series chart for any stored metric (FTP, weight, weekly hours, sleep, HRV, long-ride count) with real gaps.'],
     ['get_plan','Read-only','week-plan','Current, next, or named week\'s training and fueling guide, adapted to involvement level and philosophy.'],
     ['set_profile','Write','onboarding-defaults','Save or update rider segment, weekly availability, gear, and baselines on the first call.'],
+    ['add_event','Write','week-plan','Add any ride the rider names (club ride or solo century), from a pasted link or in words: date, start time, distance, climbing, start location. Fits it into the plan with lighter days before and schedules the day-before brief.'],
     ['set_goal','Write','goal-dashboard','Create, update, pause, or archive a goal using the unified schema (measure, target, deadline, priority, why).'],
     ['adjust_plan','Write','week-plan','Reshuffle or scale the week for travel, weather, fatigue, or illness (blocked in co-pilot mode).'],
     ['log_activity','Write','activity-logged','Save a plain-language manual ride or a correction on the first call; counts toward all matching goals.'],
@@ -541,17 +610,20 @@ page({
     ['export_my_data','Read-only','export-ready','Owner-only, 24-hour signed ZIP export (JSON + CSVs + README).'],
     ['delete_my_data','Destructive','delete-warning → deleted','Two-step deletion: confirm: false warns and offers export; confirm: true permanently removes data.'],
   ].map(r => '<tr><td><code>' + r[0] + '</code></td><td>' + r[1] + '</td><td>' + r[2] + '</td><td>' + r[3] + '</td></tr>').join('') + '</table>' +
+  '<div class="note-box"><b>Optional later, not in v1:</b> <code class="inl">find_rides</code> (read-only), backed by a paid search service, only if "find rides near me" results from the chat apps\' own web search turn out uneven across apps. Cost per query matters for a free app.</div>' +
   '<div class="note-box">Everything in the appendices is provisional. Final tool names, schemas, and data models are locked only after the brainstorm on this storyboard. Every tool carries clear <code class="inl">readOnlyHint</code> and <code class="inl">destructiveHint</code> annotations.</div>'
 });
 
 page({
-  kicker: 'Appendices B & C', title: 'Visual views and core data entities', badge: 'Provisional', tone: 'cyan',
-  caption: 'Eleven MCP Apps views, each with a plain-text fallback, and eight conceptual data entities in the app\'s own Supabase project.',
-  body: '<div class="sec-h">Appendix B · MCP Apps (ui://) visual views</div>' +
+  kicker: 'Appendix B', title: 'MCP Apps (ui://) visual views', badge: 'Provisional', tone: 'cyan',
+  caption: 'Thirteen MCP Apps views, each with a plain-text fallback for hosts that do not render MCP Apps views.',
+  body: 
   '<table class="t"><tr><th>View URI</th><th>Shown when</th><th>Key visual elements</th></tr>' +
   [
     ['onboarding-defaults','After the basics during onboarding','Prefilled involvement, training style, and notification toggles for one-reply confirmation'],
-    ['week-plan','Viewing or adjusting a training week','7-day grid with session, duration/intensity, day-type fueling label, linked goals'],
+    ['ride-cards','Asking "find rides near me"','A few nearby rides ranked by fit with the plan: date, start time, distance, pace, start point, fit note, link to the source page'],
+    ['event-brief','Day-before brief for a planned event','Event summary, local forecast and daylight, target pace, personal fueling, dinner the night before'],
+    ['week-plan','Viewing or adjusting a training week, or adding an event','7-day grid with session, duration/intensity, day-type fueling label, linked goals'],
     ['today-brief','Morning brief or welcome-back','Personal brief (ride, yesterday, fuel/sleep, goals) '],
     ['activity-logged','After logging or syncing a ride or measurement','Compact receipt: distance/time/power, Strava share link if pushed, updated goals'],
     ['goal-dashboard','Multi-goal status or event completion','All active goals with progress bars, primary/supporting badges, "x of N" counts'],
@@ -561,12 +633,17 @@ page({
     ['preferences-saved','Changing brief time, digest, or pause','One-line confirmation showing active channels and pause window'],
     ['export-ready','Requesting a data export','Contents summary, owner-only download link, 24-hour expiry notice'],
     ['delete-warning & deleted','Requesting data deletion','List of removed items + export-first option, then final confirmation'],
-  ].map(r => '<tr><td><code>ui://pedalbuddy/' + r[0] + '</code></td><td>' + r[1] + '</td><td>' + r[2] + '</td></tr>').join('') + '</table>' +
-  '<div class="sec-h">Appendix C · Core data entities (conceptual)</div>' +
-  '<p class="lead" style="font-size:11px">No SQL or schema code yet. Hosted in the dedicated Supabase project <code class="inl">fcunibywhitwynpfxvuu</code> with per-user Row Level Security.</p>' +
+  ].map(r => '<tr><td><code>ui://pedalbuddy/' + r[0] + '</code></td><td>' + r[1] + '</td><td>' + r[2] + '</td></tr>').join('') + '</table>'
+});
+
+page({
+  kicker: 'Appendix C', title: 'Core data entities (conceptual)', badge: 'Provisional', tone: 'cyan',
+  caption: 'Nine conceptual data entities in the app\'s own Supabase project.',
+  body:   '<p class="lead" style="font-size:11px">No SQL or schema code yet. Hosted in the dedicated Supabase project <code class="inl">fcunibywhitwynpfxvuu</code> with per-user Row Level Security.</p>' +
   '<table class="t"><tr><th style="width:22%">Entity</th><th>Contents</th></tr>' +
   [
-    ['rider_profiles','Segment, weekly days/hours, long-ride days, indoor/outdoor access, gear, involvement level, training style, baseline FTP/weight, timezone.'],
+    ['rider_profiles','Segment, weekly days/hours, long-ride days, indoor/outdoor access, gear, involvement level, training style, baseline FTP/weight, saved city (city only), timezone.'],
+    ['events','Rides the rider puts on the plan: name, date, start time, distance, climbing, start location, optional source link, matched activity once ridden and credited.'],
     ['goals','Generic multi-goal table: title, category, measure key, baseline, target, unit, deadline, priority (primary/supporting or A/B/C), status, personal why.'],
     ['activities','Unified ride/workout log across 30/15 sessions, Garmin/Intervals.icu syncs, and manual chat logs, with source tag, dedupe key, optional power/HR/kJ, and outbound share links.'],
     ['measurements','Weight, sleep duration, resting HR, HRV, RPE/soreness, catch-up notes, with local calendar date and source tag.'],
@@ -607,9 +684,9 @@ function renderPage(p, i) {
       '<h1 style="margin-top:10px">A cycling coach in your chat, from first connect to event day.</h1></div>' +
       '<p class="cover-lead">A walkthrough of what a rider sees, says, and gets back when using <b>PedalBuddy</b> inside a chat app: connecting in one tap, a short questionnaire, choosing a plan style, setting several goals, logging rides by voice or sync, morning briefs, trend charts, insight emails, race week, and deleting data.</p>' +
       '<div class="stat-row">' +
-      '<div class="stat"><div class="n">15 Scenes</div><div class="t">Connect to deletion</div><div class="d">Onboarding, goals, logs, sync, briefs, insights, emails, racers, STP, and data control.</div></div>' +
+      '<div class="stat"><div class="n">16 Scenes</div><div class="t">Connect to deletion</div><div class="d">Onboarding, goals, logs, sync, briefs, insights, emails, racers, STP, and data control.</div></div>' +
       '<div class="stat"><div class="n">3 Riders</div><div class="t">One coach, many paces</div><div class="d">Kaushik (STP, long-distance), Maya (Cat 3 racer), Devon (Cat 1 with a human coach).</div></div>' +
-      '<div class="stat"><div class="n">14 Tools</div><div class="t">Provisional MCP catalog</div><div class="d">Small and generic: new goals, metrics, or devices add data, not tools.</div></div>' +
+      '<div class="stat"><div class="n">15 Tools</div><div class="t">Provisional MCP catalog</div><div class="d">Small and generic: new goals, metrics, or devices add data, not tools.</div></div>' +
       '</div>' +
       '<div class="note-box"><div class="nb-h"><span>ABOUT THIS STORYBOARD</span><span>DEC 31, 2026</span></div>Product name <b>PedalBuddy</b>, chosen December 31, 2026 (trademark check pending). It assumes the MCP server is built and follows the look of the RightAge (BioAge) storyboards. All rider numbers are illustrations. The open questions at the end are now <b>decisions</b>, confirmed December 31, 2026 (the Apple Health bridge is still open). Brainstorming phase: no implementation yet.</div>' +
       '</div>' +

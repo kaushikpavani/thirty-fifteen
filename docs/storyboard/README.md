@@ -6,7 +6,7 @@
 
 This storyboard imagines **PedalBuddy** as if the MCP server already exists and is connected to a rider's chat app (Claude, ChatGPT, or Grok Bot). It walks through the complete product experience—from the first OAuth tap to event day and data deletion—so we can critique the feel, spot gaps, and align on the vision before locking tool schemas or writing implementation code.
 
-It builds directly on the evidence in [`docs/research/cycling-coaching-market-research.md`](../research/cycling-coaching-market-research.md) and [`docs/research/nutrition-and-sleep.md`](../research/nutrition-and-sleep.md), and follows the conversational, visual-card MCP design patterns proven in RightAge (BioAge).
+It builds directly on the evidence in [`docs/research/cycling-coaching-market-research.md`](../research/cycling-coaching-market-research.md) and [`docs/research/nutrition-and-sleep.md`](../research/nutrition-and-sleep.md), and follows the conversational, visual-card MCP design patterns proven in RightAge (BioAge). Decisions made while brainstorming, starting with local rides, are recorded in the [brainstorm notes](../brainstorm/README.md).
 
 ---
 
@@ -16,22 +16,23 @@ It builds directly on the evidence in [`docs/research/cycling-coaching-market-re
 2. [Product Principles & Guardrails](#2-product-principles--guardrails)
 3. [How Push, Pull & Visual Cards Work Together](#3-how-push-pull--visual-cards-work-together)
 4. [The Three Riders in This Storyboard](#4-the-three-riders-in-this-storyboard)
-5. [The Journey — 15 Scenes](#5-the-journey--15-scenes)
+5. [The Journey — 16 Scenes](#5-the-journey--16-scenes)
    - [Scene 1 — First Connect & One-Tap OAuth Consent](#scene-1--first-connect--one-tap-oauth-consent)
    - [Scene 2 — Under-3-Minute Onboarding (Prefilled Sets & Philosophy Choice)](#scene-2--under-3-minute-onboarding-prefilled-sets--philosophy-choice)
    - [Scene 3 — Multi-Goal Setup & First Weekly Plan](#scene-3--multi-goal-setup--first-weekly-plan)
    - [Scene 4 — Morning Daily Brief, Summary of Yesterday & Day-Type Fueling](#scene-4--morning-daily-brief-summary-of-yesterday--day-type-fueling)
    - [Scene 5 — Plain-Language Manual Ride Log (No Bike Computer Needed)](#scene-5--plain-language-manual-ride-log-no-bike-computer-needed)
-   - [Scene 6 — Automatic Device Sync (Garmin, Withings, Intervals.icu, WHOOP)](#scene-6--automatic-device-sync-garmin-withings-intervalsicu-whoop)
-   - [Scene 7 — 30/15 Coach Session Synced & Pushed to Strava](#scene-7--3015-coach-session-synced--pushed-to-strava)
-   - [Scene 8 — "How Am I Doing?" Multi-Goal Status & Trend Charts](#scene-8--how-am-i-doing-multi-goal-status--trend-charts)
-   - [Scene 9 — Goal Conflict Moment (Weight Loss vs. Peak Build)](#scene-9--goal-conflict-moment-weight-loss-vs-peak-build)
-   - [Scene 10 — Weekly Insight Email with Charts & Daily Brief Fallback](#scene-10--weekly-insight-email-with-charts--daily-brief-fallback)
-   - [Scene 11 — Missed Days & Calm Welcome Back](#scene-11--missed-days--calm-welcome-back)
-   - [Scene 12 — Racer's Race-Week Taper & Opener Session (Maya)](#scene-12--racers-race-week-taper--opener-session-maya)
-   - [Scene 13 — Elite Co-Pilot Alongside a Human Coach (Devon)](#scene-13--elite-co-pilot-alongside-a-human-coach-devon)
-   - [Scene 14 — Event Weekend & What Comes Next (STP 206 Miles)](#scene-14--event-weekend--what-comes-next-stp-206-miles)
-   - [Scene 15 — Preferences, Pausing, Data Export & Account Deletion](#scene-15--preferences-pausing-data-export--account-deletion)
+   - [Scene 6 — Local Rides: "Find Rides Near Me", Add One to the Plan & Day-Before Brief](#scene-6--local-rides-find-rides-near-me-add-one-to-the-plan--day-before-brief)
+   - [Scene 7 — Automatic Device Sync (Garmin, Withings, Intervals.icu, WHOOP)](#scene-7--automatic-device-sync-garmin-withings-intervalsicu-whoop)
+   - [Scene 8 — 30/15 Coach Session Synced & Pushed to Strava](#scene-8--3015-coach-session-synced--pushed-to-strava)
+   - [Scene 9 — "How Am I Doing?" Multi-Goal Status & Trend Charts](#scene-9--how-am-i-doing-multi-goal-status--trend-charts)
+   - [Scene 10 — Goal Conflict Moment (Weight Loss vs. Peak Build)](#scene-10--goal-conflict-moment-weight-loss-vs-peak-build)
+   - [Scene 11 — Weekly Insight Email with Charts & Daily Brief Fallback](#scene-11--weekly-insight-email-with-charts--daily-brief-fallback)
+   - [Scene 12 — Missed Days & Calm Welcome Back](#scene-12--missed-days--calm-welcome-back)
+   - [Scene 13 — Racer's Race-Week Taper & Opener Session (Maya)](#scene-13--racers-race-week-taper--opener-session-maya)
+   - [Scene 14 — Elite Co-Pilot Alongside a Human Coach (Devon)](#scene-14--elite-co-pilot-alongside-a-human-coach-devon)
+   - [Scene 15 — Event Weekend & What Comes Next (STP 206 Miles)](#scene-15--event-weekend--what-comes-next-stp-206-miles)
+   - [Scene 16 — Preferences, Pausing, Data Export & Account Deletion](#scene-16--preferences-pausing-data-export--account-deletion)
 6. [Appendices (Provisional Details for the Brainstorm)](#6-appendices-provisional-details-for-the-brainstorm)
    - [Appendix A — Candidate MCP Tool Catalog (Provisional)](#appendix-a--candidate-mcp-tool-catalog-provisional)
    - [Appendix B — MCP Apps (ui://) Visual Views](#appendix-b--mcp-apps-ui-visual-views)
@@ -51,6 +52,7 @@ Most cycling coaching tools force a rider into a single mold: one race date, one
 - **Philosophy- and involvement-neutral:** Riders choose how hands-on the coach should be (full week-by-week plan, day-by-day adaptive guide, light weekend-only check-ins, or analytics co-pilot) and which training style they prefer (polarized, pyramidal, sweet spot, time-crunched HIIT including 30/15, traditional base, hard/easy, or "recommend for me").
 - **Visual, multimodal replies:** Through **MCP Apps** (`ui://` views), key answers render real interactive cards and charts directly inside chat—multi-goal dashboards, FTP and weight trend lines, weekly calendars, logged-ride receipts—paired with concise coach prose.
 - **Push and pull:** Riders can ask anything anytime (*"how's my FTP?"*, *"only have 40 minutes today"*), and the coach reaches out proactively with a brief morning check-in, timely insights, and periodic chart emails from a generic app address.
+- **Local rides, on the rider's terms:** Onboarding asks for the rider's city only (no street address). Any ride the rider names, from a club or solo, can go on the plan, with lighter days before it and a personal day-before brief that uses the local forecast. When the rider asks, *"find rides near me"*, the chat app's web search returns a few nearby rides ranked by fit with the plan. PedalBuddy never registers, cancels, or messages anyone for the rider.
 
 ---
 
@@ -90,7 +92,7 @@ To test that PedalBuddy works across rider segments without becoming cluttered, 
 
 ---
 
-## 5. The Journey — 15 Scenes
+## 5. The Journey — 16 Scenes
 
 Every scene shows: **(1) the trigger or user message**, **(2) the MCP tool call(s)** the chat app makes (illustrative generic names, provisional until brainstorm), **(3) the visual MCP Apps card** (`ui://` view), and **(4) the coach's reply**.
 
@@ -140,6 +142,7 @@ get_progress({ "scope": "overview" })
 > 1. What are you riding toward right now? (You can list more than one goal.)
 > 2. How many days and hours can you realistically ride in a normal week, and which days work best for longer rides?
 > 3. What gear or apps do you use (trainer, Garmin/Wahoo, smart scale, wearables—or none)?
+> 4. What city do you ride from? City only is enough; no street address needed.
 
 ---
 
@@ -150,7 +153,7 @@ get_progress({ "scope": "overview" })
 Instead of a 30-field form, onboarding uses two short conversational beats: Kaushik answers the basics in plain English, and PedalBuddy replies with a **prefilled smart-default set** for coaching involvement, training style, and notification preferences so Kaushik can confirm or tweak everything in one message.
 
 **User message:**
-> "Main goal is finishing the 2-day STP (206 miles) on July 18–19. I'd also like to lose 5 pounds—I'm around 185 lb now—and bump my FTP from 180 to 210 W. I don't race. I can ride 4 days a week, about 6–7 hours total, with Saturday or Sunday for a long ride. I have a smart trainer with the 30/15 app, a Garmin Edge, and a Withings scale."
+> "Main goal is finishing the 2-day STP (206 miles) on July 18–19. I'd also like to lose 5 pounds—I'm around 185 lb now—and bump my FTP from 180 to 210 W. I don't race. I can ride 4 days a week, about 6–7 hours total, with Saturday or Sunday for a long ride. I ride from Redmond, WA. I have a smart trainer with the 30/15 app, a Garmin Edge, and a Withings scale."
 
 **Tool call:**
 ```json
@@ -160,6 +163,7 @@ set_profile({
   "weekly_days": 4,
   "weekly_hours_range": [6, 7],
   "long_ride_days": ["Sat", "Sun"],
+  "city": "Redmond, WA",
   "indoor_access": true,
   "outdoor_access": true,
   "equipment": ["smart_trainer", "30_15_app", "garmin_edge", "withings_scale"],
@@ -174,6 +178,8 @@ set_profile({
 |  SUGGESTED COACHING SETUP        Confirm or tweak in 1   |
 |                                  reply                   |
 |----------------------------------------------------------|
+|  City           Redmond, WA (city only, no address)      |
+|                                                          |
 |  Involvement   [x] Day-by-day adaptive (recommended)     |
 |                    Options: Full plan · Adaptive ·       |
 |                    Light weekend check-ins · Co-pilot    |
@@ -191,7 +197,7 @@ set_profile({
 ```
 
 **Coach reply:**
-> Got it—saved your schedule and gear. Based on 6–7 hours/week and an STP target, I've prefilled a starting setup above: **day-by-day adaptive** coaching with a **Polarized Weekend-Anchor** style (easy midweek miles, one 30/15 session for FTP, and a progressive weekend long ride), plus a 7:00 AM brief and weekly chart email.
+> Got it—saved your schedule, city, and gear. Based on 6–7 hours/week and an STP target, I've prefilled a starting setup above: **day-by-day adaptive** coaching with a **Polarized Weekend-Anchor** style (easy midweek miles, one 30/15 session for FTP, and a progressive weekend long ride), plus a 7:00 AM brief and weekly chart email.
 >
 > Does that look right, or want to change anything (for example, turn on the weekly cycling news/video digest in the Sunday email or switch to a different training style)?
 
@@ -255,7 +261,7 @@ get_plan({ "week": "current" })
 
 **Persona:** Kaushik · **Channel:** Scheduled 7:00 AM task in Claude
 
-Claude's scheduled morning job calls the read-only `get_today_brief` tool. PedalBuddy marks `brief_viewed` so the email fallback stays quiet today. The brief covers today's ride, a short summary of yesterday, day-type fueling and sleep, and goal progress. The cycling-world digest is not part of the morning brief; it arrives weekly in the Sunday insight email (Scene 10), per the decisions in [Appendix D](#appendix-d--decisions-confirmed-dec-31-2026).
+Claude's scheduled morning job calls the read-only `get_today_brief` tool. PedalBuddy marks `brief_viewed` so the email fallback stays quiet today. The brief covers today's ride, a short summary of yesterday, day-type fueling and sleep, and goal progress. The cycling-world digest is not part of the morning brief; it arrives weekly in the Sunday insight email (Scene 11), per the decisions in [Appendix D](#appendix-d--decisions-confirmed-dec-31-2026).
 
 **Trigger:** Scheduled 7:00 AM local task in Claude
 
@@ -333,13 +339,139 @@ log_activity({
 
 ---
 
-### Scene 6 — Automatic Device Sync (Garmin, Withings, Intervals.icu, WHOOP)
+### Scene 6 — Local Rides: "Find Rides Near Me", Add One to the Plan & Day-Before Brief
+
+**Persona:** Kaushik · **Channel:** Claude (with Claude's own web search)
+
+Kaushik is three weeks into his STP build and wants company on Saturday's long ride. Because he gave his city at onboarding (Scene 2), PedalBuddy knows where to look and which forecast to use. The chat app searches the web for rides near Redmond, reads the club and event pages it finds, and PedalBuddy ranks what comes back against his plan. He adds one ride, gets a personal brief the day before, and the ride is credited to his goals afterward. The same general event tool also accepts a ride he names himself, from a pasted link or in words. Why this shape was chosen, and which local-ride ideas were set aside, is recorded in the [brainstorm notes](../brainstorm/README.md#2-local-rides-city-events-on-the-plan-and-finding-rides).
+
+**1. Find rides near me (read-only search on request)**
+
+**User message (Wednesday, Jan 13):**
+> "Find rides near me this Saturday."
+
+**Behind the scenes:** Claude searches the web for rides near **Redmond, WA** this Saturday and reads the pages it finds. PedalBuddy supplies the saved city, goals, and this week's plan (for example through the read-only `get_plan`), so the results can be ranked by fit. There is no PedalBuddy search tool in v1; a `find_rides` tool backed by a paid search service is optional later, only if results turn out uneven across chat apps.
+
+**Visual card (`ui://pedalbuddy/ride-cards`):**
+```text
++----------------------------------------------------------+
+|  RIDES NEAR REDMOND · SAT JAN 16      Illustrative rides |
+|----------------------------------------------------------|
+|  1. BEST FIT FOR YOUR PLAN                               |
+|     Eastside endurance ride · 52 mi · steady pace        |
+|     Sat 8:00 AM · ~1,900 ft climbing · Marymoor Park     |
+|     Fits your Saturday long ride (50+ mi).  [Source ->]  |
+|                                                          |
+|  2. Sammamish social loop · 32 mi · relaxed pace         |
+|     Sat 9:00 AM · ~1,100 ft · Redmond                    |
+|     Shorter than your planned long ride.    [Source ->]  |
+|                                                          |
+|  3. Foothills century · 100 mi · brisk pace              |
+|     Sat 7:00 AM · ~5,400 ft · Issaquah                   |
+|     A big step up from your longest ride (60 mi).        |
+|                                              [Source ->] |
+|----------------------------------------------------------|
+|  Details come from each ride's own page. Check the       |
+|  linked page before you go.                              |
++----------------------------------------------------------+
+```
+
+*The ride names, distances, and times above are illustrative Seattle-area examples for the storyboard, not any club's actual schedule.*
+
+**Coach reply:**
+> I found three rides near Redmond this Saturday. The **52-mile eastside endurance ride** is the best fit: it's steady-paced and matches the long ride in your plan, so it would count toward your **5 long rides**. The 32-mile social loop is a nice easy day if your legs are tired, and the 100-mile century is a big jump this early in the build.
+>
+> Details come from each ride's own page, so check the linked page for the start time and meeting point. Want me to add one to your plan?
+
+**2. Add the ride to the plan**
+
+**User message:**
+> "Add the 52-mile ride on Saturday."
+
+**Tool call:**
+```json
+// Write (readOnlyHint: false) — one general event tool for any ride the rider names
+add_event({
+  "name": "Eastside endurance ride",
+  "date": "2027-01-16",
+  "start_time": "08:00",
+  "distance_mi": 52,
+  "climbing_ft": 1900,
+  "start_location": "Marymoor Park, Redmond",
+  "source_url": "https://example.com/illustrative-ride-page"
+})
+```
+
+**Visual card (`ui://pedalbuddy/week-plan`):**
+```text
++----------------------------------------------------------+
+|  WEEK 3 · SATURDAY RIDE ADDED                            |
+|----------------------------------------------------------|
+|  Thu   Easy Zone 2 + cadence       60m   Moderate        |
+|  Fri   Easy 40m spin (lighter)     40m   Moderate        |
+|  Sat   EVENT: Eastside endurance ride                    |
+|        52 mi · 8:00 AM · Marymoor Park   Long day        |
+|  Sun   Rest or optional 30m spin         Easy day        |
+|----------------------------------------------------------|
+|  Day-before brief: Fri 6:00 PM, with the forecast        |
++----------------------------------------------------------+
+```
+
+**Coach reply:**
+> Added the **52-mile ride on Saturday at 8:00 AM** from Marymoor Park. I made Friday a lighter 40-minute spin so your legs are fresh. I'll send your day-before brief on Friday evening with the forecast and your fueling numbers.
+
+**Adding a ride by link or in words (same tool):** A rider can also paste a ride's link (*"add this ride: <link>"*) or describe it (*"I'm doing a solo century from Redmond on March 6, starting at 7"*). The chat app reads the page when there is a link, and `add_event` takes the same date, start time, distance, climbing, and start location. This works for any club or solo ride, in any city, with no code per club.
+
+**3. Day-before brief (Friday, Jan 15, 6:00 PM)**
+
+**Trigger:** Scheduled chat task the evening before a planned event, calling the read-only `get_today_brief` tool. If chat isn't opened, the email fallback carries the same brief.
+
+**Tool call:**
+```json
+// Read-only (readOnlyHint: true)
+get_today_brief({ "for": "tomorrow_event" })
+```
+
+**Visual card (`ui://pedalbuddy/event-brief`):**
+```text
++----------------------------------------------------------+
+|  TOMORROW · SAT JAN 16            Illustrative forecast  |
+|----------------------------------------------------------|
+|  Eastside endurance ride · 52 mi · 8:00 AM               |
+|  Start: Marymoor Park, Redmond                           |
+|                                                          |
+|  FORECAST   41°F at 8 AM, light rain early, drying by    |
+|             10 AM · SW wind 8 mph · sunset 4:52 PM       |
+|  PACE       Steady endurance, conversational effort.     |
+|             Expect about 3.5–4 hours of riding.          |
+|  FUELING    60–75 g carbs per hour (ride over 2.5 h):    |
+|             carb mix in both bottles + a snack hourly    |
+|             Breakfast 2 hours before the start           |
+|  TONIGHT    Carb-rich dinner, normal portions;           |
+|             lay out rain jacket, lights, and bottles     |
++----------------------------------------------------------+
+```
+
+**Coach reply:**
+> Tomorrow's 52-mile ride starts at **8:00 AM** from Marymoor Park. Expect **41°F and light rain early**, drying by mid-morning, with a light southwest wind, so bring a rain jacket and lights for the darker start.
+>
+> Keep it **steady and conversational**. Since the ride is over 2.5 hours, aim for **60–75 g of carbs per hour**, from carb mix in both bottles plus a snack each hour. Tonight, eat a carb-rich dinner at normal portions and get your bottles and layers ready.
+
+**4. Afterward: logged and credited**
+
+When the ride syncs from Garmin or Kaushik logs it in chat (*"Did the 52-mile ride, 3h 40m"*), PedalBuddy matches it to the planned event, saves it once, and credits it toward his goals: **long rides (50+ mi): 3 of 5**.
+
+**Limits, said plainly:** Results are only as good as each club's page, so the rider confirms details on the linked page. Coverage is strong in big cities and thin in small towns. Search is read-only: PedalBuddy never registers or cancels a ride, never logs in to a club site, and never stores copies of club calendars.
+
+---
+
+### Scene 7 — Automatic Device Sync (Garmin, Withings, Intervals.icu, WHOOP)
 
 **Persona:** Kaushik (and Maya) · **Channel:** Claude + background webhook sync
 
 Automatic data removes manual friction. PedalBuddy connects directly to **Garmin Connect** (Starter tier for `.FIT` rides + sleep/HRV), **Withings** (smart scale weight), **Intervals.icu** (open analytics hub across Garmin/Wahoo/Hammerhead/Zwift), and **WHOOP / Oura** (recovery/sleep).
 
-*How Strava is handled:* Because Strava's API agreement prohibits feeding Strava API data into third-party AI models, PedalBuddy does **not** pull rides from Strava's API into our coaching backend. Riders either connect Garmin/Intervals.icu directly, log in chat, or—if they already use Strava's official MCP connector in Claude—let Claude pass a user-approved summary into chat. Writing 30/15 rides *to* Strava is handled separately in Scene 7.
+*How Strava is handled:* Because Strava's API agreement prohibits feeding Strava API data into third-party AI models, PedalBuddy does **not** pull rides from Strava's API into our coaching backend. Riders either connect Garmin/Intervals.icu directly, log in chat, or—if they already use Strava's official MCP connector in Claude—let Claude pass a user-approved summary into chat. Writing 30/15 rides *to* Strava is handled separately in Scene 8.
 
 **User message:**
 > "Connect my Garmin and Withings scale so I don't have to type weight and outdoor rides."
@@ -372,7 +504,7 @@ connect_source({
 
 ---
 
-### Scene 7 — 30/15 Coach Session Synced & Pushed to Strava
+### Scene 8 — 30/15 Coach Session Synced & Pushed to Strava
 
 **Persona:** Kaushik · **Channel:** 30/15 Coach mobile app → PedalBuddy MCP → Strava upload
 
@@ -408,7 +540,7 @@ get_progress({ "scope": "latest_activity" })
 
 ---
 
-### Scene 8 — "How Am I Doing?" Multi-Goal Status & Trend Charts
+### Scene 9 — "How Am I Doing?" Multi-Goal Status & Trend Charts
 
 **Persona:** Kaushik · **Channel:** Claude
 
@@ -469,7 +601,7 @@ get_trends({ "metrics": ["ftp_w", "body_weight_lb"], "range": "60d" })
 
 ---
 
-### Scene 9 — Goal Conflict Moment (Weight Loss vs. Peak Build)
+### Scene 10 — Goal Conflict Moment (Weight Loss vs. Peak Build)
 
 **Persona:** Kaushik · **Channel:** Proactive insight inside the morning brief (or when Kaushik asks why his legs feel flat)
 
@@ -511,7 +643,7 @@ get_progress({ "scope": "conflict_check", "window_days": 14 })
 
 ---
 
-### Scene 10 — Weekly Insight Email with Charts & Daily Brief Fallback
+### Scene 11 — Weekly Insight Email with Charts & Daily Brief Fallback
 
 **Persona:** Kaushik · **Channel:** Email from `PedalBuddy <noreply@mail.pedalbuddy.example>` to `kaushik@example.com`
 
@@ -560,7 +692,7 @@ Subject: Your week in cycling: 7.4 hrs, FTP 198 W, 8 weeks to STP
 
 ---
 
-### Scene 11 — Missed Days & Calm Welcome Back
+### Scene 12 — Missed Days & Calm Welcome Back
 
 **Persona:** Kaushik · **Channel:** Claude (after 5 quiet days during a work trip)
 
@@ -598,7 +730,7 @@ get_today_brief({})
 
 ---
 
-### Scene 12 — Racer's Race-Week Taper & Opener Session (Maya)
+### Scene 13 — Racer's Race-Week Taper & Opener Session (Maya)
 
 **Persona:** Maya (Cat 3 crit & gravel racer · Full week-by-week plan) · **Channel:** ChatGPT or Claude
 
@@ -639,7 +771,7 @@ get_progress({ "scope": "readiness", "window_days": 14 })
 
 ---
 
-### Scene 13 — Elite Co-Pilot Alongside a Human Coach (Devon)
+### Scene 14 — Elite Co-Pilot Alongside a Human Coach (Devon)
 
 **Persona:** Devon (Cat 1 team rider · Analytics & Co-Pilot Mode) · **Channel:** Claude
 
@@ -680,7 +812,7 @@ get_progress({ "scope": "latest_activity", "include_durability": true })
 
 ---
 
-### Scene 14 — Event Weekend & What Comes Next (STP 206 Miles)
+### Scene 15 — Event Weekend & What Comes Next (STP 206 Miles)
 
 **Persona:** Kaushik · **Channel:** Claude
 
@@ -734,7 +866,7 @@ log_activity({
 
 ---
 
-### Scene 15 — Preferences, Pausing, Data Export & Account Deletion
+### Scene 16 — Preferences, Pausing, Data Export & Account Deletion
 
 **Persona:** Kaushik · **Channel:** Claude
 
@@ -777,7 +909,7 @@ Riders stay in full control of notifications and data at all times, in plain Eng
 
 ### Appendix A — Candidate MCP Tool Catalog (Provisional)
 
-Designed to stay **small, generic, and long-lived** (14 tools total). New goal types, metrics, or device integrations add *data*, not new tools. Every tool carries clear `readOnlyHint` and `destructiveHint` annotations.
+Designed to stay **small, generic, and long-lived** (15 tools total). New goal types, metrics, or device integrations add *data*, not new tools. Every tool carries clear `readOnlyHint` and `destructiveHint` annotations.
 
 | Tool | Type | View (`ui://`) | One-Line Purpose |
 | :--- | :--- | :--- | :--- |
@@ -786,6 +918,7 @@ Designed to stay **small, generic, and long-lived** (14 tools total). New goal t
 | `get_trends` | Read-only | `metric-trends` | Time-series chart for any stored metric (FTP, weight, weekly hours, sleep, HRV, long-ride count) over a chosen range with real gaps. |
 | `get_plan` | Read-only | `week-plan` | Current, next, or named week's training and fueling guide adapted to involvement level and philosophy. |
 | `set_profile` | Write | `onboarding-defaults` | Save or update rider segment, weekly availability, gear, and baseline metrics on the first call. |
+| `add_event` | Write | `week-plan` | Add any ride the rider names (a club ride, another club's ride, or a solo century), from a pasted link or in words: date, start time, distance, climbing, start location, optional source link. Fits it into the plan with lighter days before it and schedules the day-before brief. |
 | `set_goal` | Write | `goal-dashboard` | Create, update, pause, or archive a goal using the unified schema (measure, target, deadline, priority, why). |
 | `adjust_plan` | Write | `week-plan` | Reshuffle or scale the current week's plan for travel, weather, fatigue, or illness (blocked in Co-Pilot mode when a human coach owns the calendar). |
 | `log_activity` | Write | `activity-logged` | Save a plain-language manual ride/workout or update a correction on the first call; counts toward all matching goals. |
@@ -796,6 +929,8 @@ Designed to stay **small, generic, and long-lived** (14 tools total). New goal t
 | `export_my_data` | Read-only | `export-ready` | Generate an owner-only, 24-hour signed ZIP export of all PedalBuddy data (JSON + CSVs + README). |
 | `delete_my_data` | Destructive | `delete-warning` → `deleted` | Two-step deletion: `confirm: false` shows warning and export offer; `confirm: true` permanently removes PedalBuddy data. |
 
+**Optional later, not in v1:** `find_rides` (read-only), backed by a paid search service, only if "find rides near me" results from the chat apps' own web search turn out uneven across apps. Cost per query matters for a free app. In v1 the chat app searches the web, and PedalBuddy supplies the saved city, goals, and plan.
+
 ---
 
 ### Appendix B — MCP Apps (`ui://`) Visual Views
@@ -805,7 +940,9 @@ Every view also returns clean plain-text fallback content for hosts that do not 
 | View URI | Shown When | Key Visual Elements |
 | :--- | :--- | :--- |
 | `ui://pedalbuddy/onboarding-defaults` | After Step 1 basics during onboarding | Prefilled involvement, training style, and notification toggles ready for one-reply confirmation |
-| `ui://pedalbuddy/week-plan` | Viewing or adjusting a training week | 7-day grid with session, duration/intensity, day-type fueling label, and linked goals |
+| `ui://pedalbuddy/ride-cards` | Asking "find rides near me" | A few nearby rides ranked by fit with the plan: date, start time, distance, pace, climbing, start point, a one-line fit note, and a link to the source page; reminder to confirm details on that page |
+| `ui://pedalbuddy/event-brief` | Day-before brief for a planned event | Event summary, local forecast and daylight, target pace, personal fueling (carbs per hour from weight and ride length), and dinner the night before |
+| `ui://pedalbuddy/week-plan` | Viewing or adjusting a training week, or adding an event | 7-day grid with session, duration/intensity, day-type fueling label, and linked goals |
 | `ui://pedalbuddy/today-brief` | Morning brief or welcome-back | Personal brief (ride, yesterday, fuel/sleep, goals) |
 | `ui://pedalbuddy/activity-logged` | After logging or syncing a ride/measurement | Compact receipt: distance/time/power, Strava share link (if pushed), and updated goal progress |
 | `ui://pedalbuddy/goal-dashboard` | Multi-goal status or event completion | All active goals with progress bars, primary/supporting badges, and "x of N" consistency counts |
@@ -822,7 +959,8 @@ Every view also returns clean plain-text fallback content for hosts that do not 
 
 Provisional conceptual model (no SQL or schema code yet), hosted in our dedicated Supabase project (`fcunibywhitwynpfxvuu`) with per-user Row Level Security:
 
-- **`rider_profiles`** — Segment, weekly days/hours, long-ride days, indoor/outdoor access, gear list, involvement level, training style, baseline FTP/weight, timezone.
+- **`rider_profiles`** — Segment, weekly days/hours, long-ride days, indoor/outdoor access, gear list, involvement level, training style, baseline FTP/weight, saved city (city only, no street address), timezone.
+- **`events`** — Rides the rider puts on the plan (club rides, solo centuries, target events): name, date, start time, distance, climbing, start location, optional source link, and the matched activity once ridden and credited to goals.
 - **`goals`** — Generic multi-goal table: title, category, measure key, baseline, target, unit, deadline, priority (`primary` / `supporting` or A/B/C), status, and personal `why`.
 - **`activities`** — Unified ride/workout log across 30/15 Coach sessions, Garmin/Intervals.icu syncs, and manual chat logs (with source tag, deduplication key, optional power/HR/kJ, and outbound share links such as Strava URL).
 - **`measurements`** — Daily/periodic body and recovery values (weight, sleep duration, resting HR, HRV, RPE/soreness, approximate catch-up notes) with local calendar date and source tag.
