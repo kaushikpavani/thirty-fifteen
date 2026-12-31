@@ -1,5 +1,5 @@
 
-/* ---------- PedalBuddy additions on top of the BioAge v3 stylesheet ---------- */
+/* ---------- Pedal Crew additions on top of the BioAge v3 stylesheet ---------- */
 .pb-wm{font-family:Outfit,sans-serif;font-weight:500;letter-spacing:-0.01em;color:#fff;display:inline-flex;align-items:baseline}
 .pb-wm .b{color:var(--cyan);font-weight:600}
 
@@ -54,7 +54,7 @@ table.t code,code.inl{font-family:ui-monospace,Menlo,Consolas,monospace;font-siz
 .jgrid div{font-size:11px;line-height:1.4;color:var(--ink100)}
 .jgrid b{color:#fff}
 
-/* MCP Apps card mockups (PedalBuddy dark glass, same language as RightAge cards) */
+/* MCP Apps card mockups (Pedal Crew dark glass, same language as RightAge cards) */
 .mc{background:linear-gradient(165deg,#071a25 0%,#04121b 55%,#030d14 100%);border:1px solid rgba(61,214,245,.22);border-radius:16px;padding:13px 15px 11px;color:#e6f1f7;box-shadow:0 10px 26px rgba(2,6,23,.35);display:flex;flex-direction:column;gap:9px;width:440px;max-width:100%}
 .mc.wide{width:100%}
 .mc-wm{font-family:Outfit,sans-serif;font-size:15px;font-weight:500;color:#fff}

@@ -5,10 +5,10 @@ require('fs').mkdirSync(OUT + '/preview', { recursive: true });
 (async () => {
   const b = await chromium.launch();
   const p = await b.newPage({ viewport: { width: 900, height: 1280 }, deviceScaleFactor: 1.5 });
-  await p.goto('file://' + OUT + '/PedalBuddy-storyboard.html', { waitUntil: 'networkidle' });
+  await p.goto('file://' + OUT + '/PedalCrew-storyboard.html', { waitUntil: 'networkidle' });
   await p.evaluate(() => document.fonts.ready);
   await p.waitForTimeout(600);
-  await p.pdf({ path: OUT + '/PedalBuddy-storyboard.pdf', format: 'A4', printBackground: true, preferCSSPageSize: true });
+  await p.pdf({ path: OUT + '/PedalCrew-storyboard.pdf', format: 'A4', printBackground: true, preferCSSPageSize: true });
   const sections = await p.locator('section.page').all();
   console.log('Found', sections.length, 'pages');
   for (let i = 0; i < sections.length; i++) {

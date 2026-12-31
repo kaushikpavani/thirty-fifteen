@@ -1,10 +1,10 @@
-# PedalBuddy — Product Storyboard (MCP)
+# Pedal Crew — Product Storyboard (MCP)
 
 *Status: Vision & Brainstorm Artifact · Last updated: December 31, 2026*  
-*Product name: **PedalBuddy** (chosen December 31, 2026; trademark and domain check pending)*  
-*PDF version: [`PedalBuddy-storyboard.pdf`](PedalBuddy-storyboard.pdf) (source: [`PedalBuddy-storyboard.html`](PedalBuddy-storyboard.html), built by [`build-storyboard.js`](build-storyboard.js))*
+*Product name: **Pedal Crew** (chosen December 31, 2026; renamed from PedalBuddy due to US trademark reg. 6630209; domain `heypedalcrew.com`)*  
+*PDF version: [`PedalCrew-storyboard.pdf`](PedalCrew-storyboard.pdf) (source: [`PedalCrew-storyboard.html`](PedalCrew-storyboard.html), built by [`build-storyboard.js`](build-storyboard.js))*
 
-This storyboard imagines **PedalBuddy** as if the MCP server already exists and is connected to a rider's chat app (Claude, ChatGPT, or Grok Bot). It walks through the complete product experience—from the first OAuth tap to event day and data deletion—so we can critique the feel, spot gaps, and align on the vision before locking tool schemas or writing implementation code.
+This storyboard imagines **Pedal Crew** as if the MCP server already exists and is connected to a rider's chat app (Claude, ChatGPT, or Grok Bot). It walks through the complete product experience—from the first OAuth tap to event day and data deletion—so we can critique the feel, spot gaps, and align on the vision before locking tool schemas or writing implementation code.
 
 It builds directly on the evidence in [`docs/research/cycling-coaching-market-research.md`](../research/cycling-coaching-market-research.md) and [`docs/research/nutrition-and-sleep.md`](../research/nutrition-and-sleep.md), and follows the conversational, visual-card MCP design patterns proven in RightAge (BioAge). Decisions made while brainstorming, starting with local rides, are recorded in the [brainstorm notes](../brainstorm/README.md), and the engineering blueprint is in the [implementation plan](../plan/README.md).
 
@@ -45,14 +45,14 @@ It builds directly on the evidence in [`docs/research/cycling-coaching-market-re
 
 Most cycling coaching tools force a rider into a single mold: one race date, one FTP number, one rigid calendar, and one subscription fee ($100–$300/year for apps, $150–$500+/month for a human coach). Real riders are messier and more interesting than that. A working parent preparing for a 206-mile charity ride also wants to drop 5 pounds without dragging through Thursday afternoons. A Cat 3 racer wants a tight spring crit peak without blowing up their May gravel race. A Cat 1 team rider already has a human coach and just wants a fast debrief and fueling checklist.
 
-**PedalBuddy** is a free-for-good, philosophy-neutral cycling coach delivered as an **MCP server** inside the chat apps riders already use (Claude, ChatGPT, Grok Bot).
+**Pedal Crew** is a free-for-good, philosophy-neutral cycling coach delivered as an **MCP server** inside the chat apps riders already use (Claude, ChatGPT, Grok Bot).
 
 - **Whole-cycling-life scope:** Long outdoor rides, indoor intervals, races, recovery, sleep, nutrition by day type, and smart-scale trends all live in one place. The existing **30/15 Coach** mobile app is one specialized tool inside this wider system—great for raising FTP and VO2max in 35 minutes on a trainer—never the whole universe.
 - **One generic multi-goal model:** Every goal has the same simple shape—*what is measured, the target, the deadline, priority (primary or supporting / A-B-C event), and why it matters*. Adding a new kind of goal never requires a new tool or special-case screen.
 - **Philosophy- and involvement-neutral:** Riders choose how hands-on the coach should be (full week-by-week plan, day-by-day adaptive guide, light weekend-only check-ins, or analytics co-pilot) and which training style they prefer (polarized, pyramidal, sweet spot, time-crunched HIIT including 30/15, traditional base, hard/easy, or "recommend for me").
 - **Visual, multimodal replies:** Through **MCP Apps** (`ui://` views), key answers render real interactive cards and charts directly inside chat—multi-goal dashboards, FTP and weight trend lines, weekly calendars, logged-ride receipts—paired with concise coach prose.
 - **Push and pull:** Riders can ask anything anytime (*"how's my FTP?"*, *"only have 40 minutes today"*), and the coach reaches out proactively with a brief morning check-in, timely insights, and periodic chart emails from a generic app address.
-- **Local rides, on the rider's terms:** Onboarding asks for the rider's city only (no street address). Any ride the rider names, from a club or solo, can go on the plan, with lighter days before it and a personal day-before brief that uses the local forecast. When the rider asks, *"find rides near me"*, the chat app's web search returns a few nearby rides ranked by fit with the plan. PedalBuddy never stores third-party logins or registers on its own; instead it hands off the ride link and a structured `next_actions` hint so a hosted chat assistant with its own cloud computer and vault can register at the rider's request (or the rider can tap the link directly).
+- **Local rides, on the rider's terms:** Onboarding asks for the rider's city only (no street address). Any ride the rider names, from a club or solo, can go on the plan, with lighter days before it and a personal day-before brief that uses the local forecast. When the rider asks, *"find rides near me"*, the chat app's web search returns a few nearby rides ranked by fit with the plan. Pedal Crew never stores third-party logins or registers on its own; instead it hands off the ride link and a structured `next_actions` hint so a hosted chat assistant with its own cloud computer and vault can register at the rider's request (or the rider can tap the link directly).
 
 ---
 
@@ -61,20 +61,20 @@ Most cycling coaching tools force a rider into a single mold: one race date, one
 1. **Save on the first call.** When a rider says *"did 60 miles in 5:23 yesterday on the Centennial Trail"* or *"182.4 lb this morning"*, the coach saves it immediately and shows a compact Logged card—never *"Would you like me to log that?"* Corrections update the matching record in one line.
 2. **Zero guilt, zero resetting streaks, zero shaming.** Consistency goals are counted as *"3 of 5 long rides done"*—never a streak that resets to zero after a sick week or work trip. Weight and food cues stay matter-of-fact and fuel-first, never diet-shaming.
 3. **Fuel for the work required.** Nutrition guidance tracks the day's actual load: steady protein (roughly 1.4–2.0 g/kg/day), carbohydrates scaled from rest days (3–5 g/kg) up to long-ride days (8–12 g/kg), and mild calorie deficits placed on easy days rather than hard sessions.
-4. **Educational coaching, never medical advice.** PedalBuddy shares sports-nutrition and training principles, never diagnoses medical conditions (such as RED-S, arrhythmias, or clinical sleep disorders), and encourages checking with a qualified clinician or registered sports dietitian when persistent fatigue, dizziness, or pain shows up.
-5. **Respect data rights and platform rules.** Riders own their data: one-command ZIP export and two-step confirmed deletion. For third-party platforms, PedalBuddy follows current API terms strictly—pulling automatic rides from Intervals.icu, Garmin Connect, and the 30/15 app, with no Strava API integration at all (see [Appendix D](#appendix-d--decisions-confirmed-dec-31-2026)). Outside-site actions like uploading a `.FIT` file to Strava or registering for a club ride use the Action Handoff pattern.
+4. **Educational coaching, never medical advice.** Pedal Crew shares sports-nutrition and training principles, never diagnoses medical conditions (such as RED-S, arrhythmias, or clinical sleep disorders), and encourages checking with a qualified clinician or registered sports dietitian when persistent fatigue, dizziness, or pain shows up.
+5. **Respect data rights and platform rules.** Riders own their data: one-command ZIP export and two-step confirmed deletion. For third-party platforms, Pedal Crew follows current API terms strictly—pulling automatic rides from Intervals.icu, Garmin Connect, and the 30/15 app, with no Strava API integration at all (see [Appendix D](#appendix-d--decisions-confirmed-dec-31-2026)). Outside-site actions like uploading a `.FIT` file to Strava or registering for a club ride use the Action Handoff pattern.
 6. **Calm, concise coach voice.** Lead with the answer. Three lines for a morning brief; a chart plus two sentences for a trend check; one clear option when life disrupts the plan.
 
 ---
 
 ## 3. How Push, Pull & Visual Cards Work Together
 
-An MCP server cannot open a chat window on its own, so PedalBuddy uses the same proven three-channel loop as RightAge:
+An MCP server cannot open a chat window on its own, so Pedal Crew uses the same proven three-channel loop as RightAge:
 
 1. **Pull (in chat, anytime):** The rider asks a question, logs a ride or weight, or adjusts the week. The chat app calls a read or write tool, renders the returned `ui://` card when visual context helps, and replies in plain language.
 2. **Scheduled chat push (daily brief):** During setup, the chat app schedules a recurring morning task (e.g., 7:00 AM local) that calls the read-only `get_today_brief` tool. Because it is read-only, scheduled runs do not stall on write prompts.
 3. **Email push & fallback (Resend from a generic app address):**
-   - *Daily brief fallback:* If no chat app has called `get_today_brief` within ~12 hours of the rider's brief time (and email fallback is on), an hourly server job emails the brief once that day from `PedalBuddy <noreply@mail.pedalbuddy.example>` to the rider's registered email, with a deep link back to chat.
+   - *Daily brief fallback:* If no chat app has called `get_today_brief` within ~12 hours of the rider's brief time (and email fallback is on), an hourly server job emails the brief once that day from `Pedal Crew <noreply@mail.heypedalcrew.com>` to the rider's registered email, with a deep link back to chat.
    - *Periodic insight emails:* Weekly or biweekly progress emails with trend charts for the rider's active goal metrics (e.g., FTP, weight, weekly hours, long-ride count).
    - *Welcome-back & security emails:* A single calm check-in after several quiet days, plus a transactional security email whenever a new chat app is authorized.
 
@@ -82,7 +82,7 @@ An MCP server cannot open a chat window on its own, so PedalBuddy uses the same 
 
 ## 4. The Three Riders in This Storyboard
 
-To test that PedalBuddy works across rider segments without becoming cluttered, the scenes follow three riders:
+To test that Pedal Crew works across rider segments without becoming cluttered, the scenes follow three riders:
 
 | Rider | Segment | Active Goals | Involvement & Style | Data Sources |
 | :--- | :--- | :--- | :--- | :--- |
@@ -102,17 +102,17 @@ Every scene shows: **(1) the trigger or user message**, **(2) the MCP tool call(
 
 **Persona:** Kaushik · **Channel:** Claude (mobile or desktop)
 
-Kaushik wants to start training for the July Seattle-to-Portland ride and pastes the PedalBuddy setup link (or adds the PedalBuddy connector in Claude). Claude discovers the MCP server's OAuth 2.1 metadata and opens the PedalBuddy consent screen on the web, where Kaushik signs in with the same account he already uses in the **30/15 Coach** app (Supabase project `fcunibywhitwynpfxvuu`).
+Kaushik wants to start training for the July Seattle-to-Portland ride and pastes the Pedal Crew setup link (or adds the Pedal Crew connector in Claude). Claude discovers the MCP server's OAuth 2.1 metadata and opens the Pedal Crew consent screen on the web, where Kaushik signs in with the same account he already uses in the **30/15 Coach** app (Supabase project `fcunibywhitwynpfxvuu`).
 
 **User message:**
-> "I just added PedalBuddy. Let's get set up."
+> "I just added Pedal Crew. Let's get set up."
 
 **OAuth consent screen (web, before first tool call):**
 ```text
 +----------------------------------------------------------+
-|  PEDALBUDDY                                              |
+|  PEDAL CREW                                              |
 |                                                          |
-|  Allow Claude to use your PedalBuddy account?            |
+|  Allow Claude to use your Pedal Crew account?            |
 |  Signed in as: kaushik@example.com                       |
 |  Redirect host: claude.ai                                |
 |                                                          |
@@ -125,7 +125,7 @@ Kaushik wants to start training for the July Seattle-to-Portland ride and pastes
 +----------------------------------------------------------+
 ```
 
-*Behind the scenes:* One tap on **Allow Access** issues an OAuth 2.1 PKCE token, saves Kaushik's browser timezone (`America/Los_Angeles`), and triggers a transactional security notice email (*"Claude was connected to your PedalBuddy account"*). Because Kaushik already uses the 30/15 Coach app on the same Supabase account, his past 30/15 sessions and last known FTP (180 W) are immediately visible to PedalBuddy.
+*Behind the scenes:* One tap on **Allow Access** issues an OAuth 2.1 PKCE token, saves Kaushik's browser timezone (`America/Los_Angeles`), and triggers a transactional security notice email (*"Claude was connected to your Pedal Crew account"*). Because Kaushik already uses the 30/15 Coach app on the same Supabase account, his past 30/15 sessions and last known FTP (180 W) are immediately visible to Pedal Crew.
 
 **Tool call:**
 ```json
@@ -150,7 +150,7 @@ get_progress({ "scope": "overview" })
 
 **Persona:** Kaushik · **Channel:** Claude
 
-Instead of a 30-field form, onboarding uses two short conversational beats: Kaushik answers the basics in plain English, and PedalBuddy replies with a **prefilled smart-default set** for coaching involvement, training style, and notification preferences so Kaushik can confirm or tweak everything in one message.
+Instead of a 30-field form, onboarding uses two short conversational beats: Kaushik answers the basics in plain English, and Pedal Crew replies with a **prefilled smart-default set** for coaching involvement, training style, and notification preferences so Kaushik can confirm or tweak everything in one message.
 
 **User message:**
 > "Main goal is finishing the 2-day STP (206 miles) on July 18–19. I'd also like to lose 5 pounds—I'm around 185 lb now—and bump my FTP from 180 to 210 W. I don't race. I can ride 4 days a week, about 6–7 hours total, with Saturday or Sunday for a long ride. I ride from Redmond, WA. I have a smart trainer with the 30/15 app, a Garmin Edge, and a Withings scale."
@@ -172,7 +172,7 @@ set_profile({
 })
 ```
 
-**Visual card (`ui://pedalbuddy/onboarding-defaults`):**
+**Visual card (`ui://pedalcrew/onboarding-defaults`):**
 ```text
 +----------------------------------------------------------+
 |  SUGGESTED COACHING SETUP        Confirm or tweak in 1   |
@@ -232,7 +232,7 @@ set_goal({ "title": "5 long rides (50+ mi) in 5 weeks", "measure": "rides_over_5
 get_plan({ "week": "current" })
 ```
 
-**Visual card (`ui://pedalbuddy/week-plan`):**
+**Visual card (`ui://pedalcrew/week-plan`):**
 ```text
 +----------------------------------------------------------+
 |  WEEK 1 OF STP BASE · Polarized Weekend-Anchor           |
@@ -261,7 +261,7 @@ get_plan({ "week": "current" })
 
 **Persona:** Kaushik · **Channel:** Scheduled 7:00 AM task in Claude
 
-Claude's scheduled morning job calls the read-only `get_today_brief` tool. PedalBuddy marks `brief_viewed` so the email fallback stays quiet today. The brief covers today's ride, a short summary of yesterday, day-type fueling and sleep, and goal progress. The cycling-world digest is not part of the morning brief; it arrives weekly in the Sunday insight email (Scene 11), per the decisions in [Appendix D](#appendix-d--decisions-confirmed-dec-31-2026).
+Claude's scheduled morning job calls the read-only `get_today_brief` tool. Pedal Crew marks `brief_viewed` so the email fallback stays quiet today. The brief covers today's ride, a short summary of yesterday, day-type fueling and sleep, and goal progress. The cycling-world digest is not part of the morning brief; it arrives weekly in the Sunday insight email (Scene 11), per the decisions in [Appendix D](#appendix-d--decisions-confirmed-dec-31-2026).
 
 **Trigger:** Scheduled 7:00 AM local task in Claude
 
@@ -271,7 +271,7 @@ Claude's scheduled morning job calls the read-only `get_today_brief` tool. Pedal
 get_today_brief({})
 ```
 
-**Visual card (`ui://pedalbuddy/today-brief`):**
+**Visual card (`ui://pedalcrew/today-brief`):**
 ```text
 +----------------------------------------------------------+
 |  GOOD MORNING · TUE JAN 5         28 wks to STP          |
@@ -297,7 +297,7 @@ get_today_brief({})
 
 **Persona:** Kaushik · **Channel:** Claude (mobile)
 
-On a weekend ride, Kaushik leaves his Garmin at home or rides a borrowed bike—or represents any rider who doesn't own a bike computer at all. He logs the ride in one natural sentence. PedalBuddy saves it on the first call, marks power/HR as unavailable, and immediately counts it toward his distance and *"5 long rides in 5 weeks"* goals.
+On a weekend ride, Kaushik leaves his Garmin at home or rides a borrowed bike—or represents any rider who doesn't own a bike computer at all. He logs the ride in one natural sentence. Pedal Crew saves it on the first call, marks power/HR as unavailable, and immediately counts it toward his distance and *"5 long rides in 5 weeks"* goals.
 
 **User message:**
 > "Hey, I did a 60 mile ride in 5 hours and 23 minutes yesterday on the Centennial Trail. Legs felt steady, fueled with two bottles and three gels."
@@ -317,7 +317,7 @@ log_activity({
 })
 ```
 
-**Visual card (`ui://pedalbuddy/activity-logged`):**
+**Visual card (`ui://pedalcrew/activity-logged`):**
 ```text
 +----------------------------------------------------------+
 |  RIDE LOGGED · SUN JAN 10              Source: Chat log  |
@@ -343,16 +343,16 @@ log_activity({
 
 **Persona:** Kaushik · **Channel:** Claude (with Claude's own web search)
 
-Kaushik is three weeks into his STP build and wants company on Saturday's long ride. Because he gave his city at onboarding (Scene 2), PedalBuddy knows where to look and which forecast to use. The chat app searches the web for rides near Redmond, reads the club and event pages it finds, and PedalBuddy ranks what comes back against his plan. He adds one ride, gets a personal brief the day before, and the ride is credited to his goals afterward. The same general event tool also accepts a ride he names himself, from a pasted link or in words. Why this shape was chosen, and which local-ride ideas were set aside, is recorded in the [brainstorm notes](../brainstorm/README.md#2-local-rides-city-events-on-the-plan-and-finding-rides).
+Kaushik is three weeks into his STP build and wants company on Saturday's long ride. Because he gave his city at onboarding (Scene 2), Pedal Crew knows where to look and which forecast to use. The chat app searches the web for rides near Redmond, reads the club and event pages it finds, and Pedal Crew ranks what comes back against his plan. He adds one ride, gets a personal brief the day before, and the ride is credited to his goals afterward. The same general event tool also accepts a ride he names himself, from a pasted link or in words. Why this shape was chosen, and which local-ride ideas were set aside, is recorded in the [brainstorm notes](../brainstorm/README.md#2-local-rides-city-events-on-the-plan-and-finding-rides).
 
 **1. Find rides near me (read-only search on request)**
 
 **User message (Wednesday, Jan 13):**
 > "Find rides near me this Saturday."
 
-**Behind the scenes:** Claude searches the web for rides near **Redmond, WA** this Saturday and reads the pages it finds. PedalBuddy supplies the saved city, goals, and this week's plan (for example through the read-only `get_plan`), so the results can be ranked by fit. There is no PedalBuddy search tool in v1; a `find_rides` tool backed by a paid search service is optional later, only if results turn out uneven across chat apps.
+**Behind the scenes:** Claude searches the web for rides near **Redmond, WA** this Saturday and reads the pages it finds. Pedal Crew supplies the saved city, goals, and this week's plan (for example through the read-only `get_plan`), so the results can be ranked by fit. There is no Pedal Crew search tool in v1; a `find_rides` tool backed by a paid search service is optional later, only if results turn out uneven across chat apps.
 
-**Visual card (`ui://pedalbuddy/ride-cards`):**
+**Visual card (`ui://pedalcrew/ride-cards`):**
 ```text
 +----------------------------------------------------------+
 |  RIDES NEAR REDMOND · SAT JAN 16      Illustrative rides |
@@ -402,7 +402,7 @@ add_event({
 })
 ```
 
-**Visual card (`ui://pedalbuddy/week-plan`):**
+**Visual card (`ui://pedalcrew/week-plan`):**
 ```text
 +----------------------------------------------------------+
 |  WEEK 3 · SATURDAY RIDE ADDED                            |
@@ -432,7 +432,7 @@ add_event({
 get_today_brief({ "for": "tomorrow_event" })
 ```
 
-**Visual card (`ui://pedalbuddy/event-brief`):**
+**Visual card (`ui://pedalcrew/event-brief`):**
 ```text
 +----------------------------------------------------------+
 |  TOMORROW · SAT JAN 16            Illustrative forecast  |
@@ -459,9 +459,9 @@ get_today_brief({ "for": "tomorrow_event" })
 
 **4. Afterward: logged and credited**
 
-When the ride syncs from Garmin or Kaushik logs it in chat (*"Did the 52-mile ride, 3h 40m"*), PedalBuddy matches it to the planned event, saves it once, and credits it toward his goals: **long rides (50+ mi): 3 of 5**.
+When the ride syncs from Garmin or Kaushik logs it in chat (*"Did the 52-mile ride, 3h 40m"*), Pedal Crew matches it to the planned event, saves it once, and credits it toward his goals: **long rides (50+ mi): 3 of 5**.
 
-**Limits, said plainly:** Results are only as good as each club's page, so the rider confirms details on the linked page. Coverage is strong in big cities and thin in small towns. Search is read-only: PedalBuddy never stores club logins, never logs in to a club site, and never stores copies of club calendars. When the rider wants to register, PedalBuddy hands off the event URL via `next_actions` so a hosted chat assistant with its own cloud computer and vault can complete it at their request, or the rider can tap the link themselves.
+**Limits, said plainly:** Results are only as good as each club's page, so the rider confirms details on the linked page. Coverage is strong in big cities and thin in small towns. Search is read-only: Pedal Crew never stores club logins, never logs in to a club site, and never stores copies of club calendars. When the rider wants to register, Pedal Crew hands off the event URL via `next_actions` so a hosted chat assistant with its own cloud computer and vault can complete it at their request, or the rider can tap the link themselves.
 
 ---
 
@@ -469,9 +469,9 @@ When the ride syncs from Garmin or Kaushik logs it in chat (*"Did the 52-mile ri
 
 **Persona:** Kaushik (and Maya) · **Channel:** Claude + background webhook sync
 
-Automatic data removes manual friction. PedalBuddy connects directly to **Garmin Connect** (Starter tier for `.FIT` rides + sleep/HRV), **Withings** (smart scale weight), **Intervals.icu** (open analytics hub across Garmin/Wahoo/Hammerhead/Zwift), and **WHOOP / Oura** (recovery/sleep).
+Automatic data removes manual friction. Pedal Crew connects directly to **Garmin Connect** (Starter tier for `.FIT` rides + sleep/HRV), **Withings** (smart scale weight), **Intervals.icu** (open analytics hub across Garmin/Wahoo/Hammerhead/Zwift), and **WHOOP / Oura** (recovery/sleep).
 
-*How Strava is handled:* Because Strava's API agreement prohibits feeding Strava API data into third-party AI models, PedalBuddy does **not** pull rides from Strava's API into our coaching backend. Riders either connect Garmin/Intervals.icu directly, log in chat, or—if they already use Strava's official MCP connector in Claude—let Claude pass a user-approved summary into chat. Sharing 30/15 rides to Strava uses the Action Handoff (signed `.FIT` file link, no Strava API) in Scene 8.
+*How Strava is handled:* Because Strava's API agreement prohibits feeding Strava API data into third-party AI models, Pedal Crew does **not** pull rides from Strava's API into our coaching backend. Riders either connect Garmin/Intervals.icu directly, log in chat, or—if they already use Strava's official MCP connector in Claude—let Claude pass a user-approved summary into chat. Sharing 30/15 rides to Strava uses the Action Handoff (signed `.FIT` file link, no Strava API) in Scene 8.
 
 **User message:**
 > "Connect my Garmin and Withings scale so I don't have to type weight and outdoor rides."
@@ -485,7 +485,7 @@ connect_source({
 })
 ```
 
-**Visual card (`ui://pedalbuddy/sources-status`):**
+**Visual card (`ui://pedalcrew/sources-status`):**
 ```text
 +----------------------------------------------------------+
 |  CONNECTED DATA SOURCES                                  |
@@ -505,9 +505,9 @@ connect_source({
 
 ### Scene 8 — 30/15 Coach Session Synced & Handed Off to Strava
 
-**Persona:** Kaushik · **Channel:** 30/15 Coach mobile app → PedalBuddy MCP → Action Handoff
+**Persona:** Kaushik · **Channel:** 30/15 Coach mobile app → Pedal Crew MCP → Action Handoff
 
-Kaushik finishes a 35-minute Rønnestad 30/15 workout on his trainer in the **30/15 Coach** Expo app. Because both apps share the same Supabase project (`fcunibywhitwynpfxvuu`), the completed session appears in PedalBuddy immediately. PedalBuddy has no Strava API integration; instead, `export_activity_file` generates a signed, short-lived `.FIT` download link plus a `next_actions` handoff (`upload_to_strava`) so a hosted chat assistant with its own cloud computer and vault can upload it at Kaushik's request—or Kaushik can tap the link himself.
+Kaushik finishes a 35-minute Rønnestad 30/15 workout on his trainer in the **30/15 Coach** Expo app. Because both apps share the same Supabase project (`fcunibywhitwynpfxvuu`), the completed session appears in Pedal Crew immediately. Pedal Crew has no Strava API integration; instead, `export_activity_file` generates a signed, short-lived `.FIT` download link plus a `next_actions` handoff (`upload_to_strava`) so a hosted chat assistant with its own cloud computer and vault can upload it at Kaushik's request—or Kaushik can tap the link himself.
 
 **User message (opening chat after his shower):**
 > "Just finished my 30/15 ride. Did it come through? Give me the file for Strava."
@@ -519,7 +519,7 @@ get_progress({ "scope": "latest_activity" })
 export_activity_file({ "activity_id": "latest", "format": "fit" })
 ```
 
-**Visual card (`ui://pedalbuddy/activity-logged`):**
+**Visual card (`ui://pedalcrew/activity-logged`):**
 ```text
 +----------------------------------------------------------+
 |  30/15 COACH SESSION · TUE JAN 12   Synced from 30/15    |
@@ -544,7 +544,7 @@ export_activity_file({ "activity_id": "latest", "format": "fit" })
 
 **Persona:** Kaushik · **Channel:** Claude
 
-Six weeks in, Kaushik checks his overall status across all four goals. PedalBuddy returns two visual MCP Apps views: a **multi-goal status card** and a **trend chart** with real gaps (missing days stay empty rather than fabricated) and clear human dates.
+Six weeks in, Kaushik checks his overall status across all four goals. Pedal Crew returns two visual MCP Apps views: a **multi-goal status card** and a **trend chart** with real gaps (missing days stay empty rather than fabricated) and clear human dates.
 
 **User message:**
 > "How am I doing across all my goals? Show me my FTP and weight trends."
@@ -556,7 +556,7 @@ get_progress({ "scope": "all_goals" })
 get_trends({ "metrics": ["ftp_w", "body_weight_lb"], "range": "60d" })
 ```
 
-**Visual card 1 (`ui://pedalbuddy/goal-dashboard`):**
+**Visual card 1 (`ui://pedalcrew/goal-dashboard`):**
 ```text
 +----------------------------------------------------------+
 |  GOAL STATUS · FEB 14             22 weeks to STP        |
@@ -575,7 +575,7 @@ get_trends({ "metrics": ["ftp_w", "body_weight_lb"], "range": "60d" })
 +----------------------------------------------------------+
 ```
 
-**Visual card 2 (`ui://pedalbuddy/metric-trends`):**
+**Visual card 2 (`ui://pedalcrew/metric-trends`):**
 ```text
 +----------------------------------------------------------+
 |  TRENDS · DEC 16 – FEB 14 (60 DAYS)                      |
@@ -605,7 +605,7 @@ get_trends({ "metrics": ["ftp_w", "body_weight_lb"], "range": "60d" })
 
 **Persona:** Kaushik · **Channel:** Proactive insight inside the morning brief (or when Kaushik asks why his legs feel flat)
 
-In late May, Kaushik's STP volume ramps to 9 hours/week with 85-mile Saturday rides. Trying to finish the last 2 pounds of his weight goal fast, he cuts carbs hard on Tuesday and Wednesday. PedalBuddy spots three converging signals: rapid 7-day weight drop (-1.8 lb), poor sleep (5h 45m average), and a failed 30/15 session (power dropped 14 W in Set 3).
+In late May, Kaushik's STP volume ramps to 9 hours/week with 85-mile Saturday rides. Trying to finish the last 2 pounds of his weight goal fast, he cuts carbs hard on Tuesday and Wednesday. Pedal Crew spots three converging signals: rapid 7-day weight drop (-1.8 lb), poor sleep (5h 45m average), and a failed 30/15 session (power dropped 14 W in Set 3).
 
 **User message:**
 > "My legs felt dead on today's 30/15—barely finished Set 2. What's going on?"
@@ -616,7 +616,7 @@ In late May, Kaushik's STP volume ramps to 9 hours/week with 85-mile Saturday ri
 get_progress({ "scope": "conflict_check", "window_days": 14 })
 ```
 
-**Visual card (`ui://pedalbuddy/goal-conflict`):**
+**Visual card (`ui://pedalcrew/goal-conflict`):**
 ```text
 +----------------------------------------------------------+
 |  GOAL TRADE-OFF DETECTED                                 |
@@ -645,7 +645,7 @@ get_progress({ "scope": "conflict_check", "window_days": 14 })
 
 ### Scene 11 — Weekly Insight Email with Charts & Daily Brief Fallback
 
-**Persona:** Kaushik · **Channel:** Email from `PedalBuddy <noreply@mail.pedalbuddy.example>` to `kaushik@example.com`
+**Persona:** Kaushik · **Channel:** Email from `Pedal Crew <noreply@mail.heypedalcrew.com>` to `kaushik@example.com`
 
 Two email patterns keep riders engaged without spamming them:
 1. **Daily brief fallback:** If Kaushik didn't open Claude by 7:00 PM on a day his brief was set for 7:00 AM, the hourly job sends one short text-first email (max 1/day).
@@ -655,12 +655,12 @@ Two email patterns keep riders engaged without spamming them:
 
 **Email preview (rendered in inbox):**
 ```text
-From:    PedalBuddy <noreply@mail.pedalbuddy.example>
+From:    Pedal Crew <noreply@mail.heypedalcrew.com>
 To:      kaushik@example.com
 Subject: Your week in cycling: 7.4 hrs, FTP 198 W, 8 weeks to STP
 
 +----------------------------------------------------------+
-|  PEDALBUDDY · WEEKLY INSIGHT (MAY 17 – MAY 23)           |
+|  PEDAL CREW · WEEKLY INSIGHT (MAY 17 – MAY 23)           |
 |----------------------------------------------------------|
 |  HIGHLIGHT                                               |
 |  Strong aerobic week: 7h 24m across 4 rides, anchored by |
@@ -696,7 +696,7 @@ Subject: Your week in cycling: 7.4 hrs, FTP 198 W, 8 weeks to STP
 
 **Persona:** Kaushik · **Channel:** Claude (after 5 quiet days during a work trip)
 
-Kaushik travels for work Monday through Friday—no bike, no logs, no chat opens. On Saturday morning he opens Claude. There is **no broken streak**, **no red warning banner**, and **no guilt**. PedalBuddy offers a one-line approximate catch-up if he wants to note the week, and reshuffles the weekend gently so he doesn't try to cram 6 missed hours into Sunday.
+Kaushik travels for work Monday through Friday—no bike, no logs, no chat opens. On Saturday morning he opens Claude. There is **no broken streak**, **no red warning banner**, and **no guilt**. Pedal Crew offers a one-line approximate catch-up if he wants to note the week, and reshuffles the weekend gently so he doesn't try to cram 6 missed hours into Sunday.
 
 **Trigger:** Scheduled brief or Kaushik opening chat after 5 missed days
 
@@ -706,7 +706,7 @@ Kaushik travels for work Monday through Friday—no bike, no logs, no chat opens
 get_today_brief({})
 ```
 
-**Visual card (`ui://pedalbuddy/today-brief`):**
+**Visual card (`ui://pedalcrew/today-brief`):**
 ```text
 +----------------------------------------------------------+
 |  WELCOME BACK · SAT JUN 6          6 weeks to STP        |
@@ -734,7 +734,7 @@ get_today_brief({})
 
 **Persona:** Maya (Cat 3 crit & gravel racer · Full week-by-week plan) · **Channel:** ChatGPT or Claude
 
-Six days before her A-event (the June State Criterium, where she is chasing 10 upgrade points toward Cat 2), Maya asks for her race-week taper. PedalBuddy drops weekly volume by ~50% while keeping brief high-intensity touches so freshness (TSB) rises without feeling flat, and layers in race-week carb and sleep cues.
+Six days before her A-event (the June State Criterium, where she is chasing 10 upgrade points toward Cat 2), Maya asks for her race-week taper. Pedal Crew drops weekly volume by ~50% while keeping brief high-intensity touches so freshness (TSB) rises without feeling flat, and layers in race-week carb and sleep cues.
 
 **User message:**
 > "State Crit is Sunday. Walk me through taper week and my Saturday openers."
@@ -746,7 +746,7 @@ get_plan({ "week": "2027-06-08" })
 get_progress({ "scope": "readiness", "window_days": 14 })
 ```
 
-**Visual card (`ui://pedalbuddy/week-plan`):**
+**Visual card (`ui://pedalcrew/week-plan`):**
 ```text
 +----------------------------------------------------------+
 |  RACE WEEK TAPER · STATE CRIT (A-EVENT · SUN JUN 14)     |
@@ -775,7 +775,7 @@ get_progress({ "scope": "readiness", "window_days": 14 })
 
 **Persona:** Devon (Cat 1 team rider · Analytics & Co-Pilot Mode) · **Channel:** Claude
 
-Devon's human coach writes his workouts in Intervals.icu. PedalBuddy **never alters or second-guesses his coach's plan**—instead, it acts as a fast debrief and fueling co-pilot. After a 4-hour team training ride, Devon asks how his late-ride power held up and wants a bottle/gel plan for next weekend's 110-mile road race.
+Devon's human coach writes his workouts in Intervals.icu. Pedal Crew **never alters or second-guesses his coach's plan**—instead, it acts as a fast debrief and fueling co-pilot. After a 4-hour team training ride, Devon asks how his late-ride power held up and wants a bottle/gel plan for next weekend's 110-mile road race.
 
 **User message:**
 > "Look at today's 4-hour ride from Intervals.icu—how did my 5-minute power hold up after 2,500 kJ? And draft a 90 g/hr bottle + gel plan for Saturday's 110-mile road race."
@@ -786,7 +786,7 @@ Devon's human coach writes his workouts in Intervals.icu. PedalBuddy **never alt
 get_progress({ "scope": "latest_activity", "include_durability": true })
 ```
 
-**Visual card (`ui://pedalbuddy/activity-logged`):**
+**Visual card (`ui://pedalcrew/activity-logged`):**
 ```text
 +----------------------------------------------------------+
 |  DURABILITY DEBRIEF · 4h 08m TEAM RIDE   Intervals.icu   |
@@ -816,7 +816,7 @@ get_progress({ "scope": "latest_activity", "include_durability": true })
 
 **Persona:** Kaushik · **Channel:** Claude
 
-July arrives. Kaushik finishes Day 1 (Seattle to Centralia, ~105 miles), checks in from his hotel for a calm Day 1 → Day 2 recovery cue, and completes Day 2 into Portland. Afterward, PedalBuddy celebrates the milestone, schedules a light recovery week, and invites him to choose his next chapter—without pressuring him into an immediate new target.
+July arrives. Kaushik finishes Day 1 (Seattle to Centralia, ~105 miles), checks in from his hotel for a calm Day 1 → Day 2 recovery cue, and completes Day 2 into Portland. Afterward, Pedal Crew celebrates the milestone, schedules a light recovery week, and invites him to choose his next chapter—without pressuring him into an immediate new target.
 
 **User message (Saturday night in Centralia):**
 > "Day 1 done! 105 miles in 7 hours 15 minutes. Legs are tired, stomach held up great on 60 g/hr. How do I set myself up for Day 2?"
@@ -836,7 +836,7 @@ log_activity({
 })
 ```
 
-**Visual card (`ui://pedalbuddy/goal-dashboard` — after Day 2 completion):**
+**Visual card (`ui://pedalcrew/goal-dashboard` — after Day 2 completion):**
 ```text
 +----------------------------------------------------------+
 |  EVENT COMPLETE · SEATTLE TO PORTLAND (206 MI)           |
@@ -875,13 +875,13 @@ Riders stay in full control of notifications and data at all times, in plain Eng
 **1. One-line preference change or pause (no confirmation friction):**
 - User: *"Pause my daily emails for two weeks while I'm on vacation, and turn off the weekly cycling digest."*
 - Tool call: `set_preferences({ "pause_until": "2027-08-08", "weekly_digest": false })` *(Write)*
-- Visual card (`ui://pedalbuddy/preferences-saved`): Shows *"Paused until Aug 8 · All rides and goals kept · Weekly digest: Off"*.
+- Visual card (`ui://pedalcrew/preferences-saved`): Shows *"Paused until Aug 8 · All rides and goals kept · Weekly digest: Off"*.
 - Coach reply: *"Done—daily emails are paused until August 8 and the weekly cycling digest is off. All your rides and goals stay right where they are."*
 
 **2. Export my data (read-only, owner-only ZIP):**
-- User: *"Export all my PedalBuddy data."*
+- User: *"Export all my Pedal Crew data."*
 - Tool call: `export_my_data({})` *(Read-only)*
-- Visual card (`ui://pedalbuddy/export-ready`):
+- Visual card (`ui://pedalcrew/export-ready`):
 ```text
 +----------------------------------------------------------+
 |  DATA EXPORT READY                                       |
@@ -895,11 +895,11 @@ Riders stay in full control of notifications and data at all times, in plain Eng
 - Coach reply: *"Your export is ready above—signed-in owner access only, and the file clears after download or 24 hours."*
 
 **3. Delete my data (two-step destructive guard):**
-- User: *"Delete my PedalBuddy data."*
+- User: *"Delete my Pedal Crew data."*
 - Step 1 tool call: `delete_my_data({ "confirm": false })` *(Destructive, returns warning without deleting)*
-- Visual card (`ui://pedalbuddy/delete-warning`): Lists what will be permanently removed (goals, synced & manual logs, preferences, connected-source tokens), clarifies whether the 30/15 Coach mobile account is affected, and offers one-tap export first.
-- Coach reply: *"This will permanently delete your PedalBuddy goals, logs, and connected-source links. Want to export a ZIP first? If you're sure, reply **'Yes, delete my PedalBuddy data'** and I'll remove it."*
-- Step 2 (only after clear confirmation in the latest message): `delete_my_data({ "confirm": true })` → renders `ui://pedalbuddy/deleted` and confirms removal in one line.
+- Visual card (`ui://pedalcrew/delete-warning`): Lists what will be permanently removed (goals, synced & manual logs, preferences, connected-source tokens), clarifies whether the 30/15 Coach mobile account is affected, and offers one-tap export first.
+- Coach reply: *"This will permanently delete your Pedal Crew goals, logs, and connected-source links. Want to export a ZIP first? If you're sure, reply **'Yes, delete my Pedal Crew data'** and I'll remove it."*
+- Step 2 (only after clear confirmation in the latest message): `delete_my_data({ "confirm": true })` → renders `ui://pedalcrew/deleted` and confirms removal in one line.
 
 ---
 
@@ -926,10 +926,10 @@ Designed to stay **small, generic, and long-lived** (15 tools total). New goal t
 | `set_preferences` | Write | `preferences-saved` | Update involvement level, training style, brief time/timezone, email fallback, weekly insight email, weekly cycling digest, or pause/resume dates in one call. |
 | `connect_source` | Write | `sources-status` | Start, inspect, or revoke connections to Intervals.icu (v1), and future Garmin Connect, Withings, WHOOP, or Oura. (No Strava API.) |
 | `export_activity_file` | Read-only | `activity-logged` | Generate a short-lived signed `.FIT` download link plus a `next_actions` handoff (`upload_to_strava`) for a hosted assistant or manual upload. |
-| `export_my_data` | Read-only | `export-ready` | Generate an owner-only, 24-hour signed ZIP export of all PedalBuddy data (JSON + CSVs + README). |
-| `delete_my_data` | Destructive | `delete-warning` → `deleted` | Two-step deletion: `confirm: false` shows warning and export offer; `confirm: true` permanently removes PedalBuddy data. |
+| `export_my_data` | Read-only | `export-ready` | Generate an owner-only, 24-hour signed ZIP export of all Pedal Crew data (JSON + CSVs + README). |
+| `delete_my_data` | Destructive | `delete-warning` → `deleted` | Two-step deletion: `confirm: false` shows warning and export offer; `confirm: true` permanently removes Pedal Crew data. |
 
-**Optional later, not in v1:** `find_rides` (read-only), backed by a paid search service, only if "find rides near me" results from the chat apps' own web search turn out uneven across apps. Cost per query matters for a free app. In v1 the chat app searches the web, and PedalBuddy supplies the saved city, goals, and plan.
+**Optional later, not in v1:** `find_rides` (read-only), backed by a paid search service, only if "find rides near me" results from the chat apps' own web search turn out uneven across apps. Cost per query matters for a free app. In v1 the chat app searches the web, and Pedal Crew supplies the saved city, goals, and plan.
 
 ---
 
@@ -939,19 +939,19 @@ Every view also returns clean plain-text fallback content for hosts that do not 
 
 | View URI | Shown When | Key Visual Elements |
 | :--- | :--- | :--- |
-| `ui://pedalbuddy/onboarding-defaults` | After Step 1 basics during onboarding | Prefilled involvement, training style, and notification toggles ready for one-reply confirmation |
-| `ui://pedalbuddy/ride-cards` | Asking "find rides near me" | A few nearby rides ranked by fit with the plan: date, start time, distance, pace, climbing, start point, a one-line fit note, and a link to the source page; reminder to confirm details on that page |
-| `ui://pedalbuddy/event-brief` | Day-before brief for a planned event | Event summary, local forecast and daylight, target pace, personal fueling (carbs per hour from weight and ride length), and dinner the night before |
-| `ui://pedalbuddy/week-plan` | Viewing or adjusting a training week, or adding an event | 7-day grid with session, duration/intensity, day-type fueling label, and linked goals |
-| `ui://pedalbuddy/today-brief` | Morning brief or welcome-back | Personal brief (ride, yesterday, fuel/sleep, goals) |
-| `ui://pedalbuddy/activity-logged` | After logging or syncing a ride/measurement | Compact receipt: distance/time/power, signed `.FIT` download link (when exported), and updated goal progress |
-| `ui://pedalbuddy/goal-dashboard` | Multi-goal status or event completion | All active goals with progress bars, primary/supporting badges, and "x of N" consistency counts |
-| `ui://pedalbuddy/metric-trends` | Asking about FTP, weight, hours, or sleep over time | Multi-line chart with target line, real empty gaps, human dates, and one-sentence summary per metric |
-| `ui://pedalbuddy/goal-conflict` | Conflicting goals detected (e.g., deficit during peak build) | Side-by-side goal tension, 7-day signals, and 2–3 clear rebalance choices |
-| `ui://pedalbuddy/sources-status` | Linking or checking devices/apps | Connection list with status, OAuth link buttons, and data-direction labels (read vs. upload-only) |
-| `ui://pedalbuddy/preferences-saved` | Changing brief time, digest, or pause state | One-line confirmation card showing active channels and pause window |
-| `ui://pedalbuddy/export-ready` | Requesting a data export | Contents summary + owner-only download link + 24-hour expiry notice |
-| `ui://pedalbuddy/delete-warning` & `deleted` | Requesting account/data deletion | Clear list of removed items + export-first option, then final confirmation card |
+| `ui://pedalcrew/onboarding-defaults` | After Step 1 basics during onboarding | Prefilled involvement, training style, and notification toggles ready for one-reply confirmation |
+| `ui://pedalcrew/ride-cards` | Asking "find rides near me" | A few nearby rides ranked by fit with the plan: date, start time, distance, pace, climbing, start point, a one-line fit note, and a link to the source page; reminder to confirm details on that page |
+| `ui://pedalcrew/event-brief` | Day-before brief for a planned event | Event summary, local forecast and daylight, target pace, personal fueling (carbs per hour from weight and ride length), and dinner the night before |
+| `ui://pedalcrew/week-plan` | Viewing or adjusting a training week, or adding an event | 7-day grid with session, duration/intensity, day-type fueling label, and linked goals |
+| `ui://pedalcrew/today-brief` | Morning brief or welcome-back | Personal brief (ride, yesterday, fuel/sleep, goals) |
+| `ui://pedalcrew/activity-logged` | After logging or syncing a ride/measurement | Compact receipt: distance/time/power, signed `.FIT` download link (when exported), and updated goal progress |
+| `ui://pedalcrew/goal-dashboard` | Multi-goal status or event completion | All active goals with progress bars, primary/supporting badges, and "x of N" consistency counts |
+| `ui://pedalcrew/metric-trends` | Asking about FTP, weight, hours, or sleep over time | Multi-line chart with target line, real empty gaps, human dates, and one-sentence summary per metric |
+| `ui://pedalcrew/goal-conflict` | Conflicting goals detected (e.g., deficit during peak build) | Side-by-side goal tension, 7-day signals, and 2–3 clear rebalance choices |
+| `ui://pedalcrew/sources-status` | Linking or checking devices/apps | Connection list with status, OAuth link buttons, and data-direction labels (read vs. upload-only) |
+| `ui://pedalcrew/preferences-saved` | Changing brief time, digest, or pause state | One-line confirmation card showing active channels and pause window |
+| `ui://pedalcrew/export-ready` | Requesting a data export | Contents summary + owner-only download link + 24-hour expiry notice |
+| `ui://pedalcrew/delete-warning` & `deleted` | Requesting account/data deletion | Clear list of removed items + export-first option, then final confirmation card |
 
 ---
 
@@ -973,14 +973,14 @@ Provisional conceptual model (no SQL or schema code yet), hosted in our dedicate
 
 ### Appendix D — Decisions (confirmed Dec 31, 2026)
 
-> **Status: decisions, confirmed Dec 31, 2026.** Kaushik confirmed and accepted all seven items below. The Apple Health bridge (item 8) is still open.
+> **Status: decisions, confirmed Dec 31, 2026.** Kaushik confirmed all decisions below on Dec 31, 2026. The only remaining open item is buying `heypedalcrew.com` ($11.81/yr at Porkbun).
 
 | # | Question | Decision |
 | :--- | :--- | :--- |
-| 1 | **Product name & domain.** What do we call the wider coaching product, and which domain hosts the MCP endpoint and sends email? | **PedalBuddy**, chosen before the build. The trademark, app-store, and domain checks are still to run. Nearby names to weigh: **Velo Buddy** (a cycling app with an AI training coach) and **Cyclebuddy** (a group-ride app). The domain is still open. |
+| 1 | **Product name & domain.** | **Pedal Crew**, chosen Dec 31, 2026 (web trademark search found no Pedal Crew marks or apps). Domain: `heypedalcrew.com` ($11.81/yr at Porkbun, not bought yet). |
 | 2 | **First chat app to build & test in.** | **Claude first**, then **Grok Bot**, then **ChatGPT**. |
 | 3 | **First automatic ride integration.** Garmin Connect or Intervals.icu? | **Intervals.icu first**, and **apply to the Garmin partner program in parallel** so Garmin can follow without waiting. |
-| 4 | **Strava & outside-site actions.** | **No Strava API integration** (dropped to avoid paid developer accounts). PedalBuddy uses the **Action Handoff**: `export_activity_file` returns a signed `.FIT` link + `next_actions` so a hosted chat assistant with its own cloud computer and vault (or the rider via direct link) handles Strava uploads and club registrations. |
+| 4 | **Strava & outside-site actions.** | **No Strava API integration** (dropped to avoid paid developer accounts). Pedal Crew uses the **Action Handoff**: `export_activity_file` returns a signed `.FIT` link + `next_actions` so a hosted chat assistant with its own cloud computer and vault (or the rider via direct link) handles Strava uploads and club registrations. |
 | 5 | **Cycling-world digest.** Daily or weekly? | Start **weekly**, folded into the **Sunday insight email**, rather than a daily morning digest. |
 | 6 | **Relationship to the 30/15 Coach mobile app & deletion.** | **One account, one delete**: deleting wipes all cloud data for the account. Data that lives only on the phone stays unless the rider also picks **"erase this phone"**. |
 | 7 | **Charts in weekly emails.** Embedded images or a web view? | **Both**: server-rendered chart images in the email, plus a link to a signed-in web view. |

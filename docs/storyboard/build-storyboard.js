@@ -1,5 +1,5 @@
 
-// Builds docs/storyboard/PedalBuddy-storyboard.html in the BioAge storyboard v3 visual style.
+// Builds docs/storyboard/PedalCrew-storyboard.html in the BioAge storyboard v3 visual style.
 // Run: node build-storyboard.js   then   node render.js
 const fs = require('fs');
 const path = require('path');
@@ -8,7 +8,7 @@ const DIR = __dirname;
 const base = fs.readFileSync(path.join(DIR, 'bioage-v3-base.css'), 'utf8');
 const extra = fs.readFileSync(path.join(DIR, 'extra.css'), 'utf8');
 
-const wm = (s = 16) => '<span class="pb-wm" style="font-size:' + s + 'px">Pedal<span class="b">Buddy</span></span>';
+const wm = (s = 16) => '<span class="pb-wm" style="font-size:' + s + 'px">Pedal <span class="b">Crew</span></span>';
 const mark = (size = 28) => '<svg width="' + size + '" height="' + size + '" viewBox="0 0 64 64" fill="none" style="flex-shrink:0;border-radius:' + Math.round(size * 0.26) + 'px;display:block">' +
   '<rect width="64" height="64" rx="15" fill="#010102" stroke="rgba(61,214,245,0.35)" stroke-width="1.5"/>' +
   '<circle cx="19" cy="42" r="10" stroke="#ffffff" stroke-width="3.4"/>' +
@@ -30,10 +30,10 @@ function chat(o) {
   const h = hostChrome(host);
   const connected = o.connected !== false;
   const pill = connected
-    ? '<span class="cl-pill on"><span class="dot"></span>PedalBuddy connected</span>'
+    ? '<span class="cl-pill on"><span class="dot"></span>Pedal Crew connected</span>'
     : '<span class="cl-pill off">Not connected</span>';
   return '<div class="claude ' + (o.compact ? 'compact' : '') + '">' +
-    '<div class="cl-top"><div class="cl-brand">' + h.star + ' <b>' + h.name + '</b> <span class="cl-sep">/</span> <span>' + (o.title || 'PedalBuddy') + '</span></div>' + pill + '</div>' +
+    '<div class="cl-top"><div class="cl-brand">' + h.star + ' <b>' + h.name + '</b> <span class="cl-sep">/</span> <span>' + (o.title || 'Pedal Crew') + '</span></div>' + pill + '</div>' +
     '<div class="cl-body">' + o.messages + '</div>' +
     '<div class="cl-input"><span class="cl-plus">+</span><span class="cl-ph">' + h.ph + '</span><span class="cl-send">' + h.send + '</span></div>' +
     '</div>';
@@ -43,7 +43,7 @@ function bot(html, tool, host) {
   const h = hostChrome(host || 'Claude');
   return '<div class="msg-a"><div class="a-head">' + h.star + ' ' + h.name + (tool ? ' <span class="tool-tag">✓ ' + tool + '</span>' : '') + '</div><div class="a-body">' + html + '</div></div>';
 }
-const card = (inner, cls = '', style = '') => '<div class="mc ' + cls + '" style="' + style + '"><div class="mc-wm">Pedal<span class="b">Buddy</span></div><div class="mc-panel">' + inner + '</div><div class="mc-fine">PedalBuddy shares training and sports-nutrition guidance, not medical advice. Check persistent fatigue, dizziness, or pain with a qualified clinician.</div></div>';
+const card = (inner, cls = '', style = '') => '<div class="mc ' + cls + '" style="' + style + '"><div class="mc-wm">Pedal <span class="b">Crew</span></div><div class="mc-panel">' + inner + '</div><div class="mc-fine">Pedal Crew shares training and sports-nutrition guidance, not medical advice. Check persistent fatigue, dizziness, or pain with a qualified clinician.</div></div>';
 const top = (eye, meta) => '<div class="mc-top"><div class="mc-eye">' + eye + '</div>' + (meta ? '<div class="mc-meta">' + meta + '</div>' : '') + '</div>';
 
 // ---------- charts ----------
@@ -95,9 +95,9 @@ page({ kind: 'cover' });
 
 page({
   kicker: 'The Big Picture', title: 'A coach for the rider\'s whole cycling life', badge: 'Vision', tone: 'cyan',
-  caption: 'PedalBuddy is a free, philosophy-neutral cycling coach that lives inside the chat apps riders already use. The 30/15 Coach app is one tool inside it.',
+  caption: 'Pedal Crew is a free, philosophy-neutral cycling coach that lives inside the chat apps riders already use. The 30/15 Coach app is one tool inside it.',
   body: '<p class="lead">Most cycling coaching tools force a rider into one mold: one race date, one FTP number, one rigid calendar, and one subscription fee. Real riders are messier and more interesting than that. A working parent preparing for a 206-mile charity ride also wants to drop 5 pounds without dragging through Thursday afternoons. A Cat 3 racer wants a tight spring crit peak without blowing up a May gravel race. A Cat 1 team rider already has a human coach and just wants a fast debrief and a fueling checklist.</p>' +
-    '<p class="lead"><b style="color:#fff">PedalBuddy</b> is a free-for-good, philosophy-neutral cycling coach delivered as an <b style="color:#fff">MCP server</b> inside Claude, Grok Bot, and ChatGPT. This storyboard imagines it as if the server already exists, and walks from the first connect to event day and data deletion, so we can judge the feel and spot gaps before locking tool schemas or writing code.</p>' +
+    '<p class="lead"><b style="color:#fff">Pedal Crew</b> is a free-for-good, philosophy-neutral cycling coach delivered as an <b style="color:#fff">MCP server</b> inside Claude, Grok Bot, and ChatGPT. This storyboard imagines it as if the server already exists, and walks from the first connect to event day and data deletion, so we can judge the feel and spot gaps before locking tool schemas or writing code.</p>' +
     '<div class="grid2">' +
     '<div class="panel"><h3>Whole-cycling-life scope</h3><p>Long outdoor rides, indoor intervals, races, recovery, sleep, nutrition by day type, and smart-scale trends live in one place. The existing <b>30/15 Coach</b> app is one specialized tool in this wider system, great for raising FTP and VO2max in about 35 minutes on a trainer, never the whole universe.</p></div>' +
     '<div class="panel"><h3>One generic multi-goal model</h3><p>Every goal has the same simple shape: <i>what is measured, the target, the deadline, priority (primary or supporting, or A/B/C event), and why it matters</i>. Lose 5 lb, raise FTP, ride 100 miles by June 30: new goal types never need a new tool or screen.</p></div>' +
@@ -105,7 +105,7 @@ page({
     '<div class="panel"><h3>Visual, multimodal replies</h3><p>Through <b>MCP Apps</b> (<code class="inl">ui://</code> views), key answers render cards and charts right inside chat: multi-goal dashboards, FTP and weight trends, weekly calendars, logged-ride receipts, paired with concise coach prose.</p></div>' +
     '</div>' +
     '<div class="panel"><div class="ph"><h3>Push and pull</h3><span class="pill">Chat + email</span></div><p>Riders can ask anything anytime (<i>"how\'s my FTP?"</i>, <i>"only have 40 minutes today"</i>), and the coach reaches out on its own with a morning brief, timely insights, and periodic chart emails from a generic app address.</p></div>' +
-    '<div class="panel"><div class="ph"><h3>Local rides, on the rider\'s terms</h3><span class="pill">City · events · search</span></div><p>Onboarding asks for the rider\'s city only, never a street address. Any ride the rider names, from a club or solo, can go on the plan, with lighter days before it and a personal day-before brief that uses the local forecast. When the rider asks <i>"find rides near me"</i>, the chat app\'s web search returns a few nearby rides ranked by fit with the plan. PedalBuddy never registers, cancels, or messages anyone for the rider.</p></div>' +
+    '<div class="panel"><div class="ph"><h3>Local rides, on the rider\'s terms</h3><span class="pill">City · events · search</span></div><p>Onboarding asks for the rider\'s city only, never a street address. Any ride the rider names, from a club or solo, can go on the plan, with lighter days before it and a personal day-before brief that uses the local forecast. When the rider asks <i>"find rides near me"</i>, the chat app\'s web search returns a few nearby rides ranked by fit with the plan. Pedal Crew never registers, cancels, or messages anyone for the rider.</p></div>' +
     '<div class="note-box"><div class="nb-h"><span>GROUNDED IN RESEARCH</span></div>Built on <b>docs/research/cycling-coaching-market-research.md</b> and <b>docs/research/nutrition-and-sleep.md</b>, and follows the conversational, visual-card MCP design patterns proven in RightAge (BioAge).</div>'
 });
 
@@ -117,14 +117,14 @@ page({
     '<div class="pitem"><span class="num">2</span><span><b>Zero guilt, zero resetting streaks, zero shaming.</b> Consistency goals read "3 of 5 long rides done", never a streak that resets after a sick week. Weight and food cues stay matter-of-fact and fuel-first.</span></div>' +
     '<div class="pitem"><span class="num">3</span><span><b>Fuel for the work required.</b> Steady protein (roughly 1.4–2.0 g/kg/day); carbs scaled from rest days (3–5 g/kg) up to long-ride days (8–12 g/kg); mild calorie deficits placed on easy days, not hard sessions.</span></div>' +
     '<div class="pitem"><span class="num">4</span><span><b>Educational coaching, never medical advice.</b> No diagnoses (RED-S, arrhythmias, clinical sleep disorders); suggest a clinician or registered sports dietitian when fatigue, dizziness, or pain persists.</span></div>' +
-    '<div class="pitem"><span class="num">5</span><span><b>Respect data rights and platform rules.</b> One-command ZIP export and two-step confirmed deletion. Rides are read from Garmin Connect, Intervals.icu, and the 30/15 app; completed 30/15 rides are pushed <i>to</i> Strava for sharing, without feeding Strava API data into AI prompts.</span></div>' +
+    '<div class="pitem"><span class="num">5</span><span><b>Respect data rights and platform rules.</b> One-command ZIP export and two-step confirmed deletion. Rides are read from Intervals.icu, Garmin Connect, and the 30/15 app. There is no Strava API integration; outside-site actions (uploading a .FIT file to Strava or registering for a club ride) use the Action Handoff.</span></div>' +
     '<div class="pitem"><span class="num">6</span><span><b>Calm, concise coach voice.</b> Lead with the answer. Three lines for a morning brief; a chart plus two sentences for a trend check; one clear option when life disrupts the plan.</span></div>' +
     '</div></div>' +
     '<div class="sec-h">Three channels, because an MCP server cannot open a chat on its own</div>' +
     '<div class="grid3">' +
     '<div class="panel"><div class="ph"><h3>1 · Pull</h3><span class="pill">In chat</span></div><p>The rider asks, logs, or adjusts the week. The chat app calls a read or write tool, renders the <code class="inl">ui://</code> card when visuals help, and replies in plain language.</p></div>' +
     '<div class="panel"><div class="ph"><h3>2 · Morning brief</h3><span class="pill">Scheduled</span></div><p>At setup, the chat app schedules a recurring morning task (e.g., 7:00 AM local) that calls the read-only <code class="inl">get_today_brief</code>. Read-only, so scheduled runs never stall on write prompts.</p></div>' +
-    '<div class="panel"><div class="ph"><h3>3 · Email</h3><span class="pill">Push & fallback</span></div><p><b>Brief fallback</b> if no chat app fetched the brief within ~12 hours. <b>Periodic insight emails</b> with trend charts. <b>Welcome-back</b> and <b>security</b> notices. All from a generic PedalBuddy address.</p></div>' +
+    '<div class="panel"><div class="ph"><h3>3 · Email</h3><span class="pill">Push & fallback</span></div><p><b>Brief fallback</b> if no chat app fetched the brief within ~12 hours. <b>Periodic insight emails</b> with trend charts. <b>Welcome-back</b> and <b>security</b> notices. All from a generic Pedal Crew address.</p></div>' +
     '</div>'
 });
 
@@ -132,13 +132,13 @@ page({
   kicker: 'Personas & Journey', title: 'Three riders, sixteen scenes', badge: 'Overview', tone: 'cyan',
   caption: 'The same coach serves a long-distance rider, an amateur racer, and an elite rider with a human coach, without clutter.',
   body: '<table class="t"><tr><th style="width:20%">Rider</th><th style="width:27%">Active goals</th><th style="width:25%">Involvement & style</th><th>Data sources</th></tr>' +
-    '<tr><td><b>Kaushik</b><br>46, Redmond, WA, working parent, doesn\'t race<br><span style="color:#8ca3b3">Long-distance / event + weight & health</span></td><td><b>Primary:</b> finish 2-day STP (206 mi, Jul 18–19)<br>Lose 5 lb (185 → 180 lb)<br>Raise FTP 180 → 210 W<br>5 long rides (50+ mi) in 5 weeks</td><td><b>Day-by-day adaptive</b><br><i>Recommend for me</i> → Polarized Weekend-Anchor + midweek 30/15</td><td>30/15 iOS app, Garmin Edge, Withings scale, manual chat logs; pushes 30/15 rides to Strava</td></tr>' +
+    '<tr><td><b>Kaushik</b><br>46, Redmond, WA, working parent, doesn\'t race<br><span style="color:#8ca3b3">Long-distance / event + weight & health</span></td><td><b>Primary:</b> finish 2-day STP (206 mi, Jul 18–19)<br>Lose 5 lb (185 → 180 lb)<br>Raise FTP 180 → 210 W<br>5 long rides (50+ mi) in 5 weeks</td><td><b>Day-by-day adaptive</b><br><i>Recommend for me</i> → Polarized Weekend-Anchor + midweek 30/15</td><td>30/15 iOS app, Garmin Edge, Withings scale, manual chat logs; hands off 30/15 .FIT files to Strava</td></tr>' +
     '<tr><td><b>Maya</b><br>38, software engineer<br><span style="color:#8ca3b3">Cat 3 road/crit & gravel racer</span></td><td><b>Primary:</b> 10 Cat 2 upgrade points at June State Crit<br>5-min power 315 → 335 W<br><b>B-event:</b> May 70-mi gravel race</td><td><b>Full week-by-week plan</b><br>Pyramidal → race-specific build</td><td>Garmin Edge + power meter, Intervals.icu, WHOOP</td></tr>' +
     '<tr><td><b>Devon</b><br>27<br><span style="color:#8ca3b3">Cat 1 domestic team rider with a human coach</span></td><td><b>Primary:</b> peak for July regional stage race (plan owned by human coach)<br>Late-race durability after 2,500 kJ & race-day fueling</td><td><b>Analytics & co-pilot mode</b><br>Defers all workout changes to human coach</td><td>Intervals.icu (read-only), WHOOP, manual debrief notes</td></tr>' +
     '</table>' +
     '<div class="journey">' +
     '<div class="jphase"><div class="ph"><h3>Phase 1 · Connect, onboard & set goals</h3><span class="pill">Scenes 1–3</span></div><div class="jgrid"><div><b>1</b> First connect & one-tap consent</div><div><b>2</b> Under-3-minute questionnaire, city & plan style</div><div><b>3</b> Multiple goals & first weekly plan</div><div><b>7</b> Linking automatic data sources</div></div></div>' +
-    '<div class="jphase"><div class="ph"><h3>Phase 2 · Everyday coaching loop</h3><span class="pill">Scenes 4–9</span></div><div class="jgrid"><div><b>4</b> Morning brief, day-type fueling & sleep</div><div><b>5</b> Plain-language manual ride log</div><div><b>6</b> Local rides: find rides near me & day-before brief</div><div><b>8</b> 30/15 session synced & posted to Strava</div><div><b>9</b> "How am I doing?" status & trend charts</div><div></div></div></div>' +
+    '<div class="jphase"><div class="ph"><h3>Phase 2 · Everyday coaching loop</h3><span class="pill">Scenes 4–9</span></div><div class="jgrid"><div><b>4</b> Morning brief, day-type fueling & sleep</div><div><b>5</b> Plain-language manual ride log</div><div><b>6</b> Local rides: find rides near me & day-before brief</div><div><b>8</b> 30/15 session synced & .FIT handed off</div><div><b>9</b> "How am I doing?" status & trend charts</div><div></div></div></div>' +
     '<div class="jphase"><div class="ph"><h3>Phase 3 · Insights, setbacks & emails</h3><span class="pill">Scenes 10–12</span></div><div class="jgrid"><div><b>10</b> Goal conflict: weight loss vs. peak build</div><div><b>11</b> Weekly insight email with charts</div><div><b>12</b> Missed days & calm welcome back</div><div></div></div></div>' +
     '<div class="jphase"><div class="ph"><h3>Phase 4 · Racers, event day & control</h3><span class="pill">Scenes 13–16</span></div><div class="jgrid"><div><b>13</b> Maya\'s race-week taper & openers</div><div><b>14</b> Devon\'s co-pilot alongside a human coach</div><div><b>15</b> STP weekend & what comes next</div><div><b>16</b> Preferences, export & two-step deletion</div></div></div>' +
     '</div>' +
@@ -157,23 +157,23 @@ function goalRow(tag, name, status, pct, right) {
 
 // Scene 1
 page({
-  scene: 1, kicker: 'Scene 1 · First Connect', title: 'Add PedalBuddy, allow access in one tap, start setup', badge: 'Kaushik · Claude', tone: 'cyan',
-  caption: 'Kaushik adds the PedalBuddy connector in Claude and approves one consent screen. His existing 30/15 Coach account carries over, so his last FTP is already known.',
+  scene: 1, kicker: 'Scene 1 · First Connect', title: 'Add Pedal Crew, allow access in one tap, start setup', badge: 'Kaushik · Claude', tone: 'cyan',
+  caption: 'Kaushik adds the Pedal Crew connector in Claude and approves one consent screen. His existing 30/15 Coach account carries over, so his last FTP is already known.',
   body: chat({ title: 'New chat', connected: false, compact: true, messages:
-      user('"I just added PedalBuddy. Let\'s get set up."') +
-      bot('<p>I can connect your <b>PedalBuddy</b> account here to plan your riding, track your goals, and check in with you each morning.</p>' +
-        '<div class="connect-cta">' + mark(34) + '<div style="flex:1"><div style="font-weight:600;color:#111827;font-size:13px">Connect PedalBuddy</div><div style="color:#4b5563;font-size:11.5px">Read your goals and rides, save logs, and manage the data sources you link.</div></div><span class="cta-btn">Connect PedalBuddy →</span></div>') }) +
+      user('"I just added Pedal Crew. Let\'s get set up."') +
+      bot('<p>I can connect your <b>Pedal Crew</b> account here to plan your riding, track your goals, and check in with you each morning.</p>' +
+        '<div class="connect-cta">' + mark(34) + '<div style="flex:1"><div style="font-weight:600;color:#111827;font-size:13px">Connect Pedal Crew</div><div style="color:#4b5563;font-size:11.5px">Read your goals and rides, save logs, and manage the data sources you link.</div></div><span class="cta-btn">Connect Pedal Crew →</span></div>') }) +
     '<div class="consent-card" style="padding:15px 18px;gap:9px">' +
-      '<div class="consent-head">' + mark(32) + '<div><div class="consent-eyebrow">CONNECTED APPS</div><div class="consent-title" style="font-size:18px">Allow Claude to use your PedalBuddy account?</div></div></div>' +
+      '<div class="consent-head">' + mark(32) + '<div><div class="consent-eyebrow">CONNECTED APPS</div><div class="consent-title" style="font-size:18px">Allow Claude to use your Pedal Crew account?</div></div></div>' +
       '<p class="consent-lead" style="font-size:12px">Signed in as <span style="color:#3dd6f5">kaushik@example.com</span> · Redirect host: claude.ai</p>' +
       '<div class="consent-box" style="padding:9px 12px"><div class="consent-note" style="font-size:11.5px">• Read your goals, rides, measurements, and plan<br>• Save rides, check-ins, and preference updates<br>• Manage connected data sources you choose to link</div></div>' +
       '<div class="consent-actions"><span class="ra-btn-primary">Allow access</span><span class="ra-btn-ghost">Cancel</span></div>' +
-      '<div class="consent-fine">PedalBuddy shares training and sports-nutrition guidance, not medical advice.</div>' +
+      '<div class="consent-fine">Pedal Crew shares training and sports-nutrition guidance, not medical advice.</div>' +
     '</div>' +
     chat({ compact: true, messages:
       bot('<p>You\'re connected, and I can see your 30/15 Coach history (last FTP: <b>180 W</b>). Let\'s set up your coaching profile. It takes under 3 minutes.</p>' +
-        '<p><b>Quick basics to start:</b><br>1. What are you riding toward right now? (You can list more than one goal.)<br>2. How many days and hours can you realistically ride in a normal week, and which days work best for longer rides?<br>3. What gear or apps do you use (trainer, Garmin/Wahoo, smart scale, wearables, or none)?<br>4. What city do you ride from? City only is enough; no street address needed.</p>', 'PedalBuddy connected · get_progress') }) +
-    '<div class="side-note"><b>Behind the scenes:</b> one tap issues an OAuth 2.1 PKCE token, saves the browser timezone (America/Los_Angeles), and sends a security notice email ("Claude was connected to your PedalBuddy account"). PedalBuddy and the 30/15 Coach app share one account, so past 30/15 sessions are visible right away. An empty profile gets text only, with no empty charts.</div>'
+        '<p><b>Quick basics to start:</b><br>1. What are you riding toward right now? (You can list more than one goal.)<br>2. How many days and hours can you realistically ride in a normal week, and which days work best for longer rides?<br>3. What gear or apps do you use (trainer, Garmin/Wahoo, smart scale, wearables, or none)?<br>4. What city do you ride from? City only is enough; no street address needed.</p>', 'Pedal Crew connected · get_progress') }) +
+    '<div class="side-note"><b>Behind the scenes:</b> one tap issues an OAuth 2.1 PKCE token, saves the browser timezone (America/Los_Angeles), and sends a security notice email ("Claude was connected to your Pedal Crew account"). Pedal Crew and the 30/15 Coach app share one account, so past 30/15 sessions are visible right away. An empty profile gets text only, with no empty charts.</div>'
 });
 
 // Scene 2
@@ -230,12 +230,12 @@ page({
   caption: 'The scheduled brief leads with today\'s session and a summary of yesterday, adds fueling and sleep for the day type, and checks goal progress. The cycling-world digest is not part of the morning brief; it arrives weekly in the Sunday insight email (Scene 11).',
   body: '<div class="cols-chat" style="grid-template-columns:.62fr 1.38fr">' +
     '<div class="stack"><div class="lbl2">1 · Phone notification · 7:00 AM</div>' +
-      '<div class="lock-phone"><div class="lock-time">7:00</div><div class="lock-date">Tuesday, Jan 5</div><div class="lock-notif"><div class="ln-icon" style="background:#06121a;color:#3dd6f5">P</div><div class="ln-body"><div class="ln-top"><b>Claude</b><span>now</span></div><div class="ln-msg">Your PedalBuddy morning brief is ready: 30/15 day, hard-day fueling.</div></div></div></div>' +
+      '<div class="lock-phone"><div class="lock-time">7:00</div><div class="lock-date">Tuesday, Jan 5</div><div class="lock-notif"><div class="ln-icon" style="background:#06121a;color:#3dd6f5">P</div><div class="ln-body"><div class="ln-top"><b>Claude</b><span>now</span></div><div class="ln-msg">Your Pedal Crew morning brief is ready: 30/15 day, hard-day fueling.</div></div></div></div>' +
       '<div class="side-note"><b>Summary of yesterday</b><br>Monday was a rest day. Sleep synced from Garmin: 7h 20m. Weight from the Withings scale: 184.2 lb.</div>' +
       '<div class="side-note"><b>Read-only by design.</b> The scheduled task calls <code class="inl">get_today_brief</code>, which marks the brief viewed so the email fallback stays quiet today.</div>' +
     '</div>' +
     '<div class="stack"><div class="lbl2">2 · Morning brief in Claude</div>' +
-    chat({ compact: true, title: 'PedalBuddy · Morning brief', messages:
+    chat({ compact: true, title: 'Pedal Crew · Morning brief', messages:
       bot(card(
         top('Good morning · Tue Jan 5', '28 wks to STP') +
         '<div class="mc-h">Today: 30/15 Coach, 3×13 micro-intervals (45m)</div>' +
@@ -279,7 +279,7 @@ const rideCard = (n, name, meta, fit, best) =>
   '<div class="mc-sub">' + meta + '</div><div style="font-size:11px;color:#dce8f0;margin-top:2px">' + fit + ' <span class="lnk" style="color:#7ae4fa">Source page →</span></div></div></div>';
 page({
   scene: 6, kicker: 'Scene 6 · Local Rides', title: '"Find rides near me this Saturday"', badge: 'Kaushik · Claude + web search', tone: 'cyan',
-  caption: 'On request, the chat app searches the web for the rider\'s saved city and reads club and event pages. PedalBuddy ranks a few rides by fit with the plan. Search is read-only: it never registers or cancels, and the rider confirms details on the linked page. Rides shown are illustrative.',
+  caption: 'On request, the chat app searches the web for the rider\'s saved city and reads club and event pages. Pedal Crew ranks a few rides by fit with the plan. Search is read-only: it never registers or cancels, and the rider confirms details on the linked page. Rides shown are illustrative.',
   body: chat({ compact: true, messages:
     user('"Find rides near me this Saturday."') +
     bot(card(
@@ -291,7 +291,7 @@ page({
       '', 'width:500px') +
     '<p style="margin-top:8px">I found three rides near Redmond this Saturday. The <b>52-mile eastside endurance ride</b> is the best fit: it\'s steady-paced and matches the long ride in your plan, so it would count toward your <b>5 long rides</b>. The 32-mile social loop is a nice easy day if your legs are tired, and the 100-mile century is a big jump this early in the build.</p><p>Details come from each ride\'s own page, so check the linked page for the start time and meeting point. Want me to add one to your plan?</p>',
     'web search · get_plan · read-only') }) +
-    '<div class="grid2"><div class="panel"><h3>How the search works</h3><p>Claude\'s own web search looks for rides near the saved city, <b>Redmond, WA</b>. PedalBuddy supplies the city, goals, and this week\'s plan so results are ranked by fit. A PedalBuddy <code class="inl">find_rides</code> tool with a paid search service comes only if results are uneven across apps.</p></div>' +
+    '<div class="grid2"><div class="panel"><h3>How the search works</h3><p>Claude\'s own web search looks for rides near the saved city, <b>Redmond, WA</b>. Pedal Crew supplies the city, goals, and this week\'s plan so results are ranked by fit. A Pedal Crew <code class="inl">find_rides</code> tool with a paid search service comes only if results are uneven across apps.</p></div>' +
     '<div class="panel"><h3>Limits, said plainly</h3><p>Results are only as good as each club\'s page. Coverage is strong in big cities and thin in small towns. No per-club scrapers, no stored copies of club calendars, and no logins.</p></div></div>'
 });
 
@@ -333,13 +333,13 @@ page({
         '', 'width:440px') +
       '<p style="margin-top:6px">Tomorrow\'s ride starts at <b>8:00 AM</b>. Expect <b>41°F and light rain early</b>, so bring a rain jacket and lights. Keep it steady, and aim for <b>60–75 g of carbs per hour</b>.</p>',
       'get_today_brief · read-only') }) +
-    '<div class="panel"><h3>Afterward: logged and credited</h3><p>When the ride syncs from Garmin or Kaushik says "Did the 52-mile ride, 3h 40m", PedalBuddy matches it to the planned event and credits it: <b>long rides (50+ mi): 3 of 5</b>.</p></div></div>'
+    '<div class="panel"><h3>Afterward: logged and credited</h3><p>When the ride syncs from Garmin or Kaushik says "Did the 52-mile ride, 3h 40m", Pedal Crew matches it to the planned event and credits it: <b>long rides (50+ mi): 3 of 5</b>.</p></div></div>'
 });
 
 // Scene 7
 page({
   scene: 7, kicker: 'Scene 7 · Automatic Sync', title: 'Link Garmin and Withings once; rides, sleep and weight flow in', badge: 'Kaushik & Maya · Claude', tone: 'cyan',
-  caption: 'Automatic data removes typing. Each source shows its direction: reads come from Garmin, Intervals.icu, scales and wearables; Strava is upload-only.',
+  caption: 'Automatic data removes typing. Reads come from Intervals.icu (first), Garmin Connect, scales and wearables. There is no Strava API connection.',
   body: chat({ messages:
     user('"Connect my Garmin and Withings scale so I don\'t have to type weight and outdoor rides."') +
     bot(card(
@@ -350,32 +350,32 @@ page({
       '<div class="src"><span class="n">Intervals.icu</span><span class="st">Not connected · optional</span><span class="dir">Read rides</span></div>' +
       '<div class="src"><span class="n">WHOOP / Oura</span><span class="st">Not connected · optional</span><span class="dir">Read recovery</span></div>' +
       '<div class="src"><span class="n">Apple Health / Health Connect</span><span class="st">Via the 30/15 phone app · later</span><span class="dir">Read on phone</span></div>' +
-      '<div class="src"><span class="n">Strava</span><span class="st">Not connected</span><span class="dir up">Upload only</span></div></div>',
+      '</div>',
       '', 'width:470px') +
-    '<p style="margin-top:8px">Tap the Garmin and Withings links above to authorize them. Once linked, outdoor rides, sleep, and morning weigh-ins flow in automatically and deduplicate against anything you log by hand. If you also want your indoor 30/15 sessions posted to Strava for friends, we can link Strava upload-only anytime.</p>',
+    '<p style="margin-top:8px">Tap the Garmin and Withings links above to authorize them. Once linked, outdoor rides, sleep, and morning weigh-ins flow in automatically and deduplicate against anything you log by hand. Whenever you want an indoor 30/15 session on Strava, just ask and I will hand over a signed .FIT link.</p>',
     'connect_source') }) +
-    '<div class="panel"><h3>How Strava is handled</h3><p>Strava\'s API agreement prohibits feeding Strava API data into third-party AI models, so PedalBuddy does <b>not</b> pull rides from Strava into the coaching backend. Riders connect Garmin or Intervals.icu, log in chat, or, if they use Strava\'s official connector in Claude, let Claude pass a user-approved summary into chat. Sending 30/15 rides <i>to</i> Strava is Scene 8.</p></div>' +
+    '<div class="panel"><h3>How Strava is handled</h3><p>Strava\'s API agreement prohibits feeding Strava API data into third-party AI models, so Pedal Crew does <b>not</b> pull rides from Strava into the coaching backend. Riders connect Garmin or Intervals.icu, log in chat, or, if they use Strava\'s official connector in Claude, let Claude pass a user-approved summary into chat. Sharing 30/15 rides to Strava uses the Action Handoff (signed .FIT link, no Strava API) in Scene 8.</p></div>' +
     '<div class="variant-note"><b>Decision (confirmed Dec 31, 2026):</b> Intervals.icu is the first automatic ride integration, with the Garmin partner program application filed in parallel. Phone health stores (Apple Health, Health Connect) come later through the 30/15 mobile app, since a web server cannot read them directly.</div>'
 });
 
 // Scene 8
 page({
-  scene: 8, kicker: 'Scene 8 · 30/15 Ride to Strava', title: 'A finished 30/15 session syncs in and posts to Strava for friends', badge: 'Kaushik · 30/15 app → Strava', tone: 'mint',
-  caption: 'The 30/15 Coach app and PedalBuddy share one account, so the session appears without export. With "Post 30/15 rides to Strava" on, it is uploaded so riding buddies can see it and give kudos.',
+  scene: 8, kicker: 'Scene 8 · 30/15 Ride & Action Handoff', title: 'A finished 30/15 session syncs in and hands off a .FIT file for Strava', badge: 'Kaushik · 30/15 app → FIT Handoff', tone: 'mint',
+  caption: 'The 30/15 Coach app and Pedal Crew share one account. Pedal Crew has no Strava API; export_activity_file hands over a signed .FIT link and next_actions hint for a hosted assistant or manual upload.',
   body: chat({ messages:
-    '<div class="msg-a"><div class="a-head" style="color:#8a8178">Earlier · 30/15 Coach app on the trainer</div><div class="a-body"><p>Rønnestad 30/15 session completed: 3×13 (30s hard / 15s easy). Saved to the shared account and queued for Strava upload.</p></div></div>' +
-    user('"Just finished my 30/15 ride. Did it come through and go to Strava?"') +
+    '<div class="msg-a"><div class="a-head" style="color:#8a8178">Earlier · 30/15 Coach app on the trainer</div><div class="a-body"><p>Rønnestad 30/15 session completed: 3×13 (30s hard / 15s easy). Saved to the shared account and ready for coaching or .FIT export.</p></div></div>' +
+    user('"Just finished my 30/15 ride. Did it come through? Give me the .FIT file for Strava."') +
     bot(card(
       top('30/15 Coach session · Tue Jan 12', 'Synced from 30/15') +
       '<div class="mc-h">Rønnestad 3×13 (30s hard / 15s easy)</div>' +
       '<div class="kv"><div><div class="a">Duration</div><div class="b">42m</div></div><div><div class="a">Hard avg</div><div class="b">218 W</div></div><div><div class="a">Avg HR</div><div class="b">154 bpm</div></div></div>' +
       '<div class="mc-row"><span class="k">Estimated FTP signal</span><span class="v">186 W (+6 W vs. Jan 1 baseline)</span></div>' +
-      '<div class="mc-row"><span class="k">Strava share</span><span class="v">Posted to Strava &nbsp;<span class="mc-btn">View on Strava →</span></span></div>' +
+      '<div class="mc-row"><span class="k">FIT export</span><span class="v">Ready for Strava &nbsp;<span class="mc-btn">Download .FIT →</span></span></div>' +
       '<div class="goal"><div class="gs"><span style="color:#fff">FTP goal 180 → 210 W (now ~186 W)</span><span>20%</span></div><div class="bar"><i style="width:20%"></i></div></div>',
       '', 'width:450px') +
-    '<p style="margin-top:8px">Yes, your <b>3×13 30/15 session</b> is in, and it\'s already posted to <b>Strava</b> for your friends. You held <b>218 W</b> across the hard blocks with steady heart rate, which nudges your estimated FTP up to <b>~186 W</b> (20% of the way to 210 W).</p><p>Grab a recovery meal with protein and carbs tonight, and keep tomorrow\'s 60-minute ride truly easy (Zone 2).</p>',
+    '<p style="margin-top:8px">Yes, your <b>3×13 30/15 session</b> is in, and your signed <b>.FIT file</b> is ready above for your assistant or a quick upload to Strava. You held <b>218 W</b> across the hard blocks with steady heart rate, which nudges your estimated FTP up to <b>~186 W</b> (20% of the way to 210 W).</p><p>Grab a recovery meal with protein and carbs tonight, and keep tomorrow\'s 60-minute ride truly easy (Zone 2).</p>',
     'get_progress · latest_activity') }) +
-    '<div class="side-note"><b>Upload only.</b> The server sends the .FIT file or activity summary to Strava (<code class="inl">POST /uploads</code>) through <code class="inl">share_activity</code>. Nothing is read back from Strava into the coach.</div>'
+    '<div class="side-note"><b>Action Handoff.</b> <code class="inl">export_activity_file</code> returns a short-lived signed .FIT URL plus <code class="inl">next_actions</code> so a hosted assistant with a cloud computer and vault can upload it, or the rider can tap the link.</div>'
 });
 
 // Scene 9
@@ -440,7 +440,7 @@ page({
   body: '<div class="cols-chat" style="grid-template-columns:1.5fr .5fr">' +
     '<div class="stack"><div class="lbl2">Weekly insight email · Sunday 6:00 PM</div>' +
     '<div class="mail"><div class="mail-h">' +
-      '<div class="r"><span>From</span><b>PedalBuddy &lt;noreply@mail.pedalbuddy.example&gt;</b></div>' +
+      '<div class="r"><span>From</span><b>Pedal Crew &lt;noreply@mail.heypedalcrew.com&gt;</b></div>' +
       '<div class="r"><span>To</span><b>kaushik@example.com</b></div>' +
       '<div class="r"><span>Subject</span><b>Your week in cycling: 7.4 hrs, FTP 198 W, 8 weeks to STP</b></div></div>' +
       '<div class="mail-b"><div style="display:flex;justify-content:space-between;align-items:center">' + wm(17) + '<span style="font-size:9.5px;letter-spacing:.14em;color:#3dd6f5;font-weight:700">WEEKLY INSIGHT · MAY 17 – MAY 23</span></div>' +
@@ -456,13 +456,13 @@ page({
       '<div class="mail-sec">In the cycling world this week <span style="color:#f0cf86;letter-spacing:.04em">· weekly digest</span></div>' +
       '<div class="mail-p">• <b>Video:</b> fueling for back-to-back long days (GCN). Fits your STP weekend. <span style="color:#7ae4fa">Watch →</span><br>• <b>News:</b> STP 2027 registration and route notes. <span style="color:#7ae4fa">Read →</span></div>' +
       '<div style="display:flex;gap:8px"><span class="mbtn">Open in chat →</span><span class="mbtn ghost">See full charts</span><span class="mbtn ghost">Pause emails</span></div>' +
-      '<div class="mail-foot">PedalBuddy shares training and sports-nutrition guidance, not medical advice. Charts are server-rendered images; "See full charts" opens a signed-in web view.</div>' +
+      '<div class="mail-foot">Pedal Crew shares training and sports-nutrition guidance, not medical advice. Charts are server-rendered images; "See full charts" opens a signed-in web view.</div>' +
       '</div></div></div>' +
     '<div class="stack"><div class="lbl2">Daily brief fallback</div>' +
-      '<div class="mail"><div class="mail-h"><div class="r"><span>From</span><b>PedalBuddy</b></div><div class="r"><span>Subject</span><b>Today: easy 60m spin</b></div></div>' +
+      '<div class="mail"><div class="mail-h"><div class="r"><span>From</span><b>Pedal Crew</b></div><div class="r"><span>Subject</span><b>Today: easy 60m spin</b></div></div>' +
       '<div class="mail-b" style="padding:11px 12px;gap:6px"><div class="mail-p">You didn\'t open chat today, so here\'s your brief. <b>Today:</b> easy 60-minute Zone 2 spin. <b>Fuel:</b> moderate day. <b>Goals:</b> long rides 4 of 5.</div><span class="mbtn">Open in chat →</span></div></div>' +
       '<div class="side-note">Sent at most once a day, only if no chat app fetched the brief within ~12 hours of the brief time and email fallback is on.</div>' +
-      '<div class="side-note"><b>Generic sender.</b> Every email comes from a plain PedalBuddy address, never a personal one.</div>' +
+      '<div class="side-note"><b>Generic sender.</b> Every email comes from a plain Pedal Crew address, never a personal one.</div>' +
       '<div class="side-note"><b>Per rider.</b> Charts follow whatever each rider cares about, such as weight, FTP, hours, or sleep.</div>' +
     '</div></div>'
 });
@@ -515,7 +515,7 @@ page({
 // Scene 14
 page({
   scene: 14, kicker: 'Scene 14 · Co-Pilot With a Human Coach', title: 'Devon\'s durability debrief and race fueling card', badge: 'Devon · Co-pilot mode', tone: 'mint',
-  caption: 'When a human coach owns the calendar, PedalBuddy never alters or second-guesses the plan. It acts as a fast debrief and fueling co-pilot.',
+  caption: 'When a human coach owns the calendar, Pedal Crew never alters or second-guesses the plan. It acts as a fast debrief and fueling co-pilot.',
   body: chat({ messages:
     user('"Look at today\'s 4-hour ride from Intervals.icu. How did my 5-minute power hold up after 2,500 kJ? And draft a 90 g/hr bottle + gel plan for Saturday\'s 110-mile road race."') +
     bot(card(
@@ -557,11 +557,11 @@ page({
 page({
   scene: 16, kicker: 'Scene 16 · Control & Export', title: 'Pause in one line, and export everything as a ZIP', badge: 'Kaushik · Claude', tone: 'cyan',
   caption: 'Preferences and pauses change in one line with no confirmation friction. The export is a ZIP that only the signed-in owner can download, and it expires after download or 24 hours.',
-  body: chat({ title: 'PedalBuddy · Data & privacy', messages:
+  body: chat({ title: 'Pedal Crew · Data & privacy', messages:
     user('"Pause my daily emails for two weeks while I\'m on vacation, and turn off the weekly cycling digest."') +
     bot(card(top('Preferences saved', '') + '<div class="mc-h" style="font-size:13.5px">Paused until Aug 8 · All rides and goals kept · Weekly digest: Off</div>', '', 'width:450px') +
       '<p style="margin-top:6px">Done. Daily emails are paused until August 8 and the weekly cycling digest is off. All your rides and goals stay right where they are.</p>', 'set_preferences') +
-    user('"Export all my PedalBuddy data."') +
+    user('"Export all my Pedal Crew data."') +
     bot(card(top('Data export ready', '') +
       '<div class="mc-row"><span class="k">Includes</span><span class="v">profile.json, goals.json, activities.csv,<br>measurements.csv, plans.json, README.txt</span></div>' +
       '<div class="mc-row"><span class="k">Link</span><span class="v"><span class="mc-btn">Download ZIP (signed-in owner only) →</span></span></div>' +
@@ -575,16 +575,16 @@ page({
 page({
   scene: 16, kicker: 'Scene 16 · Deleting Data', title: 'One warning with an export offer, then an explicit yes, then gone', badge: 'Kaushik · Claude', tone: 'pink',
   caption: 'Deletion always shows a warning with an export offer first, and only an explicit yes in the latest message deletes.',
-  body: chat({ title: 'PedalBuddy · Data & privacy', messages:
-    user('"Delete my PedalBuddy data."') +
-    bot(card(top('Delete your PedalBuddy data?', 'Step 1 of 2') +
-      '<div class="mc-h" style="font-size:14px">This permanently deletes your PedalBuddy goals, rides and logs, measurements, preferences, and connected-source links. It can\'t be recovered.</div>' +
+  body: chat({ title: 'Pedal Crew · Data & privacy', messages:
+    user('"Delete my Pedal Crew data."') +
+    bot(card(top('Delete your Pedal Crew data?', 'Step 1 of 2') +
+      '<div class="mc-h" style="font-size:14px">This permanently deletes your Pedal Crew goals, rides and logs, measurements, preferences, and connected-source links. It can\'t be recovered.</div>' +
       '<div class="mc-sub">Want a copy first? I can export it.</div>' +
       '<div class="mc-actions"><span class="mc-btn">Export a ZIP first</span></div>', '', 'width:450px') +
-      '<p style="margin-top:6px">This will permanently delete your PedalBuddy goals, logs, and connected-source links. Want to export a ZIP first? If you\'re sure, reply <b>"Yes, delete my PedalBuddy data"</b> and I\'ll remove it.</p>', 'delete_my_data · confirm: false · warning only') +
-    user('"Yes, delete my PedalBuddy data."') +
-    bot(card(top('Deleted', 'Step 2 of 2') + '<div class="mc-h" style="font-size:14px">Deleted. Your PedalBuddy data is gone, and this connection is closed.</div>', '', 'width:450px') +
-      '<p style="margin-top:6px">Your PedalBuddy data is permanently deleted, and this chat connection has been removed.</p>', 'delete_my_data · confirm: true') }) +
+      '<p style="margin-top:6px">This will permanently delete your Pedal Crew goals, logs, and connected-source links. Want to export a ZIP first? If you\'re sure, reply <b>"Yes, delete my Pedal Crew data"</b> and I\'ll remove it.</p>', 'delete_my_data · confirm: false · warning only') +
+    user('"Yes, delete my Pedal Crew data."') +
+    bot(card(top('Deleted', 'Step 2 of 2') + '<div class="mc-h" style="font-size:14px">Deleted. Your Pedal Crew data is gone, and this connection is closed.</div>', '', 'width:450px') +
+      '<p style="margin-top:6px">Your Pedal Crew data is permanently deleted, and this chat connection has been removed.</p>', 'delete_my_data · confirm: true') }) +
   '<div class="variant-note"><b>Decision (confirmed Dec 31, 2026):</b> one account, one delete. Deleting wipes all cloud data for the account; data that lives only on the phone stays unless the rider also picks "erase this phone".</div>'
 });
 
@@ -605,8 +605,8 @@ page({
     ['log_activity','Write','activity-logged','Save a plain-language manual ride or a correction on the first call; counts toward all matching goals.'],
     ['log_measurement','Write','activity-logged','Save weight, sleep, resting HR, HRV, soreness, or a catch-up note on the first call.'],
     ['set_preferences','Write','preferences-saved','Update involvement, training style, brief time, email fallback, insight email, digest, or pause dates.'],
-    ['connect_source','Write','sources-status','Start, inspect, or revoke Garmin Connect, Intervals.icu, Withings, WHOOP, Oura, or Strava (upload-only).'],
-    ['share_activity','Write','activity-logged','Push a completed 30/15 session (or manual ride) to an approved outbound destination such as Strava.'],
+    ['connect_source','Write','sources-status','Start, inspect, or revoke Intervals.icu (v1), and future Garmin Connect, Withings, WHOOP, or Oura.'],
+    ['export_activity_file','Read-only','activity-logged','Generate a short-lived signed .FIT link plus next_actions handoff for Strava upload.'],
     ['export_my_data','Read-only','export-ready','Owner-only, 24-hour signed ZIP export (JSON + CSVs + README).'],
     ['delete_my_data','Destructive','delete-warning → deleted','Two-step deletion: confirm: false warns and offers export; confirm: true permanently removes data.'],
   ].map(r => '<tr><td><code>' + r[0] + '</code></td><td>' + r[1] + '</td><td>' + r[2] + '</td><td>' + r[3] + '</td></tr>').join('') + '</table>' +
@@ -625,7 +625,7 @@ page({
     ['event-brief','Day-before brief for a planned event','Event summary, local forecast and daylight, target pace, personal fueling, dinner the night before'],
     ['week-plan','Viewing or adjusting a training week, or adding an event','7-day grid with session, duration/intensity, day-type fueling label, linked goals'],
     ['today-brief','Morning brief or welcome-back','Personal brief (ride, yesterday, fuel/sleep, goals) '],
-    ['activity-logged','After logging or syncing a ride or measurement','Compact receipt: distance/time/power, Strava share link if pushed, updated goals'],
+    ['activity-logged','After logging or syncing a ride or measurement','Compact receipt: distance/time/power, signed .FIT link when exported, updated goals'],
     ['goal-dashboard','Multi-goal status or event completion','All active goals with progress bars, primary/supporting badges, "x of N" counts'],
     ['metric-trends','Asking about FTP, weight, hours, or sleep','Chart with target line, real empty gaps, human dates, one-sentence summary'],
     ['goal-conflict','Conflicting goals detected','Side-by-side goal tension, 7-day signals, 2–3 rebalance choices'],
@@ -633,7 +633,7 @@ page({
     ['preferences-saved','Changing brief time, digest, or pause','One-line confirmation showing active channels and pause window'],
     ['export-ready','Requesting a data export','Contents summary, owner-only download link, 24-hour expiry notice'],
     ['delete-warning & deleted','Requesting data deletion','List of removed items + export-first option, then final confirmation'],
-  ].map(r => '<tr><td><code>ui://pedalbuddy/' + r[0] + '</code></td><td>' + r[1] + '</td><td>' + r[2] + '</td></tr>').join('') + '</table>'
+  ].map(r => '<tr><td><code>ui://pedalcrew/' + r[0] + '</code></td><td>' + r[1] + '</td><td>' + r[2] + '</td></tr>').join('') + '</table>'
 });
 
 page({
@@ -656,20 +656,20 @@ page({
 
 page({
   kicker: 'Appendix D', title: 'Decisions (confirmed Dec 31, 2026)', badge: 'Confirmed · Dec 31, 2026', badgeText: 1, tone: 'mint',
-  caption: 'Kaushik confirmed all seven decisions on December 31, 2026. The Apple Health bridge (item 8) is still open.',
-  body: '<div class="variant-note"><b>Status: decisions, confirmed Dec 31, 2026.</b> Kaushik confirmed and accepted all seven items below. The Apple Health bridge (item 8) is still open.</div>' +
+  caption: 'All product decisions are confirmed as of December 31, 2026. The only remaining open item is buying heypedalcrew.com ($11.81/yr at Porkbun).',
+  body: '<div class="variant-note"><b>Status: decisions, confirmed Dec 31, 2026.</b> Product name is Pedal Crew (domain heypedalcrew.com). Only remaining open item: buying heypedalcrew.com.</div>' +
   '<table class="t"><tr><th style="width:4%">#</th><th style="width:36%">Question</th><th>Decision</th></tr>' +
   [
-    ['1','<b>Product name & domain.</b> What do we call the wider coaching product, and which domain hosts the MCP endpoint and sends email?','<b>PedalBuddy</b>, chosen before the build. Trademark, app-store, and domain checks are still to run. Nearby names to weigh: <b>Velo Buddy</b> (a cycling app with an AI training coach) and <b>Cyclebuddy</b> (a group-ride app). The domain is still open.'],
+    ['1','<b>Product name & domain.</b> What do we call the wider coaching product, and which domain hosts the MCP endpoint and sends email?','<b>Pedal Crew</b>, chosen Dec 31, 2026 (renamed after finding a US trademark for the earlier name, reg. 6630209). Web trademark search found no Pedal Crew marks or apps. Domain: <b>heypedalcrew.com</b> ($11.81/yr at Porkbun, not bought yet).'],
     ['2','<b>First chat app to build & test in.</b>','<b>Claude first</b>, then <b>Grok Bot</b>, then <b>ChatGPT</b>.'],
     ['3','<b>First automatic ride integration.</b> Garmin Connect or Intervals.icu?','<b>Intervals.icu first</b>, and <b>apply to the Garmin partner program in parallel</b> so Garmin can follow without waiting.'],
-    ['4','<b>Strava read posture.</b>','<b>Strava upload-only:</b> PedalBuddy pushes 30/15 rides to Strava so riders can share them with friends, and never reads Strava data into the coach, because Strava\'s terms forbid feeding its data to AI. Riders who want Strava reads can use Strava\'s own Claude connector.'],
+    ['4','<b>Strava & outside actions.</b>','<b>No Strava API integration.</b> Outside-site actions (Strava .FIT upload, club registration) use the Action Handoff (signed links + next_actions) to a hosted assistant with a cloud computer and vault, or direct links.'],
     ['5','<b>Cycling-world digest.</b> Daily or weekly?','Start <b>weekly</b>, folded into the <b>Sunday insight email</b>, rather than a daily morning digest.'],
     ['6','<b>Relationship to the 30/15 Coach mobile app & deletion.</b>','<b>One account, one delete:</b> deleting wipes all cloud data for the account. Data that lives only on the phone stays unless the rider also picks <b>"erase this phone"</b>.'],
     ['7','<b>Charts in weekly emails.</b> Embedded images or a web view?','<b>Both:</b> server-rendered chart images in the email, plus a link to a signed-in web view.'],
-    ['8','<b>Apple Health bridge.</b> Should the 30/15 iOS app forward Apple Health data for riders without Garmin or Withings?','Still open; not decided yet.'],
+    ['8','<b>Apple Health bridge.</b> Should the 30/15 iOS app forward Apple Health data for riders without Garmin or Withings?','Out of v1 by default while mobile app work is paused.'],
   ].map(r => '<tr><td>' + r[0] + '</td><td>' + r[1] + '</td><td>' + r[2] + '</td></tr>').join('') + '</table>' +
-  '<div class="note-box"><div class="nb-h"><span>NEXT</span></div>With these decisions confirmed, the next steps are the vision document and then the MCP tool definitions. No implementation until Kaushik says so.</div>'
+  '<div class="note-box"><div class="nb-h"><span>NEXT</span></div>Implementation plan is in docs/plan/README.md. Only remaining open item: buying heypedalcrew.com ($11.81/yr at Porkbun).</div>'
 });
 
 // ============================ RENDER HTML ============================
@@ -680,15 +680,15 @@ function renderPage(p, i) {
     return '<section class="page" id="p-' + String(num).padStart(2, '0') + '-cover">' +
       '<div class="cover-top"><div class="cover-brand">' + mark(34) + wm(22) + '</div><span class="badge cyan">Product Storyboard · v1</span></div>' +
       '<div class="cover">' +
-      '<div><div class="cover-kicker">PedalBuddy · Claude, Grok Bot & ChatGPT · Complete rider journey</div>' +
+      '<div><div class="cover-kicker">Pedal Crew · Claude, Grok Bot & ChatGPT · Complete rider journey</div>' +
       '<h1 style="margin-top:10px">A cycling coach in your chat, from first connect to event day.</h1></div>' +
-      '<p class="cover-lead">A walkthrough of what a rider sees, says, and gets back when using <b>PedalBuddy</b> inside a chat app: connecting in one tap, a short questionnaire, choosing a plan style, setting several goals, logging rides by voice or sync, morning briefs, trend charts, insight emails, race week, and deleting data.</p>' +
+      '<p class="cover-lead">A walkthrough of what a rider sees, says, and gets back when using <b>Pedal Crew</b> inside a chat app: connecting in one tap, a short questionnaire, choosing a plan style, setting several goals, logging rides by voice or sync, morning briefs, trend charts, insight emails, race week, and deleting data.</p>' +
       '<div class="stat-row">' +
       '<div class="stat"><div class="n">16 Scenes</div><div class="t">Connect to deletion</div><div class="d">Onboarding, goals, logs, sync, briefs, insights, emails, racers, STP, and data control.</div></div>' +
       '<div class="stat"><div class="n">3 Riders</div><div class="t">One coach, many paces</div><div class="d">Kaushik (STP, long-distance), Maya (Cat 3 racer), Devon (Cat 1 with a human coach).</div></div>' +
       '<div class="stat"><div class="n">15 Tools</div><div class="t">Provisional MCP catalog</div><div class="d">Small and generic: new goals, metrics, or devices add data, not tools.</div></div>' +
       '</div>' +
-      '<div class="note-box"><div class="nb-h"><span>ABOUT THIS STORYBOARD</span><span>DEC 31, 2026</span></div>Product name <b>PedalBuddy</b>, chosen December 31, 2026 (trademark check pending). It assumes the MCP server is built and follows the look of the RightAge (BioAge) storyboards. All rider numbers are illustrations. The open questions at the end are now <b>decisions</b>, confirmed December 31, 2026 (the Apple Health bridge is still open). Brainstorming phase: no implementation yet.</div>' +
+      '<div class="note-box"><div class="nb-h"><span>ABOUT THIS STORYBOARD</span><span>DEC 31, 2026</span></div>Product name <b>Pedal Crew</b>, chosen December 31, 2026 (domain <code>heypedalcrew.com</code>; web trademark search found no marks or apps). It assumes the MCP server is built and follows the look of the RightAge (BioAge) storyboards. All rider numbers are illustrations. All product decisions at the end are confirmed; the only open item is buying <code>heypedalcrew.com</code>.</div>' +
       '</div>' +
       '<footer class="pfoot"><span>' + wm(11.5) + ' · Chat Experience Storyboard</span><span class="ex-pill">Illustrative rider data · Training guidance, not medical advice</span><span>Page ' + num + ' of ' + TOTAL + '</span></footer>' +
       '</section>';
@@ -703,7 +703,7 @@ function renderPage(p, i) {
     '</section>';
 }
 
-const html = '<!doctype html><html><head><meta charset="utf-8"><title>PedalBuddy · Product Storyboard</title><style>' + base + '\n' + extra + '</style></head><body>' +
+const html = '<!doctype html><html><head><meta charset="utf-8"><title>Pedal Crew · Product Storyboard</title><style>' + base + '\n' + extra + '</style></head><body>' +
   pages.map(renderPage).join('\n') + '</body></html>';
-fs.writeFileSync(path.join(DIR, 'PedalBuddy-storyboard.html'), html);
+fs.writeFileSync(path.join(DIR, 'PedalCrew-storyboard.html'), html);
 console.log('Wrote HTML with', TOTAL, 'pages');
