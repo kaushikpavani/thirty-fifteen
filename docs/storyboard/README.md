@@ -342,7 +342,7 @@ log_activity({
 
 **Persona:** Kaushik (and Maya) · **Channel:** Claude + background webhook sync
 
-Automatic data removes manual friction. Bike Coach connects directly to **Garmin Connect** (Startup tier for `.FIT` rides + sleep/HRV), **Withings** (smart scale weight), **Intervals.icu** (open analytics hub across Garmin/Wahoo/Hammerhead/Zwift), and **WHOOP / Oura** (recovery/sleep).
+Automatic data removes manual friction. Bike Coach connects directly to **Garmin Connect** (Starter tier for `.FIT` rides + sleep/HRV), **Withings** (smart scale weight), **Intervals.icu** (open analytics hub across Garmin/Wahoo/Hammerhead/Zwift), and **WHOOP / Oura** (recovery/sleep).
 
 *How Strava is handled:* Because Strava's API agreement prohibits feeding Strava API data into third-party AI models, Bike Coach does **not** pull rides from Strava's API into our coaching backend. Riders either connect Garmin/Intervals.icu directly, log in chat, or—if they already use Strava's official MCP connector in Claude—let Claude pass a user-approved summary into chat. Writing 30/15 rides *to* Strava is handled separately in Scene 7.
 
@@ -837,7 +837,7 @@ Provisional conceptual model (no SQL or schema code yet), hosted in our dedicate
 1. **Product name & domain:** "Bike Coach" is a placeholder. What should we call the wider coaching product, and what domain should host the MCP endpoint (`mcp.<domain>/mcp`) and send emails (`noreply@mail.<domain>`)?
 2. **Relationship to the 30/15 Coach mobile app:** Should the chat coach and the 30/15 Expo app share one brand and account deletion flow, or should deleting Bike Coach data keep the 30/15 mobile app intact by default?
 3. **First chat app to build & test in:** Claude has the cleanest MCP + MCP Apps support today (and RightAge was proven there first). Do we target **Claude first**, then test ChatGPT developer mode and Grok Bot?
-4. **First automatic ride integration:** Garmin Connect's reopened Startup tier (up to 1,000 users, free, includes sleep/HRV and workout push) vs. **Intervals.icu** (fast API, already aggregates Garmin/Wahoo/Zwift/Hammerhead). Which one ships first?
+4. **First automatic ride integration:** Garmin Connect's reopened Starter tier (up to 1,000 users, free, includes sleep/HRV and workout push) vs. **Intervals.icu** (fast API, already aggregates Garmin/Wahoo/Zwift/Hammerhead). Which one ships first?
 5. **Strava read posture:** Given Strava's ban on feeding Strava API data into third-party AI, should we commit to **upload-only** for Strava (pushing 30/15 rides out) and rely on Garmin/Intervals.icu + Claude's official Strava MCP for reading, or revisit Strava's partner terms later?
 6. **Morning digest curation:** Should the optional "In the cycling world" section pull daily from a curated list of cycling RSS + YouTube channel feeds filtered by rider segment, or start weekly (e.g., Sunday insight email + Monday brief) to keep quality high and noise low?
 7. **Charts in weekly emails:** Should weekly insight emails embed server-rendered PNG/SVG charts (broadest inbox compatibility) or link to a signed-in web summary view—or both?
