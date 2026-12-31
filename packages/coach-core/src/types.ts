@@ -1,0 +1,196 @@
+export type UnitSystem = 'imperial' | 'metric';
+export type RiderSegment = 'beginner' | 'enthusiast' | 'racer' | 'pro' | 'co_pilot';
+export type TrainingPhilosophy = 'polarized' | 'pyramidal' | 'sweet_spot' | 'time_crunched' | 'co_pilot';
+export type InvolvementLevel = 'week_by_week' | 'gentle_pings' | 'weekends_only';
+export type ActivitySource = 'manual' | 'thirty_fifteen' | 'intervals_icu' | 'garmin' | 'email_reply';
+export type LoadMethod = 'tss' | 'hrtss' | 'trimp' | 'srpe' | 'none';
+export type WorkoutType = 'rest' | 'easy' | 'moderate' | 'hard' | 'long' | 'event' | 'strength';
+export type FuelDayType = 'easy' | 'moderate' | 'hard' | 'long' | 'race';
+export type EventPriority = 'A' | 'B' | 'C';
+
+export interface RiderProfile {
+  user_id: string;
+  email?: string | null;
+  display_name?: string | null;
+  city?: string | null;
+  timezone: string;
+  unit_system: UnitSystem;
+  segment: RiderSegment;
+  philosophy: TrainingPhilosophy;
+  involvement: InvolvementLevel;
+  ftp_w?: number | null;
+  max_hr_bpm?: number | null;
+  resting_hr_bpm?: number | null;
+  lthr_bpm?: number | null;
+  weight_kg?: number | null;
+  weekly_hours_target?: number | null;
+  availability?: Record<string, unknown>;
+  gear?: Record<string, unknown>;
+  my_clubs?: string[];
+  verified_email_aliases?: string[];
+  onboarding_completed_at?: string | null;
+}
+
+export interface ActivityRecord {
+  id: string;
+  user_id: string;
+  source: ActivitySource;
+  source_record_id?: string | null;
+  dedup_group_id?: string | null;
+  is_primary?: boolean;
+  started_at: string;
+  local_date: string; // YYYY-MM-DD
+  sport: string;
+  indoor: boolean;
+  title?: string | null;
+  tags: string[];
+  duration_s: number;
+  moving_s?: number | null;
+  distance_m?: number | null;
+  elevation_gain_m?: number | null;
+  avg_speed_mps?: number | null;
+  rpe?: number | null;
+  has_power: boolean;
+  has_hr: boolean;
+  has_cadence: boolean;
+  has_gps: boolean;
+  has_rpe: boolean;
+  avg_power_w?: number | null;
+  np_w?: number | null;
+  if_ratio?: number | null;
+  tss?: number | null;
+  peak_5s_w?: number | null;
+  peak_1m_w?: number | null;
+  peak_5m_w?: number | null;
+  peak_20m_w?: number | null;
+  peak_60m_w?: number | null;
+  eftp_w?: number | null;
+  avg_hr_bpm?: number | null;
+  max_hr_bpm?: number | null;
+  hr_tss?: number | null;
+  trimp?: number | null;
+  avg_cadence_rpm?: number | null;
+  efficiency_factor?: number | null;
+  aerobic_decoupling_pct?: number | null;
+  session_rpe_load?: number | null;
+  primary_load?: number | null;
+  load_method: LoadMethod;
+  power_zone_seconds?: Record<string, number> | null;
+  hr_zone_seconds?: Record<string, number> | null;
+  notes?: string | null;
+}
+
+export interface PowerCurvePoint {
+  activity_id: string;
+  user_id: string;
+  duration_s: number;
+  watts: number;
+}
+
+export interface ActivityLap {
+  id: string;
+  activity_id: string;
+  user_id: string;
+  lap_index: number;
+  duration_s: number;
+  distance_m?: number | null;
+  avg_power_w?: number | null;
+  avg_hr_bpm?: number | null;
+  avg_cadence_rpm?: number | null;
+  lap_type: 'warmup' | 'work' | 'recovery' | 'cooldown' | 'lap';
+}
+
+export interface DailyTrainingLoad {
+  user_id: string;
+  local_date: string;
+  total_duration_s: number;
+  total_distance_m: number;
+  primary_load: number;
+  load_method: LoadMethod;
+  ctl: number;
+  atl: number;
+  tsb: number;
+}
+
+export interface MeasurementRecord {
+  id: string;
+  user_id: string;
+  local_date: string;
+  recorded_at: string;
+  type_code: string;
+  value?: number | null;
+  unit?: string | null;
+  text_value?: string | null;
+  source: string;
+}
+
+export interface GoalRecord {
+  id: string;
+  user_id: string;
+  title: string;
+  measure: string;
+  measure_params?: Record<string, unknown>;
+  baseline?: number | null;
+  target?: number | null;
+  deadline?: string | null;
+  priority: number;
+  why?: string | null;
+  status: 'active' | 'paused' | 'completed' | 'archived';
+}
+
+export interface EventRecord {
+  id: string;
+  user_id: string;
+  title: string;
+  event_date: string;
+  start_time_local?: string | null;
+  distance_m?: number | null;
+  elevation_gain_m?: number | null;
+  start_location?: string | null;
+  source_url?: string | null;
+  priority: EventPriority;
+  day_before_brief_sent_at?: string | null;
+  status: 'planned' | 'completed' | 'cancelled';
+}
+
+export interface PlanDay {
+  local_date: string;
+  workout_title: string;
+  workout_type: WorkoutType;
+  target_duration_min: number;
+  fuel_day_type: FuelDayType;
+  linked_event_id?: string | null;
+  notes?: string | null;
+}
+
+export interface TrainingPlan {
+  id?: string;
+  user_id: string;
+  week_start: string; // Monday YYYY-MM-DD
+  philosophy: TrainingPhilosophy;
+  involvement: InvolvementLevel;
+  target_hours: number;
+  summary: string;
+  locked_by_human_coach: boolean;
+  days: PlanDay[];
+}
+
+export type NextAction =
+  | {
+      type: 'upload_to_strava';
+      fit_url: string;
+      target_url: string;
+      title: string;
+      description: string;
+    }
+  | {
+      type: 'register_for_event' | 'cancel_event_registration';
+      url: string;
+      event_title: string;
+      event_date: string;
+    }
+  | {
+      type: 'open_settings' | 'open_insights';
+      url: string;
+      label: string;
+    };

@@ -52,3 +52,6 @@ assets/photos/Screenshot*
 
 # Files retired by the redesign; safe to delete this folder
 _to_delete/
+
+# Next.js (apps/mcp)
+.next/
