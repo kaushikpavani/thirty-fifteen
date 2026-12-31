@@ -24,7 +24,7 @@ It builds directly on the evidence in [`docs/research/cycling-coaching-market-re
    - [Scene 5 — Plain-Language Manual Ride Log (No Bike Computer Needed)](#scene-5--plain-language-manual-ride-log-no-bike-computer-needed)
    - [Scene 6 — Local Rides: "Find Rides Near Me", Add One to the Plan & Day-Before Brief](#scene-6--local-rides-find-rides-near-me-add-one-to-the-plan--day-before-brief)
    - [Scene 7 — Automatic Device Sync (Garmin, Withings, Intervals.icu, WHOOP)](#scene-7--automatic-device-sync-garmin-withings-intervalsicu-whoop)
-   - [Scene 8 — 30/15 Coach Session Synced & Pushed to Strava](#scene-8--3015-coach-session-synced--pushed-to-strava)
+   - [Scene 8 — 30/15 Coach Session Synced & Handed Off to Strava](#scene-8--3015-coach-session-synced--handed-off-to-strava)
    - [Scene 9 — "How Am I Doing?" Multi-Goal Status & Trend Charts](#scene-9--how-am-i-doing-multi-goal-status--trend-charts)
    - [Scene 10 — Goal Conflict Moment (Weight Loss vs. Peak Build)](#scene-10--goal-conflict-moment-weight-loss-vs-peak-build)
    - [Scene 11 — Weekly Insight Email with Charts & Daily Brief Fallback](#scene-11--weekly-insight-email-with-charts--daily-brief-fallback)
@@ -52,7 +52,7 @@ Most cycling coaching tools force a rider into a single mold: one race date, one
 - **Philosophy- and involvement-neutral:** Riders choose how hands-on the coach should be (full week-by-week plan, day-by-day adaptive guide, light weekend-only check-ins, or analytics co-pilot) and which training style they prefer (polarized, pyramidal, sweet spot, time-crunched HIIT including 30/15, traditional base, hard/easy, or "recommend for me").
 - **Visual, multimodal replies:** Through **MCP Apps** (`ui://` views), key answers render real interactive cards and charts directly inside chat—multi-goal dashboards, FTP and weight trend lines, weekly calendars, logged-ride receipts—paired with concise coach prose.
 - **Push and pull:** Riders can ask anything anytime (*"how's my FTP?"*, *"only have 40 minutes today"*), and the coach reaches out proactively with a brief morning check-in, timely insights, and periodic chart emails from a generic app address.
-- **Local rides, on the rider's terms:** Onboarding asks for the rider's city only (no street address). Any ride the rider names, from a club or solo, can go on the plan, with lighter days before it and a personal day-before brief that uses the local forecast. When the rider asks, *"find rides near me"*, the chat app's web search returns a few nearby rides ranked by fit with the plan. PedalBuddy never registers, cancels, or messages anyone for the rider.
+- **Local rides, on the rider's terms:** Onboarding asks for the rider's city only (no street address). Any ride the rider names, from a club or solo, can go on the plan, with lighter days before it and a personal day-before brief that uses the local forecast. When the rider asks, *"find rides near me"*, the chat app's web search returns a few nearby rides ranked by fit with the plan. PedalBuddy never stores third-party logins or registers on its own; instead it hands off the ride link and a structured `next_actions` hint so a hosted chat assistant with its own cloud computer and vault can register at the rider's request (or the rider can tap the link directly).
 
 ---
 
@@ -62,7 +62,7 @@ Most cycling coaching tools force a rider into a single mold: one race date, one
 2. **Zero guilt, zero resetting streaks, zero shaming.** Consistency goals are counted as *"3 of 5 long rides done"*—never a streak that resets to zero after a sick week or work trip. Weight and food cues stay matter-of-fact and fuel-first, never diet-shaming.
 3. **Fuel for the work required.** Nutrition guidance tracks the day's actual load: steady protein (roughly 1.4–2.0 g/kg/day), carbohydrates scaled from rest days (3–5 g/kg) up to long-ride days (8–12 g/kg), and mild calorie deficits placed on easy days rather than hard sessions.
 4. **Educational coaching, never medical advice.** PedalBuddy shares sports-nutrition and training principles, never diagnoses medical conditions (such as RED-S, arrhythmias, or clinical sleep disorders), and encourages checking with a qualified clinician or registered sports dietitian when persistent fatigue, dizziness, or pain shows up.
-5. **Respect data rights and platform rules.** Riders own their data: one-command ZIP export and two-step confirmed deletion. For third-party platforms, PedalBuddy follows current API terms strictly—pulling automatic rides from Garmin Connect, Intervals.icu, and the 30/15 app, and pushing completed 30/15 rides *to* Strava for sharing with friends without feeding Strava API data into server-side AI prompts (see [Appendix D](#appendix-d--decisions-confirmed-dec-31-2026)).
+5. **Respect data rights and platform rules.** Riders own their data: one-command ZIP export and two-step confirmed deletion. For third-party platforms, PedalBuddy follows current API terms strictly—pulling automatic rides from Intervals.icu, Garmin Connect, and the 30/15 app, with no Strava API integration at all (see [Appendix D](#appendix-d--decisions-confirmed-dec-31-2026)). Outside-site actions like uploading a `.FIT` file to Strava or registering for a club ride use the Action Handoff pattern.
 6. **Calm, concise coach voice.** Lead with the answer. Three lines for a morning brief; a chart plus two sentences for a trend check; one clear option when life disrupts the plan.
 
 ---
@@ -461,7 +461,7 @@ get_today_brief({ "for": "tomorrow_event" })
 
 When the ride syncs from Garmin or Kaushik logs it in chat (*"Did the 52-mile ride, 3h 40m"*), PedalBuddy matches it to the planned event, saves it once, and credits it toward his goals: **long rides (50+ mi): 3 of 5**.
 
-**Limits, said plainly:** Results are only as good as each club's page, so the rider confirms details on the linked page. Coverage is strong in big cities and thin in small towns. Search is read-only: PedalBuddy never registers or cancels a ride, never logs in to a club site, and never stores copies of club calendars.
+**Limits, said plainly:** Results are only as good as each club's page, so the rider confirms details on the linked page. Coverage is strong in big cities and thin in small towns. Search is read-only: PedalBuddy never stores club logins, never logs in to a club site, and never stores copies of club calendars. When the rider wants to register, PedalBuddy hands off the event URL via `next_actions` so a hosted chat assistant with its own cloud computer and vault can complete it at their request, or the rider can tap the link themselves.
 
 ---
 
@@ -471,7 +471,7 @@ When the ride syncs from Garmin or Kaushik logs it in chat (*"Did the 52-mile ri
 
 Automatic data removes manual friction. PedalBuddy connects directly to **Garmin Connect** (Starter tier for `.FIT` rides + sleep/HRV), **Withings** (smart scale weight), **Intervals.icu** (open analytics hub across Garmin/Wahoo/Hammerhead/Zwift), and **WHOOP / Oura** (recovery/sleep).
 
-*How Strava is handled:* Because Strava's API agreement prohibits feeding Strava API data into third-party AI models, PedalBuddy does **not** pull rides from Strava's API into our coaching backend. Riders either connect Garmin/Intervals.icu directly, log in chat, or—if they already use Strava's official MCP connector in Claude—let Claude pass a user-approved summary into chat. Writing 30/15 rides *to* Strava is handled separately in Scene 8.
+*How Strava is handled:* Because Strava's API agreement prohibits feeding Strava API data into third-party AI models, PedalBuddy does **not** pull rides from Strava's API into our coaching backend. Riders either connect Garmin/Intervals.icu directly, log in chat, or—if they already use Strava's official MCP connector in Claude—let Claude pass a user-approved summary into chat. Sharing 30/15 rides to Strava uses the Action Handoff (signed `.FIT` file link, no Strava API) in Scene 8.
 
 **User message:**
 > "Connect my Garmin and Withings scale so I don't have to type weight and outdoor rides."
@@ -495,28 +495,28 @@ connect_source({
 |  Withings Scale     [ Connect Withings -> ]    Weight    |
 |  Intervals.icu      Not connected              Optional  |
 |  WHOOP / Oura       Not connected              Optional  |
-|  Strava (Upload)    Not connected   Push 30/15 rides out |
 +----------------------------------------------------------+
 ```
 
 **Coach reply:**
-> Tap the Garmin and Withings links above to authorize them—once linked, outdoor rides, sleep, and morning weigh-ins will flow in automatically and deduplicate against anything you log by hand. (If you also want your indoor 30/15 sessions posted to Strava for friends, we can link Strava upload-only anytime.)
+> Tap the Garmin and Withings links above to authorize them—once linked, outdoor rides, sleep, and morning weigh-ins will flow in automatically and deduplicate against anything you log by hand. (Whenever you want an indoor 30/15 session on Strava, just ask—I'll hand over a ready-to-upload `.FIT` file link.)
 
 ---
 
-### Scene 8 — 30/15 Coach Session Synced & Pushed to Strava
+### Scene 8 — 30/15 Coach Session Synced & Handed Off to Strava
 
-**Persona:** Kaushik · **Channel:** 30/15 Coach mobile app → PedalBuddy MCP → Strava upload
+**Persona:** Kaushik · **Channel:** 30/15 Coach mobile app → PedalBuddy MCP → Action Handoff
 
-Kaushik finishes a 35-minute Rønnestad 30/15 workout on his trainer in the **30/15 Coach** Expo app. Because both apps share the same Supabase project (`fcunibywhitwynpfxvuu`), the completed session appears in PedalBuddy immediately—no manual export—and because Kaushik enabled *"Post 30/15 rides to Strava"*, the server uploads the `.FIT` / activity summary to Strava (`POST /uploads`) so his riding buddies can give kudos.
+Kaushik finishes a 35-minute Rønnestad 30/15 workout on his trainer in the **30/15 Coach** Expo app. Because both apps share the same Supabase project (`fcunibywhitwynpfxvuu`), the completed session appears in PedalBuddy immediately. PedalBuddy has no Strava API integration; instead, `export_activity_file` generates a signed, short-lived `.FIT` download link plus a `next_actions` handoff (`upload_to_strava`) so a hosted chat assistant with its own cloud computer and vault can upload it at Kaushik's request—or Kaushik can tap the link himself.
 
 **User message (opening chat after his shower):**
-> "Just finished my 30/15 ride. Did it come through and go to Strava?"
+> "Just finished my 30/15 ride. Did it come through? Give me the file for Strava."
 
-**Tool call:**
+**Tool calls:**
 ```json
-// Read-only — fetches latest activity + sync status
+// Read-only — fetches latest activity and generates signed .FIT + next_actions handoff
 get_progress({ "scope": "latest_activity" })
+export_activity_file({ "activity_id": "latest", "format": "fit" })
 ```
 
 **Visual card (`ui://pedalbuddy/activity-logged`):**
@@ -528,13 +528,13 @@ get_progress({ "scope": "latest_activity" })
 |  42m  ·  218 W hard avg  ·  154 bpm avg  ·  IF 0.88      |
 |  Estimated FTP signal: 186 W (+6 W vs. Jan 1 baseline)   |
 |----------------------------------------------------------|
-|  Strava share:  Posted to Strava [View on Strava ->]     |
+|  FIT export:    [Download .FIT ->] · Ready for Strava    |
 |  Goal impact:   FTP goal 180 -> 210 W (now ~186 W, 20%)  |
 +----------------------------------------------------------+
 ```
 
 **Coach reply:**
-> Yes—your **3x13 30/15 session** is in, and it's already posted to **Strava** for your friends. You held **218 W** across the hard blocks with steady heart rate, which nudges your estimated FTP up to **~186 W** (20% of the way to 210 W).
+> Yes—your **3x13 30/15 session** is in. You held **218 W** across the hard blocks with steady heart rate, which nudges your estimated FTP up to **~186 W** (20% of the way to 210 W). Your `.FIT` file is ready above; if your assistant has a cloud computer and your Strava login in its vault, ask it to upload it for you, or tap the link to drop it onto Strava yourself.
 >
 > Grab a recovery meal with protein and carbs tonight, and keep tomorrow's 60-minute ride truly easy (Zone 2).
 
@@ -924,8 +924,8 @@ Designed to stay **small, generic, and long-lived** (15 tools total). New goal t
 | `log_activity` | Write | `activity-logged` | Save a plain-language manual ride/workout or update a correction on the first call; counts toward all matching goals. |
 | `log_measurement` | Write | `activity-logged` | Save a body or recovery measurement (weight, sleep hours, resting HR, HRV, soreness, or catch-up note) on the first call. |
 | `set_preferences` | Write | `preferences-saved` | Update involvement level, training style, brief time/timezone, email fallback, weekly insight email, weekly cycling digest, or pause/resume dates in one call. |
-| `connect_source` | Write | `sources-status` | Start, inspect, or revoke connections to Garmin Connect, Intervals.icu, Withings, WHOOP, Oura, or Strava (upload-only). |
-| `share_activity` | Write | `activity-logged` | Push a completed 30/15 Coach session (or manual ride) to an approved outbound destination such as Strava. |
+| `connect_source` | Write | `sources-status` | Start, inspect, or revoke connections to Intervals.icu (v1), and future Garmin Connect, Withings, WHOOP, or Oura. (No Strava API.) |
+| `export_activity_file` | Read-only | `activity-logged` | Generate a short-lived signed `.FIT` download link plus a `next_actions` handoff (`upload_to_strava`) for a hosted assistant or manual upload. |
 | `export_my_data` | Read-only | `export-ready` | Generate an owner-only, 24-hour signed ZIP export of all PedalBuddy data (JSON + CSVs + README). |
 | `delete_my_data` | Destructive | `delete-warning` → `deleted` | Two-step deletion: `confirm: false` shows warning and export offer; `confirm: true` permanently removes PedalBuddy data. |
 
@@ -944,7 +944,7 @@ Every view also returns clean plain-text fallback content for hosts that do not 
 | `ui://pedalbuddy/event-brief` | Day-before brief for a planned event | Event summary, local forecast and daylight, target pace, personal fueling (carbs per hour from weight and ride length), and dinner the night before |
 | `ui://pedalbuddy/week-plan` | Viewing or adjusting a training week, or adding an event | 7-day grid with session, duration/intensity, day-type fueling label, and linked goals |
 | `ui://pedalbuddy/today-brief` | Morning brief or welcome-back | Personal brief (ride, yesterday, fuel/sleep, goals) |
-| `ui://pedalbuddy/activity-logged` | After logging or syncing a ride/measurement | Compact receipt: distance/time/power, Strava share link (if pushed), and updated goal progress |
+| `ui://pedalbuddy/activity-logged` | After logging or syncing a ride/measurement | Compact receipt: distance/time/power, signed `.FIT` download link (when exported), and updated goal progress |
 | `ui://pedalbuddy/goal-dashboard` | Multi-goal status or event completion | All active goals with progress bars, primary/supporting badges, and "x of N" consistency counts |
 | `ui://pedalbuddy/metric-trends` | Asking about FTP, weight, hours, or sleep over time | Multi-line chart with target line, real empty gaps, human dates, and one-sentence summary per metric |
 | `ui://pedalbuddy/goal-conflict` | Conflicting goals detected (e.g., deficit during peak build) | Side-by-side goal tension, 7-day signals, and 2–3 clear rebalance choices |
@@ -980,8 +980,8 @@ Provisional conceptual model (no SQL or schema code yet), hosted in our dedicate
 | 1 | **Product name & domain.** What do we call the wider coaching product, and which domain hosts the MCP endpoint and sends email? | **PedalBuddy**, chosen before the build. The trademark, app-store, and domain checks are still to run. Nearby names to weigh: **Velo Buddy** (a cycling app with an AI training coach) and **Cyclebuddy** (a group-ride app). The domain is still open. |
 | 2 | **First chat app to build & test in.** | **Claude first**, then **Grok Bot**, then **ChatGPT**. |
 | 3 | **First automatic ride integration.** Garmin Connect or Intervals.icu? | **Intervals.icu first**, and **apply to the Garmin partner program in parallel** so Garmin can follow without waiting. |
-| 4 | **Strava read posture.** | **Strava upload-only**: PedalBuddy pushes 30/15 rides to Strava so riders can share them with friends, and never reads Strava data into the coach, because Strava's terms forbid feeding its data to AI. Riders who want Strava reads can use Strava's own Claude connector. |
+| 4 | **Strava & outside-site actions.** | **No Strava API integration** (dropped to avoid paid developer accounts). PedalBuddy uses the **Action Handoff**: `export_activity_file` returns a signed `.FIT` link + `next_actions` so a hosted chat assistant with its own cloud computer and vault (or the rider via direct link) handles Strava uploads and club registrations. |
 | 5 | **Cycling-world digest.** Daily or weekly? | Start **weekly**, folded into the **Sunday insight email**, rather than a daily morning digest. |
 | 6 | **Relationship to the 30/15 Coach mobile app & deletion.** | **One account, one delete**: deleting wipes all cloud data for the account. Data that lives only on the phone stays unless the rider also picks **"erase this phone"**. |
 | 7 | **Charts in weekly emails.** Embedded images or a web view? | **Both**: server-rendered chart images in the email, plus a link to a signed-in web view. |
-| 8 | **Apple Health bridge.** Should the 30/15 iOS app forward Apple Health weight, sleep, and rides for riders without Garmin or Withings? | Still open; not decided yet. |
+| 8 | **Apple Health bridge.** Should the 30/15 iOS app forward Apple Health weight, sleep, and rides for riders without Garmin or Withings? | Out of v1 by default (mobile app work is paused). |

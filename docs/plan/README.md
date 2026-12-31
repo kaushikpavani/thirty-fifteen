@@ -1,10 +1,10 @@
 # PedalBuddy — Implementation Plan
 
 *Status: Draft for Review · Last updated: December 31, 2026*  
-*Product name: **PedalBuddy** (trademark and domain check pending)*  
+*Product name: **PedalBuddy** (working name while trademark and domain check runs)*  
 *Companion docs: [Product Storyboard](../storyboard/README.md) · [Brainstorm Notes](../brainstorm/README.md) · [Research Library](../research/README.md)*
 
-This document is the engineering and product implementation plan for **PedalBuddy**, a chat-native cycling coach delivered as a Model Context Protocol (MCP) server. It starts with the big picture and core decisions, walks through architecture, data, ingestion, the MCP tool API, visual views, the proactive email loop (including reply-by-email learned from BioAge), security, testing, and shippable milestones, and closes with detailed schemas, query mappings, and eval fixtures.
+This document is the engineering and product implementation plan for **PedalBuddy**, a chat-native cycling coach delivered as a Model Context Protocol (MCP) server. It starts with the big picture and core design rules, walks through architecture, data, ingestion, the MCP tool API, visual views, the proactive email loop (including reply-by-email learned from BioAge), security, testing, and shippable milestones, and closes with detailed schemas, query mappings, and eval fixtures.
 
 ---
 
@@ -14,28 +14,33 @@ This document is the engineering and product implementation plan for **PedalBudd
 PedalBuddy turns the existing **30/15 Coach** foundation into a rider's full cycling coach inside the chat apps they already use (**Claude first**, then **Grok Bot**, then **ChatGPT**). A rider connects PedalBuddy once via OAuth, completes a sub-3-minute onboarding, tracks any combination of cycling and health goals, logs rides automatically or in plain English, asks open-ended questions about their training, and stays on track through calm morning briefs, day-before event briefs, and a Sunday insight email they can reply to directly.
 
 ### Core product principles
-- **Free for good, no dark patterns:** No paywalls, no streak shaming, no engagement-for-engagement's-sake feeds.
+- **Free for good, no paid accounts for now:** No paywalls, no dark patterns, no streak shaming, and no paid third-party developer subscriptions required to run v1. The only planned cost is the domain (`getpedalbuddy.com`, ~$11.81/yr at Porkbun, pending trademark check and Kaushik's go-ahead).
+- **The Action Handoff rule (finds, plans, analyzes — never holds third-party logins):** PedalBuddy does the coaching work: finding rides, planning weeks, analyzing training, and preparing files. Actions on outside websites—such as uploading a ride to Strava or registering for / cancelling a Cascade Bicycle Club ride or any local event—are handed off to the rider's **hosted chat assistant when it has its own cloud computer and a credential vault** (e.g., Grok Bot, or hosted agent modes of Claude or ChatGPT that provide their own computer), acting on the rider's own account at their explicit request. The rider's logins stay in that hosted assistant's vault; PedalBuddy never asks for, sees, or stores third-party passwords. In every tool result that leads to an outside action, PedalBuddy returns everything needed—a short-lived signed `.fit` link (`fit_url`), the ride or event URL, and a structured `next_actions` hint. Plain chat apps without a cloud computer simply show the link so the rider can tap and finish themselves.
 - **Philosophy-neutral & pace-flexible:** Supports polarized, pyramidal, sweet-spot, time-crunched, and human-coach Co-Pilot modes; supports week-by-week plans, gentle pings, or weekends-only pacing.
 - **Generic multi-goal tracking:** A rider can hold several goals at once (event finish, FTP, weight, muscle/strength, long-ride count, weekly hours) with one primary goal to resolve conflicts.
 - **Works for every rider, with or without a power meter:** Many riders only have a phone, a basic GPS computer (e.g., Garmin Edge with time, distance, and maybe heart rate), or manual logs. **Never block a feature because power is missing.** Every metric, plan, chart, and analytic query degrades gracefully to whatever channels exist (duration, distance, elevation, speed, heart rate, cadence, perceived effort).
+- **Email is core:** Email handles morning brief fallbacks, day-before event briefs, the Sunday insight email with charts and cycling digest, and **reply-by-email logging**. (SMS is a possible future channel, not in v1.)
 - **One account, cloud + phone clarity:** Shares the existing 30/15 Supabase project (`fcunibywhitwynpfxvuu`; never touches BioAge's project). Mobile app development is paused for now, so v1 keeps existing 30/15 tables and offline-first phone behavior intact while bridging completed 30/15 workouts into PedalBuddy.
 
 ### Confirmed decisions (December 31, 2026)
-1. **Name:** PedalBuddy (full trademark and domain check pending before public launch).
+1. **Name:** Start under **PedalBuddy** while the full trademark and domain check runs in parallel.
 2. **Chat host rollout:** Claude first, then Grok Bot, then ChatGPT.
 3. **First automatic ride integration:** Intervals.icu read first, while applying to the Garmin Connect partner program in parallel.
-4. **Strava:** Upload-only (`activity:write`, FIT format). Strava's API terms forbid feeding Strava data into AI models; riders who want Strava reads in chat can connect Strava's own connector directly.
-5. **Cycling-world digest:** Weekly, folded into the Sunday insight email (not in the daily brief).
-6. **Account & deletion:** One account; one cloud delete wipes all cloud data; phone-only data stays on the device unless the rider explicitly chooses "erase this phone."
-7. **Email charts:** Server-rendered chart images embedded in the Sunday email, paired with a link to a signed-in web view.
-8. **Local rides:** Ask city only at onboarding (no street address); general events on the plan with a day-before brief; "find rides near me" handled on request by the chat app's own web search using PedalBuddy's saved city, goals, and plan.
+4. **No Strava API integration:** Dropped completely (Strava now requires a paid developer subscription and bars feeding its data to AI). Sharing a 30/15 or manual ride to Strava uses the **Action Handoff**: `export_activity_file` returns a signed `.fit` link plus a `next_actions` hint for a hosted assistant with a cloud computer, or a direct link for the rider.
+5. **Email & domain:** Target domain `getpedalbuddy.com` (~$11.81/yr at Porkbun, bought only after trademark check and Kaushik's OK). Until then, the server runs on Vercel's free `*.vercel.app` HTTPS address. Email runs on Resend's free plan with strict quota management.
+6. **Email reply-in security:** Signed `Reply-To` address **plus** strict sender match (`email.from === profile.email`, with optional verified aliases in `/settings`) as the default.
+7. **Cycling-world digest:** Weekly, folded into the Sunday insight email (not in the daily brief).
+8. **Account & deletion:** One account; one cloud delete wipes all cloud data; phone-only data stays on the device unless the rider explicitly chooses "erase this phone."
+9. **Email charts:** Server-rendered chart images embedded in the Sunday email, paired with a link to a signed-in web view.
+10. **Local rides:** Ask city only at onboarding (no street address); general events on the plan with a day-before brief; "find rides near me" handled on request by the chat app's own web search using PedalBuddy's saved city, goals, and plan, with `next_actions` registration handoff.
+11. **Apple Health / Health Connect:** Out of v1 by default until mobile app work resumes.
 
 ### Explicit v1 non-goals
 - No iOS or Android app feature work (paused; existing 30/15 app continues working unchanged).
-- No Strava activity reads or AI summarization of Strava-sourced data.
-- No scraping or credentialed logins to local club websites (Cascade, etc.).
-- No paid third-party web-search API (`find_rides` tool is deferred unless chat-app web search proves uneven).
-- No Apple Health / Health Connect bridge yet (remains an open question).
+- No Strava API integration (neither read nor `activity:write` upload).
+- No scraping or PedalBuddy-stored logins for local club websites (Cascade, etc.).
+- No paid third-party web-search API (`find_rides` tool deferred unless chat-app web search proves uneven).
+- No Apple Health / Health Connect bridge and no SMS channel in v1.
 
 ---
 
@@ -52,8 +57,8 @@ thirty-fifteen/
 │   ├── migrations/             # Single source of truth for fcunibywhitwynpfxvuu
 │   └── functions/              # Existing delete-account & notify-feedback Edge Functions
 ├── packages/
-│   ├── coach-core/             # Pure TS: derived metrics, PDC, HR/RPE load, query DSL engine, plan rules, copy
-│   └── ai/                     # Vercel AI Gateway structured parsers (email reply-in, NL activity fallback)
+│   ├── coach-core/             # Pure TS: derived metrics, PDC, HR/RPE load, query DSL engine, plan rules, FIT builder, copy
+│   └── ai/                     # Vercel AI Gateway structured parsers (email reply-in)
 ├── apps/
 │   └── mcp/                    # Next.js 15 App Router deployed to Vercel (Root Directory = apps/mcp)
 │       ├── app/
@@ -63,11 +68,11 @@ thirty-fifteen/
 │       │   ├── api/charts/[token]/route.ts   # Signed server-rendered PNG chart endpoint
 │       │   ├── oauth/consent/page.tsx        # OAuth 2.1 consent UI
 │       │   ├── insights/page.tsx             # Signed-in web view linked from Sunday email
-│       │   └── settings/page.tsx             # Connections, preferences, export, delete
+│       │   └── settings/page.tsx             # Connections, preferences, aliases, export, delete
 │       └── lib/
 │           ├── mcp/            # mcp-handler registration, OAuth JWT verify, ui:// views
-│           ├── ingest/         # Intervals.icu, 30/15 bridge, Strava FIT upload, dedup
-│           └── dailyLoop/      # Briefs, day-before event brief, Sunday email, Resend inbound
+│           ├── ingest/         # Intervals.icu, 30/15 bridge, dedup
+│           └── dailyLoop/      # Briefs, day-before event brief, Sunday email, quota guard, Resend inbound
 └── docs/
     ├── plan/README.md          # This document
     ├── storyboard/README.md
@@ -75,6 +80,8 @@ thirty-fifteen/
     ├── research/
     └── ux/
 ```
+
+**Hosting & URLs:** Starts on Vercel's free `*.vercel.app` HTTPS address for Phases 0–3, then binds `getpedalbuddy.com` once the trademark check clears and Kaushik approves purchase.
 
 **Why same repo instead of a new repo:**
 1. **One database, one migration history:** `supabase/migrations/` already governs `fcunibywhitwynpfxvuu`. Splitting repos splits schema ownership and risks breaking the 30/15 mobile app.
@@ -94,7 +101,7 @@ We mirror BioAge's production-tested architecture (exact reference paths from `k
 | Security notice email | `apps/web/app/api/mcp/connection-notice/route.ts` | Emails rider when a new chat client is authorized. |
 | Hourly proactive cron | `.github/workflows/daily-loop-cron.yml` | GitHub Actions hourly cron (`7 * * * *`) calling `/api/cron/daily-loop` with `Bearer $CRON_SECRET`. |
 | Outbound + inbound email | `apps/web/app/api/email/inbound/route.ts`, `apps/web/lib/dailyLoop/inboundEmail.ts`, `replyToken.ts`, `processInboundReply.ts` | Resend outbound + Svix-verified inbound webhook with signed `Reply-To` tokens, quoted-thread stripping, and zero raw-body storage. |
-| Structured AI parsing | `packages/ai/src/gateway/config.ts`, `runner.ts`, `replyParse.ts` | Vercel AI Gateway (`moonshotai/kimi-k3.2-flash` default, overridable by env) with Zod structured output. |
+| Structured AI parsing | `packages/ai/src/gateway/config.ts`, `runner.ts`, `replyParse.ts` | Vercel AI Gateway with Zod structured output, evaluated on free-tier-eligible models first (BioAge's model kept as paid fallback). |
 
 ---
 
@@ -102,7 +109,7 @@ We mirror BioAge's production-tested architecture (exact reference paths from `k
 
 ### Coexistence with existing 30/15 tables
 The existing migrations (`20260926120000_foundation.sql`, `20260928120000_ride_summary.sql`, `20261116120000_delete_account_edge.sql`) already define `public.profiles`, `public.devices`, `public.workout_sessions`, and `public.app_events`. We **do not rename or break** any existing columns or RLS policies. Instead:
-- Keep `profiles` intact and add a companion `rider_profiles` table (1:1 with `auth.users`) for PedalBuddy onboarding fields (city, timezone, units, rider segment, philosophy, involvement level, gear, HR max/rest, FTP, LTHR, weekly availability).
+- Keep `profiles` intact and add a companion `rider_profiles` table (1:1 with `auth.users`) for PedalBuddy onboarding fields (city, timezone, units, rider segment, philosophy, involvement level, gear, HR max/rest, FTP, LTHR, weekly availability, verified email aliases).
 - Bridge `workout_sessions` into `activities` (via Postgres trigger or sync helper) with `source = 'thirty_fifteen'` and `tags = ARRAY['30_15', 'indoor']` so every 30/15 workout is immediately queryable alongside outdoor rides.
 
 ### Core PedalBuddy tables (all with `ENABLE` + `FORCE ROW LEVEL SECURITY` scoped to `auth.uid()`)
@@ -113,7 +120,7 @@ The existing migrations (`20260926120000_foundation.sql`, `20260928120000_ride_s
    - `segment text` (`'everyday' | 'event' | 'racer' | 'elite'`), `philosophy text` (`'polarized' | 'pyramidal' | 'sweet_spot' | 'time_crunched' | 'copilot' | 'unstructured'`), `involvement text` (`'full_plan' | 'gentle_pings' | 'weekends_only' | 'copilot'`)
    - `has_power_meter boolean`, `has_hr_monitor boolean`, `has_smart_trainer boolean` (user-declared gear; actual analytics always inspect per-activity channel flags)
    - `ftp_w integer`, `max_hr_bpm integer`, `resting_hr_bpm integer`, `lthr_bpm integer`, `weight_kg numeric(5,2)`
-   - `weekly_hours_target numeric(4,1)`, `availability jsonb` (days/hours), `my_clubs jsonb` (optional saved club links)
+   - `weekly_hours_target numeric(4,1)`, `availability jsonb`, `my_clubs jsonb`, `verified_email_aliases text[] not null default '{}'`
 
 2. **`activities`** (the central analytic table — designed for **graceful degradation**)
    - Identity & provenance: `id uuid pk`, `user_id uuid not null`, `source text not null` (`'manual' | 'email' | 'intervals_icu' | 'thirty_fifteen' | 'garmin' | 'fit_upload'`), `source_record_id text`, `dedup_group_id uuid`
@@ -143,7 +150,6 @@ The existing migrations (`20260926120000_foundation.sql`, `20260928120000_ride_s
 3. **`activity_power_curve`** (computed once at ingest for activities with 1 Hz power streams)
    - `activity_id uuid references activities on delete cascade`, `user_id uuid not null`, `duration_s integer not null` (canonical grid: `5, 10, 15, 30, 60, 120, 180, 300, 480, 600, 900, 1200, 1800, 2400, 3600, 5400, 7200`), `watts integer not null`
    - Primary key `(activity_id, duration_s)`, index `(user_id, duration_s, watts desc)`.
-   - Makes arbitrary best-effort questions ("best 5-min power this year", "days I hit 250 W for 20 min") O(log n) index scans instead of scanning raw streams.
 
 4. **`activity_laps`** (optional per-interval / lap breakdown)
    - `id uuid pk`, `activity_id uuid`, `user_id uuid`, `lap_index smallint`, `duration_s integer`, `distance_m numeric`, `avg_power_w numeric`, `avg_hr_bpm smallint`, `avg_cadence_rpm smallint`, `lap_type text` (`'warmup' | 'work' | 'recovery' | 'cooldown' | 'lap'`).
@@ -156,7 +162,7 @@ The existing migrations (`20260926120000_foundation.sql`, `20260928120000_ride_s
    - `id uuid pk`, `user_id uuid`, `type_code text not null` (`'weight_kg' | 'sleep_minutes' | 'resting_hr_bpm' | 'hrv_ms' | 'soreness_1_5' | 'mood_1_5' | 'catchup_note'`), `value numeric`, `unit text`, `text_value text`, `measured_at timestamptz not null`, `local_date date not null`, `source text not null`, `source_record_id text`.
 
 7. **`goals`** (unified multi-goal schema)
-   - `id uuid pk`, `user_id uuid`, `title text not null`, `measure text not null` (e.g., `'event_finish' | 'ftp_w' | 'weight_kg' | 'rides_over_distance_count' | 'weekly_hours' | 'weekly_distance_m' | 'strength_sessions_per_week' | 'custom'`), `measure_params jsonb` (e.g., `{"min_distance_m": 80467}` for 50+ mi rides), `baseline numeric`, `target numeric`, `deadline date`, `priority text not null` (`'primary' | 'supporting'`), `why text`, `status text not null default 'active'` (`'active' | 'paused' | 'achieved' | 'archived'`).
+   - `id uuid pk`, `user_id uuid`, `title text not null`, `measure text not null` (`'event_finish' | 'ftp_w' | 'weight_kg' | 'rides_over_distance_count' | 'weekly_hours' | 'weekly_distance_m' | 'strength_sessions_per_week' | 'custom'`), `measure_params jsonb`, `baseline numeric`, `target numeric`, `deadline date`, `priority text not null` (`'primary' | 'supporting'`), `why text`, `status text not null default 'active'` (`'active' | 'paused' | 'achieved' | 'archived'`).
 
 8. **`events`** (rides on the plan — club rides, centuries, races)
    - `id uuid pk`, `user_id uuid`, `title text not null`, `event_date date not null`, `start_time_local time`, `distance_m numeric`, `elevation_gain_m numeric`, `start_location text`, `source_url text`, `priority text default 'B'` (`'A' | 'B' | 'C'`), `day_before_brief_sent_at timestamptz`, `status text default 'planned'` (`'planned' | 'completed' | 'cancelled'`).
@@ -166,14 +172,14 @@ The existing migrations (`20260926120000_foundation.sql`, `20260928120000_ride_s
    - `plan_days`: `plan_id uuid`, `local_date date`, `workout_title text`, `workout_type text` (`'rest' | 'easy' | 'moderate' | 'hard' | 'long' | 'event' | 'strength'`), `target_duration_min integer`, `fuel_day_type text` (`'easy' | 'moderate' | 'hard' | 'long' | 'race'`), `linked_event_id uuid`, `notes text`.
 
 10. **`external_connections`**, **`daily_loop_prefs`**, **`daily_loop_sends`**, **`mcp_write_idempotency`**
-    - `external_connections`: encrypted OAuth tokens (or API key for Intervals.icu), scopes, `last_synced_at`, `status`.
+    - `external_connections`: encrypted OAuth tokens (or API key for Intervals.icu), scopes, `last_synced_at`, `status`. (No Strava provider.)
     - `daily_loop_prefs`: `brief_time_local time`, `email_fallback_enabled boolean`, `fallback_delay_min integer default 120`, `weekly_email_enabled boolean default true`, `weekly_digest_enabled boolean default true`, `paused_until date`, `unanswered_nudges smallint default 0`, `last_brief_viewed_at timestamptz`.
-    - `daily_loop_sends`: idempotency + audit of every brief, day-before event brief, and Sunday email sent.
+    - `daily_loop_sends`: idempotency + UTC-day/month quota counter for every outbound and inbound email (`direction: 'outbound' | 'inbound'`, `kind`, `utc_date`, `utc_month`).
     - `mcp_write_idempotency`: `(user_id, tool_name, client_id)` unique table returning cached result on retry.
 
 ---
 
-## 4. Ingestion Pipelines & Graceful Degradation
+## 4. Ingestion, Action Handoff & Graceful Degradation
 
 ### V1 ingestion sources
 1. **Natural-language manual logging (Chat + Email reply-in):**
@@ -186,11 +192,33 @@ The existing migrations (`20260926120000_foundation.sql`, `20260928120000_ride_s
 3. **30/15 Coach mobile app bridge:**
    - Existing `workout_sessions` rows (which include `ftp_watts`, `hard_watts`, `easy_watts`, and `summary` JSONB with power/HR/sparkline) sync automatically into `activities` with `source = 'thirty_fifteen'` and `tags = ['30_15', 'indoor']`.
    - If the phone ride had sensor samples, `has_power` / `has_hr` are set from `summary`; if completed without sensors, it still logs duration, planned targets, and completion percentage.
-4. **Strava upload-only (`share_activity`):**
-   - Generates a valid binary `.fit` file from a `thirty_fifteen` or manual activity (carrying timestamps, power, HR, cadence where available) and uploads via `POST https://www.strava.com/api/v3/uploads` with `activity:write`.
-   - **Hard guardrail:** PedalBuddy never calls Strava read endpoints and never stores Strava-sourced activities.
-5. **Garmin Connect (parallel partner application):**
+4. **Garmin Connect (parallel partner application):**
    - Apply for the Garmin Health / Connect Developer Program at project start. Because all ingestion normalizes into one `ActivityIngestRecord` interface in `apps/mcp/lib/ingest/normalize.ts`, Garmin webhooks (and later Withings, WHOOP, Oura) drop in without changing the schema or MCP tools.
+
+### Action Handoff (replacing paid APIs & site scrapers)
+Instead of paying for Strava's developer subscription or building fragile club-site scrapers, PedalBuddy cleanly hands off outside-site actions via a standard `next_actions` array in tool responses:
+
+- **Sharing a ride to Strava (`export_activity_file`):** Generates a valid binary `.fit` file from any `thirty_fifteen` or manual activity (timestamps, power, HR, cadence where available), saves it to a private Supabase Storage bucket, and returns a short-lived signed download URL (`fit_url`, valid 1 hour) plus:
+  ```json
+  "next_actions": [
+    {
+      "type": "upload_to_strava",
+      "fit_url": "https://.../signed/30-15-2026-01-12.fit",
+      "target_url": "https://www.strava.com/upload/select",
+      "title": "30/15 Coach: 3x13 Rønnestad",
+      "description": "42m · 218 W hard avg"
+    }
+  ]
+  ```
+- **Registering for or cancelling a club/event ride (`add_event` & local ride discovery):** Returns the event's `source_url` plus:
+  ```json
+  "next_actions": [
+    { "type": "register_for_event", "url": "https://cascade.org/rides/...", "event_title": "Saturday Eastside 52", "event_date": "2026-05-09" }
+  ]
+  ```
+- **How chat hosts use `next_actions`:**
+  - A **hosted chat assistant with its own cloud computer and a credential vault** (e.g., Grok Bot, or hosted agent modes of Claude or ChatGPT that provide their own computer) can offer to complete the upload or registration using the rider's vault credentials after the rider confirms. PedalBuddy never sees those logins.
+  - A **plain chat assistant without a cloud computer** simply shows the signed `.fit` link or event page link so the rider can tap and finish in seconds.
 
 ### Deduplication
 When an automatic sync imports a ride whose `started_at` is within **±5 minutes** and `duration_s` is within **±5%** of an existing activity for the same rider (e.g., a 30/15 session also recorded on a Garmin and synced via Intervals.icu), we link them under the same `dedup_group_id` and merge missing channels into the primary record rather than double-counting mileage or load.
@@ -213,15 +241,17 @@ Every calculation in `packages/coach-core` follows a strict fallback hierarchy a
 ### Design principles
 - **Small, long-lived surface (15 tools total):** Reconciled 1-to-1 with the storyboard's 15 provisional tools. New metrics, goal types, or devices add *data*, not new tools.
 - **Typed, annotated, safe:** Every tool uses strict Zod schemas, MCP annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`), user-local timezone handling, and unit conversion to the rider's preferred `unit_system`.
-- **Dual output:** Every tool returns structured JSON (`structuredContent`) + concise plain-text summary + an optional `ui://pedalbuddy/*` MCP Apps view when helpful.
+- **Dual output + Action Handoff:** Every tool returns structured JSON (`structuredContent`) + concise plain-text summary + an optional `ui://pedalbuddy/*` MCP Apps view, plus `next_actions` whenever an outside-site action applies.
 
 ### Reconciliation with the Storyboard's 15 Provisional Tools
-All 14 other storyboard tools stay intact with refined schemas; **`get_trends` is upgraded and renamed to `query_data`** so one generic analytic engine powers both visual trend charts and open-ended questions.
 
 | Storyboard Tool | Final v1 Tool | Change |
 | :--- | :--- | :--- |
 | `get_trends` | **`query_data`** | **Upgraded:** replaces single-metric trend fetch with a generic, safe analytic query engine (filters, time buckets, aggregations, period comparison, coverage reporting, `no_data` fallbacks). Still attaches `ui://pedalbuddy/metric-trends` for time-series queries. |
-| `get_today_brief`, `get_progress`, `get_plan`, `set_profile`, `add_event`, `set_goal`, `adjust_plan`, `log_activity`, `log_measurement`, `set_preferences`, `connect_source`, `share_activity`, `export_my_data`, `delete_my_data` | Kept (same names) | Schemas tightened for idempotency (`client_id`), multi-channel coverage, and graceful no-power support. |
+| `share_activity` | **`export_activity_file`** | **Reworked (now read-only):** drops Strava API upload; generates a signed, short-lived `.fit` download link plus `next_actions: [{ type: "upload_to_strava", fit_url, ... }]`. |
+| `connect_source` | `connect_source` | **Simplified:** Strava removed; covers Intervals.icu (v1) and future Garmin / Withings / WHOOP / Oura. |
+| `add_event` | `add_event` | **Enhanced:** returns `next_actions` registration/cancellation handoff (`{ type: "register_for_event", url }`) alongside the updated week plan. |
+| `get_today_brief`, `get_progress`, `get_plan`, `set_profile`, `set_goal`, `adjust_plan`, `log_activity`, `log_measurement`, `set_preferences`, `export_my_data`, `delete_my_data` | Kept (same names) | Schemas tightened for idempotency (`client_id`), multi-channel coverage, and graceful no-power support. |
 
 ### Why a structured `query_data` DSL instead of raw SQL
 We considered exposing a read-only SQL tool protected by Postgres RLS and rejected it in favor of a **typed JSON query DSL** compiled to parameterized SQL in `packages/coach-core`:
@@ -299,46 +329,71 @@ We ship the 11 storyboard views under `ui://pedalbuddy/*`:
 
 ## 7. The Proactive Loop (Cron, Briefs & Sunday Email)
 
-Reuses BioAge's hourly GitHub Actions cron pattern (`.github/workflows/daily-loop-cron.yml` → `GET /api/cron/daily-loop` authenticated with `Authorization: Bearer $CRON_SECRET`). Each hourly run queries riders whose local clock matches a due window and records every send in `daily_loop_sends` for strict idempotency.
+Reuses BioAge's hourly GitHub Actions cron pattern (`.github/workflows/daily-loop-cron.yml` → `GET /api/cron/daily-loop` authenticated with `Authorization: Bearer $CRON_SECRET`). Each hourly run queries riders whose local clock matches a due window, checks the Resend quota guard, and records every send in `daily_loop_sends` for strict idempotency.
 
-1. **Morning Daily Brief**
+1. **Morning Daily Brief (chat-primary, email fallback)**
    - Scheduled at the rider's `brief_time_local` (default 07:00 local).
    - Contains: today's planned session (or rest), day-type fueling & sleep cue, short summary of yesterday's ride/log, and active goal snapshot.
    - If the rider opens chat and calls `get_today_brief`, `last_brief_viewed_at` is stamped and the email fallback stays quiet.
-   - If `email_fallback_enabled` is true and the brief isn't viewed within `fallback_delay_min` (default 120 min), sends the plain, reply-ready morning email.
+   - If `email_fallback_enabled` is true, the brief isn't viewed within `fallback_delay_min` (default 120 min), and the daily Resend quota allows fallback sends, sends the plain, reply-ready morning email.
    - Respects `paused_until` and backs off after 3 consecutive unanswered emails (calm check-in, never nagging).
 2. **Day-Before Event Brief**
    - Fires 18–24 hours before any planned `event`.
-   - Fetches weather/daylight for the rider's saved `city` (e.g., Open-Meteo free forecast API — no street address needed), computes personal on-bike carbs (g/hr based on weight & event duration) and night-before meal cue, and reminds them of start time and pacing.
+   - Fetches weather/daylight for the rider's saved `city` (Open-Meteo free forecast API — no street address needed), computes personal on-bike carbs (g/hr based on weight & event duration) and night-before meal cue, and reminds them of start time and pacing.
 3. **Sunday Weekly Insight Email (with Charts + Cycling Digest)**
    - Sent Sunday evening (e.g., 18:00 local) when `weekly_email_enabled = true`.
    - Sections: (a) week in review (rides, hours, distance, load method used), (b) goal progress & milestones, (c) 1–2 server-rendered PNG trend charts + link to `/insights`, (d) **Weekly Cycling-World Digest** (3–4 short items: news, practical training/nutrition tip, notable video, curated from verified RSS feeds / editorial cache), and (e) a one-line footer inviting the rider to reply directly to log a ride or adjust next week.
 
 ---
 
-## 8. Email Out & Reply-In (Adopted & Hardened from BioAge)
+## 8. Email Out & Reply-In (Domain, Resend Free Tier & BioAge Pattern)
+
+Email is a core channel for PedalBuddy (morning fallbacks, day-before event briefs, Sunday insight emails, and reply-by-email logging). SMS is a possible future channel, out of scope for v1.
+
+### Domain & DNS setup (`getpedalbuddy.com`)
+- Until the trademark check finishes and Kaushik approves buying `getpedalbuddy.com` (~$11.81/yr at Porkbun), the MCP server runs on Vercel's free `*.vercel.app` HTTPS address.
+- Once `getpedalbuddy.com` is purchased, configure DNS for Resend (1 sending subdomain + 1 inbound subdomain, well within Resend Free's 3-domain limit):
+  - **Sending subdomain (`mail.getpedalbuddy.com`):**
+    - **SPF** (`TXT`): authorizes Resend's sending infrastructure.
+    - **DKIM** (`TXT` / `CNAME`): Resend's domain-verification DKIM key(s).
+    - **DMARC** (`TXT` at `_dmarc.mail.getpedalbuddy.com` and `_dmarc.getpedalbuddy.com`): start with `v=DMARC1; p=none;`, tighten to `p=quarantine` after verifying delivery.
+  - **Inbound reply subdomain (`reply.getpedalbuddy.com`):**
+    - **MX** record pointing to Resend's inbound receiving server (per Resend Receiving setup), routed to PedalBuddy's single webhook endpoint (`POST /api/email/inbound`).
+
+### Resend free-tier quota guard & priority order
+Resend's free plan provides **3,000 emails/month**, a **100 emails/day cap (UTC day)**, **3 domains**, and **1 webhook endpoint**—and **both sent and received emails count toward the daily and monthly caps**.
+
+To stay comfortably inside the free tier without ever dropping critical mail:
+- **Chat is primary for daily nudges**; email is fallback + Sunday insight email.
+- **Quota guard (`apps/mcp/lib/dailyLoop/quota.ts`):** counts all rows in `daily_loop_sends` (`outbound` + `inbound`) for the current UTC day and UTC month before dispatching, with a strict **priority order**:
+  1. **Priority 1 — Inbound reply confirmations & OAuth security notices** (reserved headroom of 20/day; never dropped unless hard 100/day cap is reached).
+  2. **Priority 2 — Day-before event briefs & Sunday weekly insight emails** (sent up to 80/day UTC).
+  3. **Priority 3 — Morning daily brief email fallbacks** (sent only when UTC daily count < 70; otherwise skipped calmly for that day rather than burning quota).
+- **Upgrade trigger:** Move to Resend Pro (**$20/mo for 50,000 emails/month**) once active riders approach the 100/day UTC cap (roughly ~30–40 daily-active email riders).
 
 ### How BioAge's email reply-in works (verified from `bioage-latest` PRs #251 & #252)
-1. **Signed `Reply-To` addressing (`apps/web/lib/dailyLoop/replyToken.ts`):** Outbound Resend emails set `Reply-To: reply+<userHex>.<hmac>@<inboundDomain>`, where `<hmac>` is an HMAC-SHA256 signature of the user UUID using a server secret.
+1. **Signed `Reply-To` addressing (`apps/web/lib/dailyLoop/replyToken.ts`):** Outbound Resend emails set `Reply-To: reply+<userHex>.<hmac>@reply.getpedalbuddy.com`, where `<hmac>` is an HMAC-SHA256 signature of the user UUID using a server secret.
 2. **Webhook intake & Svix verification (`apps/web/app/api/email/inbound/route.ts`, `apps/web/lib/dailyLoop/inboundEmail.ts`):** Resend delivers `email.received` webhooks. The route verifies `svix-id`, `svix-timestamp` (≤300 s old), and `svix-signature` (HMAC-SHA256, `timingSafeEqual`) over the raw body, then fetches the full email body/headers/attachments from Resend's Receiving API.
 3. **Loop & noise filtering (`inboundEmail.ts`):** `autoReplySkipReason` silently drops auto-replies (`Auto-Submitted`, `Precedence: bulk|junk|list|auto_reply`, `X-Auto-Response-Suppress`, `X-Autoreply`, mailer-daemon/postmaster, self-domain, OOO subjects) without ever replying. `extractReplyBody` strips quoted thread history so only the user's new text is parsed.
 4. **Idempotency & zero raw-body storage (`apps/web/lib/dailyLoop/processInboundReply.ts`):** Checks `app_events` for `(user_id, event = 'email_reply_processed', correlation_id = emailId)`. Raw email text is parsed in memory and discarded immediately; only sanitized metadata (action, counts, model, latency, token counts) is logged.
-5. **AI parsing via Vercel AI Gateway (`packages/ai/src/gateway/config.ts`, `runner.ts`, `replyParse.ts`):** Calls `moonshotai/kimi-k3.2-flash` (overridable via `AI_REPLY_MODEL`, 20 s timeout, 1 retry) with a strict Zod schema.
-6. **Safe-intent dispatch & confirmation:** Executes only safe intents (`log`, `catchup`, `age_query`, `pause`, `unclear`, plus PDF/image lab attachments). Sends a threaded `Re:` confirmation email **only to `profile.email`** (never blindly to `email.from`) with Resend `idempotencyKey: "email-reply/" + email.id`. On AI/gateway errors, returns HTTP 200 to Resend (preventing retry storms) and sends a graceful fallback reply.
+5. **Safe-intent dispatch & confirmation:** Sends a threaded `Re:` confirmation email **only to `profile.email`** with Resend `idempotencyKey: "email-reply/" + email.id`, and always returns HTTP 200 to Resend on AI errors so Resend never enters retry storms.
 
-### What PedalBuddy adopts and improves
-PedalBuddy reuses the entire BioAge pipeline structure and adds two cycling-specific upgrades + two security hardenings:
-
-- **Hardening 1 — Sender verification:** BioAge authenticates solely via the signed `Reply-To` token and protects against open-relay abuse by replying only to `profile.email`. Because a forwarded email exposes the `Reply-To` address, PedalBuddy additionally checks `extractEmailAddress(email.from) === profile.email` (case-insensitive, plus any user-verified alias). If the sender doesn't match, PedalBuddy logs nothing and emails a brief notice to `profile.email`.
-- **Hardening 2 — Per-user inbound rate limit:** Cap at 20 parsed replies per user per 24 hours to bound AI Gateway cost and block mail-loop abuse.
-- **PedalBuddy reply intents (Zod schema in `packages/ai/src/replyParse/schema.ts`):**
-  - `log`: rides and/or measurements in one reply — e.g., *"did 42 miles today, felt strong, 2h30m, 172 lb"* logs an activity (`distance_m = 67592`, `duration_s = 9000`, `rpe = 7`, `source = 'email'`) AND a `weight_kg` measurement, then replies with updated goal progress (*"Logged 42 mi (2h 30m) and 172 lb. You're at 4 of 5 long rides."*).
-  - `catchup`: multi-day travel or off-bike summary (*"work trip Mon–Fri, walked a lot, back on the bike tomorrow"*).
-  - `adjust_plan`: lightweight schedule shift (*"pouring rain tomorrow, move Saturday's long ride to Sunday"*).
-  - `status_query`: quick read-only question (*"what's my average weekly ride time this month?"* → runs `query_data` and replies in 3 lines).
+### PedalBuddy reply-in: AI Gateway free tier, hardening & intents
+- **AI parsing on Vercel AI Gateway free tier:**
+  - Uses Vercel AI Gateway (same `packages/ai/src/gateway/` runner pattern as BioAge) on the **free tier**: **$5 credit every 30 days per Vercel team**, restricted to free-tier-eligible models with lower per-model rate limits (`429` on exceed), credit card required on file, and **buying credits ends the free tier**.
+  - **Model selection:** Before locking the default model, run our reply-parsing eval suite against candidate free-tier-eligible models (e.g., models listed at $0/token on Vercel AI Gateway) to verify JSON-schema accuracy and latency. Keep BioAge's `moonshotai/kimi-k3.2-flash` ($0.30/1M input, $1.20/1M output, cited from BioAge `packages/ai/src/gateway/config.ts`) as the paid fallback option via `AI_REPLY_MODEL`.
+  - **`429` handling:** Retry with exponential backoff (e.g., 1 s → 3 s, max 2 retries). If still rate-limited or unavailable, record sanitized error metadata and reply warmly: *"We couldn't read that right now — please reply again in a minute or log it in chat."*
+- **Security defaults (hardened over BioAge):**
+  - **Strict sender match + signed `Reply-To`:** Verify both `verifyReplyToRecipients(email.to)` **and** `extractEmailAddress(email.from) === profile.email` (or a user-verified alias in `rider_profiles.verified_email_aliases`). If mismatched, log nothing and send a brief security notice to `profile.email`.
+  - **Per-user inbound rate limit:** Cap at 20 parsed replies per user per 24 hours.
+- **Allowed reply intents:**
+  - `log`: rides and/or measurements in one reply — e.g., *"did 42 miles today, felt strong, 2h30m, 172 lb"* logs the ride + weight and replies with updated goal progress.
+  - `catchup`: multi-day travel or off-bike summary.
+  - `adjust_plan`: lightweight schedule shift (*"rain tomorrow, move Saturday's long ride to Sunday"*).
+  - `status_query`: quick read-only question (*"what's my average weekly ride time this month?"* → runs `query_data` and replies concisely).
   - `pause`: *"pause emails for 2 weeks"* → sets `paused_until`.
   - `unclear`: logs nothing; asks **one** short clarifying question.
-- **Strictly forbidden by email (never parsed into writes):** `delete_my_data`, `export_my_data`, `connect_source` (OAuth connect/revoke), `share_activity` (posting externally to Strava), or changing account email/auth. If requested by email, PedalBuddy replies explaining how to do it in chat or signed-in `/settings`.
+- **Strictly forbidden by email:** `delete_my_data`, `export_my_data`, `connect_source`, or changing account email/auth. Any such request replies with a link to do it in chat or signed-in `/settings`.
 
 ---
 
@@ -347,14 +402,14 @@ PedalBuddy reuses the entire BioAge pipeline structure and adds two cycling-spec
 - **Authentication:** Supabase OAuth 2.1 with Dynamic Client Registration (Claude, Grok Bot, ChatGPT) + standard web sign-in (Google / Apple / magic link) for `/insights` and `/settings`. Every MCP tool executes through a user-scoped JWT client so Postgres RLS is enforced at the database layer.
 - **Connection security notice:** On every new OAuth client grant, email the rider (reusing BioAge's `connection-notice` pattern) with a one-click link to `/settings` to revoke.
 - **Privacy defaults:**
-  - City-only location (no street address, no home GPS coordinates stored for weather).
+  - City-only location (no street address).
+  - Zero third-party passwords ever asked for or stored (enforced by the Action Handoff rule).
   - Raw inbound email bodies are never persisted.
-  - Strava is strictly upload-only.
-  - External OAuth tokens in `external_connections` are encrypted at rest (Supabase Vault or AES-256-GCM application key).
+  - External OAuth tokens in `external_connections` are encrypted at rest.
 - **One-account deletion (`delete_my_data`):**
   - Step 1 (`confirm: false`): returns a clear summary of what will be deleted + offers `export_my_data` first.
-  - Step 2 (`confirm: true`): invokes/extends the existing `supabase/functions/delete-account` Edge Function to cascade-delete all cloud tables (`activities`, `measurements`, `goals`, `events`, `training_plans`, `external_connections`, `workout_sessions`, `rider_profiles`, `profiles`, `auth.users`), revoke external OAuth tokens where supported, and confirm clearly that phone-only data stays on the device unless the rider chooses "erase this phone."
-- **Data export (`export_my_data`):** Generates an owner-only ZIP (JSON + CSVs for activities, power curves, measurements, goals, events, plans + plain-English README) uploaded to a private Supabase Storage bucket and returned as a 24-hour signed URL.
+  - Step 2 (`confirm: true`): extends `supabase/functions/delete-account` to cascade-delete all cloud tables + `auth.users`, revoke external tokens where supported, and state clearly that phone-only data stays on the device unless the rider chooses "erase this phone."
+- **Data export (`export_my_data`):** Generates an owner-only ZIP (JSON + CSVs for activities, power curves, measurements, goals, events, plans + README) uploaded to private Supabase Storage and returned as a 24-hour signed URL.
 
 ---
 
@@ -362,16 +417,14 @@ PedalBuddy reuses the entire BioAge pipeline structure and adds two cycling-spec
 
 ### Automated test layers
 1. **Unit tests (Vitest, `packages/coach-core`):**
-   - Derived metrics: Normalized Power, TSS, IF, EF, aerobic decoupling, power-duration curve extraction, Banister TRIMP, hrTSS, session RPE load.
+   - Derived metrics: NP, TSS, IF, EF, aerobic decoupling, power-duration curve extraction, Banister TRIMP, hrTSS, session RPE load, and binary `.fit` file generation.
    - Graceful degradation: verify `has_power = false` activities never produce fabricated FTP/TSS and select the right fallback load method.
    - `query_data` compiler: date presets, timezone week boundaries, `fill_empty_buckets`, consistency/trend stats, `coverage`, and `no_data` contract.
 2. **Integration & security tests (Vitest, `apps/mcp`):**
-   - RLS isolation (User A cannot read or mutate User B's rows).
-   - Write idempotency (`client_id` replay returns same result without duplicate rows).
-   - Resend/Svix signature verification, timestamp replay rejection (>300 s), signed `Reply-To` verification, sender mismatch rejection, auto-reply loop filter, quoted-thread stripping, and forbidden-action refusal via email.
-3. **Analytic Question Eval Suite (`packages/coach-core/evals/`):**
-   - Runs against three deterministic fixture riders (**Fixture A: Power + HR rider**, **Fixture B: No-power Garmin Edge rider**, **Fixture C: Manual-only rider**).
-   - Verifies both (a) exact `query_data` numeric output + coverage metadata and (b) end-to-end LLM tool-call selection and coach response tone (especially warm, non-blocking `no_data` answers).
+   - RLS isolation, write idempotency (`client_id`), Resend quota guard & priority ordering, Svix signature + 300 s replay rejection, signed `Reply-To` + strict sender match, auto-reply loop filter, quoted-thread stripping, `429` backoff + fallback copy, and forbidden-action refusal via email.
+3. **Analytic & Reply-Parsing Eval Suites (`packages/coach-core/evals/` & `packages/ai/evals/`):**
+   - Analytic suite runs against three deterministic fixture riders (**Fixture A: Power + HR**, **Fixture B: No-power Garmin Edge**, **Fixture C: Manual-only**).
+   - Reply-parsing suite benchmarks candidate free-tier Vercel AI Gateway models before locking the default model.
 4. **Pre-push gate:** `tsc --noEmit`, `eslint`, and `vitest run` must all pass before pushing to `main`.
 
 ---
@@ -380,43 +433,40 @@ PedalBuddy reuses the entire BioAge pipeline structure and adds two cycling-spec
 
 | Phase | Scope | Acceptance Criteria |
 | :--- | :--- | :--- |
-| **Phase 0 — Foundation** | Monorepo setup (`apps/mcp`, `packages/coach-core`, `packages/ai`), Supabase migrations on `fcunibywhitwynpfxvuu`, derived-metric calculators, `query_data` engine + unit tests. | Migrations apply cleanly without breaking existing 30/15 tables; `coach-core` unit tests pass for power, HR-only, and manual fixtures. |
-| **Phase 1 — Core MCP Server (Claude)** | Next.js 15 MCP endpoint (`mcp-handler`, OAuth 2.1, RLS), onboarding (`set_profile`, `set_goal`, `set_preferences`), manual logging (`log_activity`, `log_measurement`), `get_progress`, and `query_data`. Deploy to Vercel. | Connect in Claude via OAuth; complete onboarding in <3 min; log a ride in plain English; pass all 9 analytic eval questions (including no-power fixtures). |
-| **Phase 2 — Plans, Events, Views & 30/15 Bridge** | `get_plan`, `adjust_plan`, `add_event`, `get_today_brief`, all 11 `ui://pedalbuddy/*` MCP Apps views, and `workout_sessions` → `activities` bridge. | 30/15 phone workout appears in PedalBuddy queries; adding a local ride adjusts the week; all 11 cards render in Claude and degrade cleanly to plain text. |
-| **Phase 3 — Integrations** | Intervals.icu read sync + deduplication; Strava upload-only (`connect_source`, `share_activity` FIT export); submit Garmin Connect partner application. | Intervals.icu rides & wellness import idempotently with derived power curves and channel flags; 30/15 ride uploads to Strava as a valid FIT file; zero Strava reads. |
-| **Phase 4 — Proactive Loop & Email Reply-In** | Hourly GitHub Actions cron, morning brief + email fallback, day-before event brief (with city weather & fueling), Sunday email with Resvg PNG charts + `/insights` web view + weekly cycling digest, Resend inbound webhook + AI Gateway reply-in. | Morning fallback suppresses when brief viewed in chat; replying *"did 42 miles today, 172 lb"* logs ride + weight and sends threaded confirmation; destructive email requests refused; raw email never stored. |
-| **Phase 5 — Hardening & Multi-Host** | `export_my_data` (24h signed ZIP), two-step `delete_my_data`, full eval suite in CI, Grok Bot and ChatGPT verification. | Export ZIP opens with all user data; two-step delete wipes cloud account while leaving phone-local note clear; all hosts pass smoke tests. |
+| **Phase 0 — Foundation** | Monorepo setup (`apps/mcp`, `packages/coach-core`, `packages/ai`), Supabase migrations on `fcunibywhitwynpfxvuu`, derived-metric calculators, FIT builder, `query_data` engine + unit tests. | Migrations apply cleanly without breaking existing 30/15 tables; `coach-core` unit tests pass for power, HR-only, and manual fixtures. |
+| **Phase 1 — Core MCP Server (Claude)** | Next.js 15 MCP endpoint on `*.vercel.app` (`mcp-handler`, OAuth 2.1, RLS), onboarding (`set_profile`, `set_goal`, `set_preferences`), manual logging (`log_activity`, `log_measurement`), `get_progress`, and `query_data`. | Connect in Claude via OAuth; complete onboarding in <3 min; log a ride in plain English; pass all 9 analytic eval questions (including no-power fixtures). |
+| **Phase 2 — Plans, Events, Action Handoff, Views & 30/15 Bridge** | `get_plan`, `adjust_plan`, `add_event` (with `next_actions` registration handoff), `export_activity_file` (signed FIT + `upload_to_strava` handoff), `get_today_brief`, all 11 `ui://pedalbuddy/*` views, and `workout_sessions` → `activities` bridge. | 30/15 phone workout appears in PedalBuddy and exports a valid FIT link with `next_actions`; adding a local ride adjusts the week; all 11 cards render in Claude and degrade cleanly to plain text. |
+| **Phase 3 — Automatic Sync** | Intervals.icu read sync + deduplication (`connect_source`); submit Garmin Connect partner application in parallel. | Intervals.icu rides & wellness import idempotently with derived power curves and channel flags. |
+| **Phase 4 — Proactive Loop & Email Reply-In** | Bind `getpedalbuddy.com` DNS (once approved), hourly GitHub Actions cron, Resend free-tier quota guard, morning brief + fallback, day-before event brief (city weather + fueling), Sunday email (Resvg PNG charts + `/insights` + weekly digest), Resend inbound webhook + AI Gateway free-tier reply parser (evaluated on free models first, with `429` backoff). | Quota guard enforces priority order under 100/day UTC; morning fallback suppresses when viewed in chat; replying *"did 42 miles today, 172 lb"* logs ride + weight and sends threaded confirmation; sender mismatch & destructive email requests refused; raw email never stored. |
+| **Phase 5 — Hardening & Multi-Host** | `export_my_data` (24h signed ZIP), two-step `delete_my_data`, full eval suite in CI, Grok Bot (including Action Handoff test) and ChatGPT verification. | Export ZIP opens with all user data; two-step delete wipes cloud account while leaving phone-local note clear; all hosts pass smoke tests. |
 
 ---
 
 ## 12. Risks, Open Questions & Cost Estimate
 
 ### Key risks & mitigations
-- **PedalBuddy trademark conflict:** `Velo Buddy` (AI cycling coach) and `Cyclebuddy` (group rides) exist. *Mitigation:* run full USPTO / App Store / domain check before public launch; keep branding strings centralized in `packages/coach-core/src/brand.ts` so renaming is a single-file change if needed.
-- **Garmin partner approval lead time:** Garmin Connect partner review can take weeks to months. *Mitigation:* launch with Intervals.icu read sync (which Garmin riders already sync to for free) and submit Garmin's application in Phase 3.
-- **Strava 10-athlete cap:** New Strava apps start at 1 athlete and self-upgrade to 10; serving >10 requires Strava review. *Mitigation:* sufficient for Kaushik + early beta; apply for review once beta grows.
-- **MCP Apps host differences:** Claude, Grok Bot, and ChatGPT render `ui://` views differently. *Mitigation:* every tool returns complete plain-text fallback content alongside its `ui://` view.
-- **No-power data gaps causing awkward answers:** *Mitigation:* enforced at the schema and `query_data` contract level (`coverage` + `no_data_reason`), covered by dedicated no-power evals.
+- **PedalBuddy trademark conflict:** `Velo Buddy` and `Cyclebuddy` exist. *Mitigation:* run full USPTO / App Store / domain check in parallel with Phase 0–1; keep brand strings centralized in `packages/coach-core/src/brand.ts` so renaming is a single-file change if needed.
+- **Outside-site UI changes or 2FA breaking assistant automation:** When a hosted chat assistant uses its cloud computer to upload a FIT file to Strava or register on a club website, site redesigns or 2FA prompts can interrupt automation. *Mitigation:* that complexity lives entirely in the host assistant, not PedalBuddy—and every `next_actions` handoff includes the direct link so the rider can always finish manually in one tap.
+- **Resend free-tier 100/day UTC cap (sent + received combined):** *Mitigation:* chat-first daily nudges + strict 3-tier quota guard (confirmations first, Sunday email second, morning fallbacks third); clear upgrade trigger to Resend Pro ($20/mo for 50,000) when needed.
+- **Vercel AI Gateway free-tier rate limits (`429`) and model quality:** *Mitigation:* benchmark free-tier-eligible models on the reply-parsing eval suite before picking the default; add exponential backoff on `429` and a friendly fallback reply; never buy credits casually since buying credits ends the free tier.
+- **Garmin partner approval lead time:** *Mitigation:* launch with Intervals.icu read sync first and apply to Garmin in parallel.
+- **MCP Apps host differences & no-power data gaps:** *Mitigation:* plain-text fallbacks on every tool + schema-level `coverage` and `no_data_reason` contract covered by dedicated evals.
 
-### Open questions needing Kaushik's decision
-1. **Domain & inbound email address:** Which domain should we register/use for PedalBuddy's web app and Resend inbound reply domain (e.g., `pedalbuddy.app` or `pedalbuddy.coach` — pending trademark/domain check)?
-2. **Trademark check timing:** Proceed with Phase 0–1 under the working name PedalBuddy while running the full trademark/domain check in parallel?
-3. **Strict sender match on email reply-in:** Require `email.from === profile.email` (safer against forwarded-email leaks) with an optional verified-alias list in `/settings`, or match BioAge's signed-`Reply-To`-only behavior?
-4. **Strava developer subscription:** Strava requires the app-owning developer account to hold a paid Strava subscription ($11.99/mo or $79.99/yr) as of June 1, 2026. Confirm whether Kaushik already has one or wants to hold off on Strava upload until Phase 3.
-5. **Apple Health / Health Connect bridge:** Remains open — confirm keeping it out of v1 until mobile work resumes.
+### Open question needing Kaushik's decision
+- **Domain purchase:** Confirm OK to buy `getpedalbuddy.com` (~$11.81/yr at Porkbun) once the trademark check clears. *(All other earlier questions are now settled: start under PedalBuddy while trademark check runs, Strava API dropped, Apple Health out of v1 by default, strict sender match + signed `Reply-To` as default.)*
 
-### Cost estimate (verified prices only; unverified tiers marked)
-| Service | Role | Verified Cost / Notes |
+### Cost estimate (verified prices only; no paid accounts for now)
+| Service | Role | Cost / Plan |
 | :--- | :--- | :--- |
-| **Vercel AI Gateway** (`moonshotai/kimi-k3.2-flash`) | Email reply-in parsing | **$0.30 / 1M input tokens, $1.20 / 1M output tokens** (verified in BioAge `packages/ai/src/gateway/config.ts`). At ~1,000 tokens per reply, 1,000 email replies cost ~$0.0015–$0.002 total (sub-penny at early scale). |
-| **Strava API (app owner account)** | Upload-only FIT push | **$11.99/mo or $79.99/yr** US Strava subscription required for Standard-tier developers since June 1, 2026 (verified in `docs/research/cycling-coaching-market-research.md`). |
-| **Intervals.icu API** | Automatic ride & wellness read | Free for riders and developers (rate-limited; no per-user API fee). |
-| **Open-Meteo** | City weather for day-before event brief | Free for non-commercial use (commercial/high-volume pricing: verify before public scale). |
-| **Vercel** (Next.js hosting) | MCP server + web views | Exact current Hobby/Pro tier limits & pricing: **verify before launch** (free Hobby tier or existing Pro team covers early v1). |
-| **Supabase** (`fcunibywhitwynpfxvuu`) | Postgres + Auth + Storage | Exact current Free/Pro tier pricing: **verify before launch** (existing 30/15 project already provisioned). |
-| **Resend** | Outbound + inbound email | Exact current Free/Pro tier pricing: **verify before launch** (Free tier covers early beta). |
-| **GitHub Actions** | Hourly cron | Free minutes on public/private repo (exact quota: **verify**; ~720 10-second curl runs/mo ≈ 120 min/mo). |
-| **Domain registration** | Web + Resend inbound | **Unknown until domain chosen** (typically ~$10–$20/yr). |
+| **Domain (`getpedalbuddy.com`)** | Web + Resend sending/inbound | **~$11.81/yr at Porkbun** (looked unregistered Dec 31, 2026; **only planned cost**; bought after trademark check + Kaushik's OK). |
+| **Vercel** (`*.vercel.app` → custom domain) | MCP server + web views | **Free tier** (Hobby; runs on `*.vercel.app` until domain is bought). |
+| **Resend** | Outbound + inbound email | **Free tier:** 3,000 emails/month, 100/day UTC cap (sent + received combined), 3 domains, 1 webhook. Upgrade path if needed later: **Pro at $20/mo for 50,000 emails/month**. |
+| **Vercel AI Gateway** | Email reply-in parsing | **Free tier:** $5 credit every 30 days per Vercel team (free-tier-eligible models, card required, buying credits ends free tier). Paid fallback option if ever needed: BioAge's `moonshotai/kimi-k3.2-flash` ($0.30/1M in, $1.20/1M out, cited from BioAge `packages/ai/src/gateway/config.ts`). |
+| **Supabase** (`fcunibywhitwynpfxvuu`) | Postgres + Auth + Storage | Existing 30/15 project (free tier). |
+| **Intervals.icu API** | Automatic ride & wellness read | Free. |
+| **Open-Meteo** | City weather for day-before event brief | Free for non-commercial use. |
+| **GitHub Actions** | Hourly cron | Free minutes (~720 short curl runs/mo). |
+| **Strava API** | Dropped | **$0** (replaced by free FIT export + Action Handoff). |
 
 ---
 
@@ -433,14 +483,14 @@ All write tools accept an optional `client_id: string` for idempotency. Annotati
 | 3 | `query_data` | R | `metric-trends` (when time-bucketed) | `{ entity, metrics: [{ field, agg }], filters?: { date_range?, where? }, group_by?, fill_empty_buckets?, compare_to?, sort?, limit?, cursor? }` | Structured aggregation/series, `bucket_stats` (avg, min, max, consistency, trend), `coverage`, and `no_data` + `available_fallbacks`. |
 | 4 | `get_plan` | R | `week-plan` | `{ week?: 'current' \| 'next' \| string }` | 7-day plan adapted to philosophy, involvement, and scheduled events, with daily fueling type. |
 | 5 | `set_profile` | W | `onboarding-defaults` | `{ city?, timezone?, unit_system?, segment?, philosophy?, involvement?, ftp_w?, max_hr_bpm?, resting_hr_bpm?, lthr_bpm?, weight_kg?, weekly_hours_target?, availability?, gear?, my_clubs? }` | Saved profile + sensible defaults; idempotent upsert. |
-| 6 | `add_event` | W | `week-plan` | `{ action?: 'add' \| 'update' \| 'cancel', event_id?, title, event_date, start_time_local?, distance?, distance_unit?, elevation_gain?, start_location?, source_url?, priority? }` | Saved event, adjusted taper/easy days before it, and scheduled day-before brief. |
+| 6 | `add_event` | W | `week-plan` | `{ action?: 'add' \| 'update' \| 'cancel', event_id?, title, event_date, start_time_local?, distance?, distance_unit?, elevation_gain?, start_location?, source_url?, priority? }` | Saved event, adjusted lead-in days, scheduled day-before brief, plus `next_actions` (`register_for_event` / `cancel_event_registration` with `url`). |
 | 7 | `set_goal` | W | `goal-dashboard` | `{ goal_id?, action?: 'upsert' \| 'pause' \| 'archive', title, measure, measure_params?, baseline?, target?, deadline?, priority?, why? }` | Saved goal + updated multi-goal dashboard + conflict check. |
 | 8 | `adjust_plan` | W | `week-plan` | `{ week?: string, reason: 'travel' \| 'weather' \| 'fatigue' \| 'illness' \| 'schedule', changes: string, move_day?: { from, to } }` | Updated week plan (blocked with calm explanation if `locked_by_human_coach` in Co-Pilot mode). |
 | 9 | `log_activity` | W | `activity-logged` | `{ activity_id?, started_at?, local_date?, title?, sport?, duration_min, distance?, distance_unit?, elevation_gain?, avg_hr_bpm?, avg_power_w?, rpe?, indoor?, tags?, notes?, client_id? }` | Saved activity with computed channel flags, fallback load (`srpe` / `hrtss` / `tss`), and updated goal counts. |
 | 10 | `log_measurement` | W | `activity-logged` | `{ type_code, value?, unit?, text_value?, local_date?, client_id? }` | Saved weight, sleep, resting HR, HRV, soreness, or catch-up note. |
 | 11 | `set_preferences` | W | `preferences-saved` | `{ involvement?, philosophy?, brief_time_local?, timezone?, email_fallback_enabled?, weekly_email_enabled?, weekly_digest_enabled?, paused_until? }` | Updated preferences; immediate confirmation. |
-| 12 | `connect_source` | W | `sources-status` | `{ provider: 'intervals_icu' \| 'strava' \| 'garmin' \| 'withings' \| 'whoop' \| 'oura', action: 'status' \| 'start' \| 'revoke' }` | Connection status, OAuth start URL, or revocation confirmation. |
-| 13 | `share_activity` | W | `activity-logged` | `{ activity_id, destination: 'strava', title?, description?, client_id? }` | Generates FIT file and uploads to Strava (`activity:write` only); returns upload status. |
+| 12 | `connect_source` | W | `sources-status` | `{ provider: 'intervals_icu' \| 'garmin' \| 'withings' \| 'whoop' \| 'oura', action: 'status' \| 'start' \| 'revoke' }` | Connection status, OAuth start URL, or revocation confirmation. (No Strava.) |
+| 13 | `export_activity_file` | R | `activity-logged` | `{ activity_id, format?: 'fit', title?, description? }` | Generates a binary `.fit` file, returns a short-lived signed `fit_url` + `next_actions: [{ type: "upload_to_strava", fit_url, target_url, title, description }]`. |
 | 14 | `export_my_data` | R | `export-ready` | `{ format?: 'zip' }` | Owner-only 24-hour signed ZIP download URL (JSON + CSVs + README). |
 | 15 | `delete_my_data` | D | `delete-warning` → `deleted` | `{ confirm: boolean }` | `confirm: false` returns warning + export prompt; `confirm: true` permanently deletes all cloud data and account. |
 

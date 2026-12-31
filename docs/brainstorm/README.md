@@ -37,7 +37,7 @@ Most of a rider's riding happens close to home: the weekend long ride, a club ri
 2. **Put any ride the rider names onto the plan**, fit the days around it, brief the rider the day before, and credit the ride afterward.
 3. **Find rides near the rider when they ask**, using the chat app's own web search.
 
-Everything here works in any city without code for any particular club. PedalBuddy never registers, cancels, or messages anyone on the rider's behalf, and it never stores copies of club calendars.
+Everything here works in any city without code for any particular club. PedalBuddy never stores third-party logins or copies of club calendars. Instead, it hands off the event URL via `next_actions` so a hosted chat assistant with its own cloud computer and vault can register or cancel at the rider's request—or the rider can tap the link directly.
 
 ### 2.2 The rider's city
 
@@ -75,7 +75,7 @@ The rider asks, for example, *"find rides near me this weekend."* The chat app s
 
 - Results are only as good as each club's page, so the rider confirms details on the linked page.
 - Coverage is strong in big cities and thin in small towns.
-- It is read-only: it never registers or cancels.
+- PedalBuddy itself stays read-only (never stores club passwords); registration/cancellation uses the Action Handoff (`next_actions`) to the rider's hosted assistant or direct link.
 - No per-club scrapers, no stored copies of club calendars, and no logins.
 
 ### 2.5 Ideas set aside, and why
@@ -104,9 +104,10 @@ The rider asks, for example, *"find rides near me this weekend."* The chat app s
 | Dec 31, 2026 | Product name | PedalBuddy, chosen before the build; trademark check pending. |
 | Dec 31, 2026 | First chat app | Claude first, then Grok Bot, then ChatGPT. |
 | Dec 31, 2026 | First automatic ride integration | Intervals.icu first; apply to the Garmin partner program in parallel. |
-| Dec 31, 2026 | Strava | Upload-only, because Strava's terms forbid feeding its data to AI. |
+| Dec 31, 2026 | Strava & Action Handoff | No Strava API integration (no paid accounts). Outside-site actions (Strava `.FIT` upload, club ride registration/cancellation) are handed off via signed links + `next_actions` to a hosted chat assistant with its own cloud computer and vault, or to the rider via link. |
 | Dec 31, 2026 | Cycling-world digest | Weekly, folded into the Sunday insight email. |
 | Dec 31, 2026 | Account and deletion | One account, one delete wipes all cloud data; phone-only data stays unless the rider picks "erase this phone". |
 | Dec 31, 2026 | Charts in weekly emails | Server-rendered chart images plus a link to a signed-in web view. |
-| Dec 31, 2026 | Apple Health bridge | Still open. |
+| Dec 31, 2026 | Apple Health bridge | Out of v1 by default while mobile app work is paused. |
+| Dec 31, 2026 | Email, domain & AI tier | Target domain `getpedalbuddy.com` (~$11.81/yr at Porkbun, pending trademark check & OK; `*.vercel.app` until then); Resend free plan (3,000/mo, 100/day UTC sent+received) with priority quota guard; Vercel AI Gateway free tier ($5/30d credit, free-tier model eval first); strict sender match + signed `Reply-To` default. |
 | Dec 31, 2026 | Local rides | City only at onboarding; general events on the plan with a day-before brief; "find rides near me" on request through the chat app's web search. See [section 2](#2-local-rides-city-events-on-the-plan-and-finding-rides). |
