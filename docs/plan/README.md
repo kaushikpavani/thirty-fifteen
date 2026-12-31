@@ -1,6 +1,6 @@
 # Pedal Crew — Implementation Plan
 
-*Status: Draft for Review · Last updated: December 31, 2026*  
+*Status: v1 Implemented (Phases 0–5 built & verified; awaiting DNS/Resend/AI Gateway credentials for live email & Claude OAuth test) · Last updated: December 31, 2026*  
 *Product name: **Pedal Crew** (renamed Dec 31, 2026 from PedalBuddy due to US trademark reg. 6630209 for indoor bike trainers; web search found no Pedal Crew marks or apps)*  
 *Companion docs: [Product Storyboard](../storyboard/README.md) · [Brainstorm Notes](../brainstorm/README.md) · [Research Library](../research/README.md)*
 
@@ -534,3 +534,21 @@ All write tools accept an optional `client_id: string` for idempotency. Annotati
 3. **Always pair a missing-channel explanation with what *is* available:**
    > *"I don't have any power data from your rides yet. A power meter or smart trainer would unlock FTP and power trends. Meanwhile, here's what I can see from your heart rate, speed, and ride time: you've averaged 2.5 hours a week for the last five weeks, very steady."*
 4. **Never invent FTP, NP, or power TSS:** If `has_power = false`, label load explicitly as heart-rate load (hrTSS/TRIMP) or effort load (session RPE), and keep goals anchored to distance, time, events, or weight.
+
+---
+
+## 14. Implementation Status & Plan Deviations (Dec 31, 2026)
+
+All six phases (0–5) have been implemented in this monorepo and verified locally (`tsc --noEmit`, Vitest unit/eval/E2E suites, Next.js 15 production build, and existing 30/15 Expo `tsc`/`eslint`/337 tests):
+
+- **Phase 0 (Foundation):** Applied `supabase/migrations/20261231160000_pedal_crew_foundation.sql` to `fcunibywhitwynpfxvuu` (14 Pedal Crew tables with `ENABLE` + `FORCE ROW LEVEL SECURITY`, `workout_sessions → activities` bridge trigger, extended `delete_user_cloud_data`, private `pedalcrew-exports` bucket). Built `@pedalcrew/coach-core` (derived metrics, PDC, FIT encoder/validator, dedup, weekly plan & conflict engine, `query_data` DSL + SQL compiler, 18/18 tests & evals) and `@pedalcrew/ai` (5/5 tests).
+- **Phases 1 & 2 (Core MCP Server, Plans, Events, Action Handoff, Views):** Built `apps/mcp` on Next.js 15 App Router with `/api/mcp`, RFC 9728 `/.well-known/oauth-protected-resource`, all 15 MCP tools, all 11+ `ui://pedalcrew/*` MCP App HTML resources with plain-text fallback, and `next_actions` handoffs for Strava FIT upload and event registration.
+- **Phase 3 (Automatic Sync):** Built unified `ActivityIngestRecord` normalizer, AES-256-GCM credential encryption, and Intervals.icu read sync + ±5 min / ±5% deduplication.
+- **Phase 4 (Proactive Loop & Email Reply-In):** Built hourly GitHub Actions cron (`.github/workflows/daily-loop-cron.yml`), Resend free-tier 3-tier quota guard (70/80/100 UTC daily + 3,000 monthly), Open-Meteo city forecast for day-before event briefs, HMAC-signed `@resvg/resvg-js` PNG trend charts (`/api/charts/[token]`), Svix-verified `/api/email/inbound` webhook with signed `Reply-To`, strict sender match, auto-reply loop filter, quoted-thread stripping, 20 replies/24h cap, zero raw-body storage, and forbidden-action refusal.
+- **Phase 5 (Export, Delete & CI):** Built owner-only 24-hour ZIP exporter (`fflate`, JSON + CSVs + README), two-step `delete_my_data` with phone-local preservation note, end-to-end MCP JSON-RPC test suite, and `.github/workflows/pedal-crew-ci.yml`.
+
+### Recorded Deviations from the Draft Plan (and Why)
+1. **Default AI Gateway model updated to `google/gemini-2.5-flash-lite` (with deterministic fallback):** After pulling `kaushikpavani/bioage`, we saw BioAge already migrated its free-tier default from `moonshotai/kimi-k3.2-flash` to `google/gemini-2.5-flash-lite`. We adopted `google/gemini-2.5-flash-lite` as the default, kept `moonshotai/kimi-k3.2-flash` as the `AI_REPLY_MODEL` paid fallback, and added a zero-cost deterministic heuristic fallback so reply-by-email works even before an AI Gateway card/key is configured.
+2. **Root `tsconfig.json` excludes `apps/` and `packages/`:** Keeps the existing 30/15 Expo React Native `npm run check` completely isolated from Next.js/Node TypeScript settings while preserving a single monorepo and `supabase/migrations/` history.
+3. **Domain `heypedalcrew.com` already purchased:** Purchased Dec 31, 2026 (Porkbun order 13325664). Sending uses `mail.heypedalcrew.com` and inbound replies use `reply.heypedalcrew.com` so root MX remains free for Porkbun email forwarding (`hello@`, `support@`, `privacy@`).
+4. **Zero-dependency binary FIT encoder & `fflate` ZIP:** Implemented a standards-compliant Garmin FIT encoder with CRC-16 verification directly in `@pedalcrew/coach-core` and used pure-JS `fflate` for ZIP export, avoiding native binary/C++ build issues on Vercel serverless functions.
