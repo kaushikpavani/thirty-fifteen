@@ -58,7 +58,13 @@ Source of truth in code: `src/theme/tokens.ts`.
 | ember | `#FF5A1F` | Start, Resume, HARD accents (black label on top) |
 | glacier | `#5CC8E6` | EASY accents |
 | signal | `#32D74B` (gauge `#34E05A`) | live sensor, on target |
+| rose | `#FF375F` | heart-rate icon |
+| danger | `#FF7B6B` | destructive rows (Delete, Disconnect) |
+| emberText | `#FF6A2B` | ember-colored text and links |
 | field.hard / easy / warmup / rest | `#E0410F` / `#0B5569` / `#1B2330` / `#141A33` | full-bleed ride color |
+| field.cooldown / paused | `#141A33` / `#2A120A` | cool-down, paused ride |
+
+Corner radius: card 28, tile 24, group 22, row 20, pill 32.
 
 Ride type: watts 132–150 pt semibold tabular inside the gauge, bpm 50 pt, countdown 88 pt, count-in digit 124 pt, phase word 17 pt heavy +3 tracking.
 

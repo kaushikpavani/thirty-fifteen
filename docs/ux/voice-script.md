@@ -37,5 +37,12 @@ Generate while on a paid ElevenLabs plan: that is what makes the clips usable co
 - **Count-in** "Three. Two. One." then "Go!", with three takes each so they don't sound identical every rep.
 - **Hard and easy reps**: a pool of short lines, two takes each. At most one line per rep; some reps are quiet.
 - **Milestones**: Halfway, Three to go, Last one.
+- **Warm-up surges**: “Quick surge. Ten seconds.” (the phone’s fallback voice says “Quick hard. Ten seconds.”)
+- **Time left**: “Five minutes left.”, “Two minutes left.”, “One minute left.”
+- **Finish**: “Ride complete. Nice work.”
+- **Power nudges**, only with a power meter connected and sending fresh readings: during a HARD rep,
+  when watts stay consistently under target, the coach says how far under (“About twenty watts under.
+  Pick it up, let’s go.”) or pushes without a number. At most one nudge per rep, one a minute and eight
+  a ride. If the rider then gets back on target in the same rep, once: “There it is. Hold that.”
 
 Direction: a real coach at your shoulder. Certain, warm, never shouting. Short lines land fast.

@@ -2,27 +2,46 @@
 
 Every cue owns a moment. Nothing talks over anything else.
 
-## Pulse (built-in music)
+Settings › Sound & haptics (`src/screens/SoundScreen.tsx`) has three groups:
+**Coach** (Language, then the coaches), **Music** (On / Off, then a style), and
+**Cues** (Spoken count-in, Count-in ticks, Haptics).
 
-- 128 BPM. A 30 s HARD is exactly 16 bars, a 15 s EASY exactly 8. The engine restarts the bed at each phase change, so the drop lands on Go.
-- Bright major I–V–vi–IV. HARD: kick, rolling bass, clap, offbeat chord stabs from bar 5, a hook from bar 9; the arp filter opens across the rep so it lifts as you tire. EASY: pad and hats, a riser in bar 8. Warm-up, set rest and cool-down: the ambient bed (filtered four-on-the-floor, pad).
-- Two key families per install, chosen per ride (C and D). Rendered by `scripts/gen-pulse.py`, original synthesis, loop-safe.
-- The bed dips 12 dB under the voice and ticks. It never drops to silence. The Go chirp only clears its own attack.
-- “Your music”: Spotify / Apple Music keep playing and dip under cues (iOS mix + short duck).
+## Music
+
+- Built-in music is **On** by default. The default style is **Electronic**.
+- Styles that ship today: Electronic, Dance, EDM, Opera, Classical, Indian,
+  Chinese. Each style has two instrumental tracks: a driving one (`high`) for
+  every HARD rep, and a calmer one (`low`) for EASY, warm-up, set rest and
+  cool-down. Each track carries on from where it left off. Tapping a style plays
+  a few seconds of it.
+- **Pulse** (the synthesized 128 BPM bed, 16 bars per 30 s HARD and 8 per 15 s
+  EASY, phrase-locked so the drop lands on Go) is used only when no generated
+  style is installed. Its picture (“HARD · 16 bars / EASY · 8 bars”) shows only
+  when Pulse is the chosen style. Rendered by `scripts/gen-pulse.py`.
+- The bed dips 12 dB under the voice and ticks. It never drops to silence.
+- Music **Off**: no built-in music. Anything the rider is already playing
+  (Spotify / Apple Music) carries on and dips under the coach.
+- The Settings › Sound row reads “Pulse” whenever built-in music is on, even
+  when another style is chosen (current code behavior).
 
 ## Coach voices
 
-| Voice | Character | Default |
-| --- | --- | --- |
-| Coach (`direct`) | Bright, motivating. Counts you in. | yes |
-| Calm | Warm, unhurried, few words | |
-| Numbers only | Rep counts and milestones | |
-| Off | Ticks and haptics only | |
+Each language has two coaches, one female and one male. English ships today:
+**Sarah** (default) and **Chris**.
 
-- At most one line per rep; every fourth plain rep is quiet. Rep-aware: Halfway (rep 7 of 13), Three to go (rep 11), Last one (rep 13).
-- Spoken count-in (default on): “Three! Two! One!” on the ladder into every HARD, then “Go!” on the flip. Ticks stay underneath at 35 %.
-- Never speak from T−3 to T+1 except the count itself.
-- Clips live in `assets/voice/<voice>/`. Human recordings win: see [voice-script.md](voice-script.md).
+| Choice | Detail shown |
+| --- | --- |
+| Sarah (female) | Female coach. Confident and warm. |
+| Chris (male) | Male coach. Natural and down-to-earth. |
+| Off | Ticks and haptics only. |
+
+- Tapping a coach plays a preview.
+- At most one line per rep; some reps are quiet. Milestones: Halfway, Three to go, Last one.
+- Spoken count-in (default on, hidden when the coach is Off): “Three, two, one, Go!” into every HARD.
+- With a power meter connected, the coach may nudge when watts stay under the
+  HARD target (see [voice-script.md](voice-script.md)).
+- Clips live in `assets/voice/<lang>/<coach>/`. If the recorded voice fails to
+  load, the phone’s own voice is used and the screen says so.
 
 ## Ticks and haptics
 
@@ -33,3 +52,5 @@ Every cue owns a moment. Nothing talks over anything else.
 | EASY starts | soft falling release tone | light |
 | Set done | two-note rising chime | medium |
 | Finish | warm chord bloom | — |
+
+The iPhone silent switch never mutes a ride.
