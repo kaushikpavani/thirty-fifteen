@@ -1,0 +1,23 @@
+name: Pedal Crew Daily Loop Cron
+
+on:
+  schedule:
+    - cron: '7 * * * *'
+  workflow_dispatch:
+
+jobs:
+  call-daily-loop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Call the Pedal Crew daily loop endpoint
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          PEDAL_CREW_APP_URL: ${{ vars.PEDAL_CREW_APP_URL }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "::notice::CRON_SECRET is not set; skipping the Pedal Crew daily loop job."
+            exit 0
+          fi
+          TARGET_URL="${PEDAL_CREW_APP_URL:-https://heypedalcrew.com}"
+          curl -fsS -H "Authorization: Bearer ${CRON_SECRET}" "${TARGET_URL}/api/cron/daily-loop"

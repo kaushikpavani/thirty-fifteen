@@ -1,0 +1,235 @@
+/**
+ * Hourly proactive loop runner (called by GitHub Actions cron -> GET /api/cron/daily-loop):
+ * 1. Morning daily brief email fallback (only if not viewed in chat within fallback_delay_min,
+ *    not paused, and unanswered_nudges < 3).
+ * 2. Day-before event brief (18-24h before any planned event, with Open-Meteo city weather + personal fueling).
+ * 3. Sunday 18:00 local weekly insight email (with signed PNG trend chart + /insights link + cycling digest).
+ */
+
+import type { SupabaseClient } from '@supabase/supabase-js';
+import {
+  BRAND,
+  computeEventFueling,
+  formatDistance,
+  formatDurationHuman,
+  generateWeeklyPlan,
+  getDayTypeFuelCue,
+  isoWeekStart,
+  loadMethodLabel,
+  type ActivityRecord,
+  type EventRecord,
+  type RiderProfile,
+} from '@pedalcrew/coach-core';
+import { appBaseUrl } from '../mcp/config';
+import { signChartToken } from './charts';
+import { getWeeklyCyclingDigest } from './digest';
+import { sendGuardedEmail } from './resend';
+import { fetchCityForecast } from './weather';
+
+export interface DailyLoopRunSummary {
+  checked_riders: number;
+  morning_fallbacks_sent: number;
+  event_briefs_sent: number;
+  weekly_insights_sent: number;
+  skipped: number;
+}
+
+function localClockParts(now: Date, timeZone: string): { isoDate: string; hour: number; minute: number; weekday: number } {
+  try {
+    const fmt = new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      weekday: 'short',
+      hour12: false,
+    });
+    const parts = Object.fromEntries(fmt.formatToParts(now).map((p) => [p.type, p.value]));
+    const wdMap: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+    return {
+      isoDate: `${parts.year}-${parts.month}-${parts.day}`,
+      hour: Number(parts.hour) % 24,
+      minute: Number(parts.minute),
+      weekday: wdMap[parts.weekday] ?? 0,
+    };
+  } catch {
+    return {
+      isoDate: now.toISOString().slice(0, 10),
+      hour: now.getUTCHours(),
+      minute: now.getUTCMinutes(),
+      weekday: now.getUTCDay(),
+    };
+  }
+}
+
+export async function runHourlyDailyLoop(supabase: SupabaseClient, now = new Date()): Promise<DailyLoopRunSummary> {
+  const summary: DailyLoopRunSummary = {
+    checked_riders: 0,
+    morning_fallbacks_sent: 0,
+    event_briefs_sent: 0,
+    weekly_insights_sent: 0,
+    skipped: 0,
+  };
+
+  const { data: profiles } = await supabase.from('rider_profiles').select('*').not('email', 'is', null);
+  const riders = (profiles ?? []) as RiderProfile[];
+
+  for (const rider of riders) {
+    if (!rider.email) continue;
+    summary.checked_riders++;
+
+    const { data: prefs } = await supabase
+      .from('daily_loop_prefs')
+      .select('*')
+      .eq('user_id', rider.user_id)
+      .maybeSingle();
+
+    const clock = localClockParts(now, rider.timezone || 'America/Los_Angeles');
+    if (prefs?.paused_until && clock.isoDate <= prefs.paused_until) {
+      summary.skipped++;
+      continue;
+    }
+
+    // 1. Morning brief email fallback
+    if (prefs?.email_fallback_enabled !== false && (prefs?.unanswered_nudges ?? 0) < 3) {
+      const [bh, bm] = String(prefs?.brief_time_local ?? '07:00').split(':').map(Number);
+      const delayMin = prefs?.fallback_delay_min ?? 120;
+      const nowMin = clock.hour * 60 + clock.minute;
+      const dueMin = bh * 60 + bm + delayMin;
+      const viewedToday = prefs?.last_brief_viewed_at
+        ? localClockParts(new Date(prefs.last_brief_viewed_at), rider.timezone).isoDate === clock.isoDate
+        : false;
+
+      if (!viewedToday && nowMin >= dueMin && nowMin < dueMin + 60) {
+        const weekStart = isoWeekStart(clock.isoDate);
+        const plan = generateWeeklyPlan(rider, weekStart);
+        const todayPlan = plan.days.find((d) => d.local_date === clock.isoDate);
+        const fuel = getDayTypeFuelCue(todayPlan?.fuel_day_type ?? 'easy', rider.weight_kg);
+
+        const res = await sendGuardedEmail({
+          supabase,
+          userId: rider.user_id,
+          to: rider.email,
+          subject: `[${BRAND.name}] Today: ${todayPlan?.workout_title ?? 'Ride'}`,
+          text: [
+            `Good morning! Today's plan: ${todayPlan?.workout_title ?? 'Easy Spin'} (${todayPlan?.target_duration_min ?? 0} min).`,
+            `Fuel & sleep: ${fuel.summary} ${fuel.sleep_cue}`,
+            '',
+            'Reply directly to this email to log a ride, weight, or adjust your week.',
+          ].join('\n'),
+          kind: 'morning_fallback',
+          idempotencyKey: `morning/${rider.user_id}/${clock.isoDate}`,
+        });
+
+        if (res.sent) {
+          summary.morning_fallbacks_sent++;
+          await supabase
+            .from('daily_loop_prefs')
+            .upsert(
+              { user_id: rider.user_id, unanswered_nudges: (prefs?.unanswered_nudges ?? 0) + 1 },
+              { onConflict: 'user_id' }
+            );
+        }
+      }
+    }
+
+    // 2. Day-before event brief (tomorrow's planned events)
+    const tomorrow = new Date(`${clock.isoDate}T00:00:00Z`);
+    tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+    const tomorrowIso = tomorrow.toISOString().slice(0, 10);
+
+    const { data: evRows } = await supabase
+      .from('events')
+      .select('*')
+      .eq('user_id', rider.user_id)
+      .eq('event_date', tomorrowIso)
+      .eq('status', 'planned')
+      .is('day_before_brief_sent_at', null);
+
+    for (const ev of (evRows ?? []) as EventRecord[]) {
+      const estHrs = ev.distance_m ? Math.max(1.5, ev.distance_m / 24000) : 3;
+      const fueling = computeEventFueling(rider.weight_kg, estHrs);
+      const wx = rider.city ? await fetchCityForecast(rider.city, tomorrowIso) : null;
+      const wxLine = wx
+        ? `Forecast for ${wx.city}: ${Math.round(wx.temp_min_c)}–${Math.round(wx.temp_max_c)}°C, rain ${wx.precip_prob_max}%, wind up to ${Math.round(wx.wind_max_kmh)} km/h.`
+        : 'Check local morning weather before rollout.';
+
+      const res = await sendGuardedEmail({
+        supabase,
+        userId: rider.user_id,
+        to: rider.email,
+        subject: `[${BRAND.name}] Tomorrow: ${ev.title}`,
+        text: [
+          `You're set for ${ev.title} tomorrow (${tomorrowIso})${ev.start_time_local ? ` at ${ev.start_time_local}` : ''}.`,
+          wxLine,
+          `Tonight: ${fueling.night_before_cue}`,
+          `Morning: ${fueling.morning_cue}`,
+          `On the bike: ~${fueling.on_bike_carbs_g_hr} g carbs/hr (~${fueling.total_carbs_g} g total) and ~${fueling.fluid_ml_hr} ml/hr fluids.`,
+        ].join('\n\n'),
+        kind: 'event_brief',
+        idempotencyKey: `event-brief/${ev.id}`,
+      });
+      if (res.sent) {
+        summary.event_briefs_sent++;
+        await supabase
+          .from('events')
+          .update({ day_before_brief_sent_at: now.toISOString() })
+          .eq('id', ev.id);
+      }
+    }
+
+    // 3. Sunday 18:00 local weekly insight email
+    if (prefs?.weekly_email_enabled !== false && clock.weekday === 0 && clock.hour === 18) {
+      const weekAgo = new Date(`${clock.isoDate}T00:00:00Z`);
+      weekAgo.setUTCDate(weekAgo.getUTCDate() - 6);
+      const weekAgoIso = weekAgo.toISOString().slice(0, 10);
+
+      const { data: acts } = await supabase
+        .from('activities')
+        .select('*')
+        .eq('user_id', rider.user_id)
+        .gte('local_date', weekAgoIso);
+      const weekActs = (acts ?? []) as ActivityRecord[];
+      const totalSec = weekActs.reduce((s, a) => s + a.duration_s, 0);
+      const totalDist = weekActs.reduce((s, a) => s + (a.distance_m ?? 0), 0);
+      const loadMethod = weekActs.find((a) => a.load_method !== 'none')?.load_method ?? 'none';
+
+      const chartToken = signChartToken({
+        title: 'This Week — Ride Duration',
+        unit: 'min',
+        labels: weekActs.slice(0, 7).reverse().map((a) => a.local_date.slice(5)),
+        values: weekActs.slice(0, 7).reverse().map((a) => Math.round(a.duration_s / 60)),
+        coverageNote: `Load method: ${loadMethodLabel(loadMethod)}`,
+      });
+      const chartUrl = `${appBaseUrl()}/api/charts/${chartToken}.png`;
+      const digest = prefs?.weekly_digest_enabled !== false ? getWeeklyCyclingDigest() : [];
+
+      const text = [
+        `Week in review (${weekAgoIso} to ${clock.isoDate}): ${weekActs.length} rides, ${formatDurationHuman(totalSec)}, ${formatDistance(totalDist, rider.unit_system)}.`,
+        `Load tracking: ${loadMethodLabel(loadMethod)}.`,
+        `Trend chart: ${chartUrl}`,
+        `Interactive insights: ${appBaseUrl()}/insights`,
+        digest.length > 0 ? '\nWeekly Cycling Digest:\n' + digest.map((d) => `• ${d.title}: ${d.summary}`).join('\n') : '',
+        '\nReply directly to log a ride, update your weight, or adjust next week.',
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      const res = await sendGuardedEmail({
+        supabase,
+        userId: rider.user_id,
+        to: rider.email,
+        subject: `[${BRAND.name}] Your Weekly Cycling Insights (${clock.isoDate})`,
+        text,
+        html: `<p><strong>Week in review:</strong> ${weekActs.length} rides · ${formatDurationHuman(totalSec)} · ${formatDistance(totalDist, rider.unit_system)}</p><p><img src="${chartUrl}" alt="Weekly Ride Duration" width="600" style="max-width:100%;border-radius:10px" /></p><p><a href="${appBaseUrl()}/insights">Open interactive insights →</a></p><p style="color:#64748b;font-size:13px">Reply directly to this email to log a ride or adjust next week.</p>`,
+        kind: 'weekly_insight',
+        idempotencyKey: `weekly/${rider.user_id}/${clock.isoDate}`,
+      });
+      if (res.sent) summary.weekly_insights_sent++;
+    }
+  }
+
+  return summary;
+}
