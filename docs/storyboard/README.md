@@ -6,7 +6,7 @@
 
 This storyboard imagines **PedalBuddy** as if the MCP server already exists and is connected to a rider's chat app (Claude, ChatGPT, or Grok Bot). It walks through the complete product experience—from the first OAuth tap to event day and data deletion—so we can critique the feel, spot gaps, and align on the vision before locking tool schemas or writing implementation code.
 
-It builds directly on the evidence in [`docs/research/cycling-coaching-market-research.md`](../research/cycling-coaching-market-research.md) and [`docs/research/nutrition-and-sleep.md`](../research/nutrition-and-sleep.md), and follows the conversational, visual-card MCP design patterns proven in RightAge (BioAge). Decisions made while brainstorming, starting with local rides, are recorded in the [brainstorm notes](../brainstorm/README.md).
+It builds directly on the evidence in [`docs/research/cycling-coaching-market-research.md`](../research/cycling-coaching-market-research.md) and [`docs/research/nutrition-and-sleep.md`](../research/nutrition-and-sleep.md), and follows the conversational, visual-card MCP design patterns proven in RightAge (BioAge). Decisions made while brainstorming, starting with local rides, are recorded in the [brainstorm notes](../brainstorm/README.md), and the engineering blueprint is in the [implementation plan](../plan/README.md).
 
 ---
 

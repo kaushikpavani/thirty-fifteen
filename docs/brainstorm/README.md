@@ -5,7 +5,7 @@
 
 These notes record what we decide while brainstorming PedalBuddy, the free-for-good cycling coach that lives inside Claude, Grok Bot, and ChatGPT. Each topic starts with the rider's need, then the decision, then the details and the ideas we set aside. The [storyboard](../storyboard/README.md) shows how each decision looks in chat, and the [research library](../research/README.md) holds the evidence behind it.
 
-Related documents: [Product storyboard](../storyboard/README.md) · [Market research](../research/cycling-coaching-market-research.md) · [Nutrition and sleep](../research/nutrition-and-sleep.md)
+Related documents: [Implementation plan](../plan/README.md) · [Product storyboard](../storyboard/README.md) · [Market research](../research/cycling-coaching-market-research.md) · [Nutrition and sleep](../research/nutrition-and-sleep.md)
 
 ---
 
