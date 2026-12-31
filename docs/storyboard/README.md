@@ -20,7 +20,7 @@ It builds directly on the evidence in [`docs/research/cycling-coaching-market-re
    - [Scene 1 — First Connect & One-Tap OAuth Consent](#scene-1--first-connect--one-tap-oauth-consent)
    - [Scene 2 — Under-3-Minute Onboarding (Prefilled Sets & Philosophy Choice)](#scene-2--under-3-minute-onboarding-prefilled-sets--philosophy-choice)
    - [Scene 3 — Multi-Goal Setup & First Weekly Plan](#scene-3--multi-goal-setup--first-weekly-plan)
-   - [Scene 4 — Morning Daily Brief, Day-Type Fueling & Optional Cycling Digest](#scene-4--morning-daily-brief-day-type-fueling--optional-cycling-digest)
+   - [Scene 4 — Morning Daily Brief, Summary of Yesterday & Day-Type Fueling](#scene-4--morning-daily-brief-summary-of-yesterday--day-type-fueling)
    - [Scene 5 — Plain-Language Manual Ride Log (No Bike Computer Needed)](#scene-5--plain-language-manual-ride-log-no-bike-computer-needed)
    - [Scene 6 — Automatic Device Sync (Garmin, Withings, Intervals.icu, WHOOP)](#scene-6--automatic-device-sync-garmin-withings-intervalsicu-whoop)
    - [Scene 7 — 30/15 Coach Session Synced & Pushed to Strava](#scene-7--3015-coach-session-synced--pushed-to-strava)
@@ -36,7 +36,7 @@ It builds directly on the evidence in [`docs/research/cycling-coaching-market-re
    - [Appendix A — Candidate MCP Tool Catalog (Provisional)](#appendix-a--candidate-mcp-tool-catalog-provisional)
    - [Appendix B — MCP Apps (ui://) Visual Views](#appendix-b--mcp-apps-ui-visual-views)
    - [Appendix C — Core Data Entities (Conceptual)](#appendix-c--core-data-entities-conceptual)
-   - [Appendix D — Open Questions: Proposed Answers](#appendix-d--open-questions-proposed-answers)
+   - [Appendix D — Decisions (confirmed Dec 31, 2026)](#appendix-d--decisions-confirmed-dec-31-2026)
 
 ---
 
@@ -60,7 +60,7 @@ Most cycling coaching tools force a rider into a single mold: one race date, one
 2. **Zero guilt, zero resetting streaks, zero shaming.** Consistency goals are counted as *"3 of 5 long rides done"*—never a streak that resets to zero after a sick week or work trip. Weight and food cues stay matter-of-fact and fuel-first, never diet-shaming.
 3. **Fuel for the work required.** Nutrition guidance tracks the day's actual load: steady protein (roughly 1.4–2.0 g/kg/day), carbohydrates scaled from rest days (3–5 g/kg) up to long-ride days (8–12 g/kg), and mild calorie deficits placed on easy days rather than hard sessions.
 4. **Educational coaching, never medical advice.** PedalBuddy shares sports-nutrition and training principles, never diagnoses medical conditions (such as RED-S, arrhythmias, or clinical sleep disorders), and encourages checking with a qualified clinician or registered sports dietitian when persistent fatigue, dizziness, or pain shows up.
-5. **Respect data rights and platform rules.** Riders own their data: one-command ZIP export and two-step confirmed deletion. For third-party platforms, PedalBuddy follows current API terms strictly—pulling automatic rides from Garmin Connect, Intervals.icu, and the 30/15 app, and pushing completed 30/15 rides *to* Strava for sharing with friends without feeding Strava API data into server-side AI prompts (see [Appendix D](#appendix-d--open-questions-proposed-answers)).
+5. **Respect data rights and platform rules.** Riders own their data: one-command ZIP export and two-step confirmed deletion. For third-party platforms, PedalBuddy follows current API terms strictly—pulling automatic rides from Garmin Connect, Intervals.icu, and the 30/15 app, and pushing completed 30/15 rides *to* Strava for sharing with friends without feeding Strava API data into server-side AI prompts (see [Appendix D](#appendix-d--decisions-confirmed-dec-31-2026)).
 6. **Calm, concise coach voice.** Lead with the answer. Three lines for a morning brief; a chart plus two sentences for a trend check; one clear option when life disrupts the plan.
 
 ---
@@ -185,14 +185,15 @@ set_profile({
 |  Brief & Mail  [x] 7:00 AM daily brief in chat           |
 |                [x] Email fallback if chat isn't opened   |
 |                [x] Weekly insight email with charts      |
-|                [ ] Morning cycling news & video digest   |
+|                [ ] Weekly cycling news & video digest    |
+|                    (in the Sunday insight email)         |
 +----------------------------------------------------------+
 ```
 
 **Coach reply:**
 > Got it—saved your schedule and gear. Based on 6–7 hours/week and an STP target, I've prefilled a starting setup above: **day-by-day adaptive** coaching with a **Polarized Weekend-Anchor** style (easy midweek miles, one 30/15 session for FTP, and a progressive weekend long ride), plus a 7:00 AM brief and weekly chart email.
 >
-> Does that look right, or want to change anything (for example, turn on the morning cycling news/video digest or switch to a different training style)?
+> Does that look right, or want to change anything (for example, turn on the weekly cycling news/video digest in the Sunday email or switch to a different training style)?
 
 ---
 
@@ -201,7 +202,7 @@ set_profile({
 **Persona:** Kaushik · **Channel:** Claude
 
 **User message:**
-> "Looks right—and yes, turn on the morning cycling news and video digest too. Also add a goal to get 5 long rides of 50+ miles in the next 5 weeks."
+> "Looks right—and yes, turn on the weekly cycling news and video digest in the Sunday email too. Also add a goal to get 5 long rides of 50+ miles in the next 5 weeks."
 
 **Tool calls (batched in one turn):**
 ```json
@@ -212,7 +213,7 @@ set_preferences({
   "brief_time_local": "07:00",
   "email_fallback": true,
   "weekly_insight_email": true,
-  "morning_digest": true
+  "weekly_digest": true
 })
 
 // Write — saves all four goals under one generic schema
@@ -250,18 +251,18 @@ get_plan({ "week": "current" })
 
 ---
 
-### Scene 4 — Morning Daily Brief, Day-Type Fueling & Optional Cycling Digest
+### Scene 4 — Morning Daily Brief, Summary of Yesterday & Day-Type Fueling
 
 **Persona:** Kaushik · **Channel:** Scheduled 7:00 AM task in Claude
 
-Claude's scheduled morning job calls the read-only `get_today_brief` tool. PedalBuddy marks `brief_viewed` so the email fallback stays quiet today. Because Kaushik opted into the morning cycling digest, a compact "In the cycling world" section appears below his personal brief—with original 1-sentence summaries and direct outbound links (never copying full articles).
+Claude's scheduled morning job calls the read-only `get_today_brief` tool. PedalBuddy marks `brief_viewed` so the email fallback stays quiet today. The brief covers today's ride, a short summary of yesterday, day-type fueling and sleep, and goal progress. The cycling-world digest is not part of the morning brief; it arrives weekly in the Sunday insight email (Scene 10), per the decisions in [Appendix D](#appendix-d--decisions-confirmed-dec-31-2026).
 
 **Trigger:** Scheduled 7:00 AM local task in Claude
 
 **Tool call:**
 ```json
 // Read-only (readOnlyHint: true)
-get_today_brief({ "include_digest": true })
+get_today_brief({})
 ```
 
 **Visual card (`ui://pedalbuddy/today-brief`):**
@@ -275,14 +276,7 @@ get_today_brief({ "include_digest": true })
 |                  Eat a carb snack 60–90m before intervals|
 |                  Sleep logged: 7h 20m (good to go)       |
 |  GOALS           Long rides: 1 of 5 · Weight: 184.2 lb   |
-|----------------------------------------------------------|
-|  IN THE CYCLING WORLD (filtered for endurance riders)    |
-|  • Video: "Pacing a 200-mile ride without blowing up"    |
-|    (GCN, 11m) — Why it fits: Zone 2 cap on Day 1 climbs. |
-|    [Watch on YouTube ->]                                 |
-|  • Tip: "60 vs. 90 g/hr carbs: when gut training pays"   |
-|    (Fast Talk Labs) — Practice your STP bottles now.     |
-|    [Read article ->]                                     |
+|  YESTERDAY       Rest day · slept 7h 20m · 184.2 lb      |
 +----------------------------------------------------------+
 ```
 
@@ -523,7 +517,7 @@ get_progress({ "scope": "conflict_check", "window_days": 14 })
 
 Two email patterns keep riders engaged without spamming them:
 1. **Daily brief fallback:** If Kaushik didn't open Claude by 7:00 PM on a day his brief was set for 7:00 AM, the hourly job sends one short text-first email (max 1/day).
-2. **Weekly insight email with charts:** Sent Sunday evening (configurable), showing rendered trend charts for the exact metrics tied to his active goals, plus one concrete focus for the week ahead.
+2. **Weekly insight email with charts:** Sent Sunday evening (configurable), showing rendered trend charts for the exact metrics tied to his active goals, plus one concrete focus for the week ahead. For riders who opt in, it also carries the weekly "In the cycling world" digest: cycling news, tips, and a notable video, filtered for the rider's segment, with original 1-sentence summaries and direct outbound links (never copying full articles).
 
 **Trigger:** Sunday 6:00 PM local scheduled server job (Resend)
 
@@ -554,6 +548,12 @@ Subject: Your week in cycling: 7.4 hrs, FTP 198 W, 8 weeks to STP
 |  Test your STP Day-1 bottle mix (65 g carbs/hr) on       |
 |  Saturday's 85-mile ride.                                |
 |                                                          |
+|  IN THE CYCLING WORLD THIS WEEK                          |
+|  • Video: fueling for back-to-back long days (GCN).      |
+|    Fits your STP weekend. [Watch ->]                     |
+|  • News: STP 2027 registration and route notes.          |
+|    [Read ->]                                             |
+|                                                          |
 |          [ Open in Chat -> ]   [ Pause emails ]          |
 +----------------------------------------------------------+
 ```
@@ -571,7 +571,7 @@ Kaushik travels for work Monday through Friday—no bike, no logs, no chat opens
 **Tool call:**
 ```json
 // Read-only
-get_today_brief({ "include_digest": false })
+get_today_brief({})
 ```
 
 **Visual card (`ui://pedalbuddy/today-brief`):**
@@ -741,10 +741,10 @@ log_activity({
 Riders stay in full control of notifications and data at all times, in plain English—modeled directly on RightAge's one-line preference updates, zero-loss pause, owner-only ZIP export, and two-step confirmed delete.
 
 **1. One-line preference change or pause (no confirmation friction):**
-- User: *"Pause my daily emails for two weeks while I'm on vacation, and turn off the morning news digest."*
-- Tool call: `set_preferences({ "pause_until": "2027-08-08", "morning_digest": false })` *(Write)*
-- Visual card (`ui://pedalbuddy/preferences-saved`): Shows *"Paused until Aug 8 · All rides and goals kept · Morning digest: Off"*.
-- Coach reply: *"Done—daily emails are paused until August 8 and the morning news digest is off. All your rides and goals stay right where they are."*
+- User: *"Pause my daily emails for two weeks while I'm on vacation, and turn off the weekly cycling digest."*
+- Tool call: `set_preferences({ "pause_until": "2027-08-08", "weekly_digest": false })` *(Write)*
+- Visual card (`ui://pedalbuddy/preferences-saved`): Shows *"Paused until Aug 8 · All rides and goals kept · Weekly digest: Off"*.
+- Coach reply: *"Done—daily emails are paused until August 8 and the weekly cycling digest is off. All your rides and goals stay right where they are."*
 
 **2. Export my data (read-only, owner-only ZIP):**
 - User: *"Export all my PedalBuddy data."*
@@ -781,7 +781,7 @@ Designed to stay **small, generic, and long-lived** (14 tools total). New goal t
 
 | Tool | Type | View (`ui://`) | One-Line Purpose |
 | :--- | :--- | :--- | :--- |
-| `get_today_brief` | Read-only | `today-brief` | Short morning message: today's ride, day-type fuel/sleep cue, goal snapshot, and optional cycling digest; marks brief viewed so email fallback stays quiet. |
+| `get_today_brief` | Read-only | `today-brief` | Short morning message: today's ride, day-type fuel/sleep cue, summary of yesterday, goal snapshot; marks brief viewed so email fallback stays quiet. |
 | `get_progress` | Read-only | `goal-dashboard` / `activity-logged` / `goal-conflict` | Overview of all active goals, latest activity details (including durability), readiness summary, or goal-conflict check. |
 | `get_trends` | Read-only | `metric-trends` | Time-series chart for any stored metric (FTP, weight, weekly hours, sleep, HRV, long-ride count) over a chosen range with real gaps. |
 | `get_plan` | Read-only | `week-plan` | Current, next, or named week's training and fueling guide adapted to involvement level and philosophy. |
@@ -790,7 +790,7 @@ Designed to stay **small, generic, and long-lived** (14 tools total). New goal t
 | `adjust_plan` | Write | `week-plan` | Reshuffle or scale the current week's plan for travel, weather, fatigue, or illness (blocked in Co-Pilot mode when a human coach owns the calendar). |
 | `log_activity` | Write | `activity-logged` | Save a plain-language manual ride/workout or update a correction on the first call; counts toward all matching goals. |
 | `log_measurement` | Write | `activity-logged` | Save a body or recovery measurement (weight, sleep hours, resting HR, HRV, soreness, or catch-up note) on the first call. |
-| `set_preferences` | Write | `preferences-saved` | Update involvement level, training style, brief time/timezone, email fallback, weekly insight email, morning digest, or pause/resume dates in one call. |
+| `set_preferences` | Write | `preferences-saved` | Update involvement level, training style, brief time/timezone, email fallback, weekly insight email, weekly cycling digest, or pause/resume dates in one call. |
 | `connect_source` | Write | `sources-status` | Start, inspect, or revoke connections to Garmin Connect, Intervals.icu, Withings, WHOOP, Oura, or Strava (upload-only). |
 | `share_activity` | Write | `activity-logged` | Push a completed 30/15 Coach session (or manual ride) to an approved outbound destination such as Strava. |
 | `export_my_data` | Read-only | `export-ready` | Generate an owner-only, 24-hour signed ZIP export of all PedalBuddy data (JSON + CSVs + README). |
@@ -806,7 +806,7 @@ Every view also returns clean plain-text fallback content for hosts that do not 
 | :--- | :--- | :--- |
 | `ui://pedalbuddy/onboarding-defaults` | After Step 1 basics during onboarding | Prefilled involvement, training style, and notification toggles ready for one-reply confirmation |
 | `ui://pedalbuddy/week-plan` | Viewing or adjusting a training week | 7-day grid with session, duration/intensity, day-type fueling label, and linked goals |
-| `ui://pedalbuddy/today-brief` | Morning brief or welcome-back | 3-line personal brief (ride, fuel/sleep, goals) + optional "In the cycling world" linked cards |
+| `ui://pedalbuddy/today-brief` | Morning brief or welcome-back | Personal brief (ride, yesterday, fuel/sleep, goals) |
 | `ui://pedalbuddy/activity-logged` | After logging or syncing a ride/measurement | Compact receipt: distance/time/power, Strava share link (if pushed), and updated goal progress |
 | `ui://pedalbuddy/goal-dashboard` | Multi-goal status or event completion | All active goals with progress bars, primary/supporting badges, and "x of N" consistency counts |
 | `ui://pedalbuddy/metric-trends` | Asking about FTP, weight, hours, or sleep over time | Multi-line chart with target line, real empty gaps, human dates, and one-sentence summary per metric |
@@ -828,16 +828,16 @@ Provisional conceptual model (no SQL or schema code yet), hosted in our dedicate
 - **`measurements`** — Daily/periodic body and recovery values (weight, sleep duration, resting HR, HRV, RPE/soreness, approximate catch-up notes) with local calendar date and source tag.
 - **`training_plans`** — Current and historical weekly guides (sessions, day-type fueling labels, taper/phase metadata, locked flag for Co-Pilot mode).
 - **`connected_sources`** — Per-user OAuth tokens, provider name, granted scopes (read vs. upload-only), and last-sync timestamp.
-- **`preferences`** — Brief time, email fallback on/off, weekly insight email cadence, morning digest opt-in + topic filters, pause window, and quiet hours.
+- **`preferences`** — Brief time, email fallback on/off, weekly insight email cadence, weekly digest opt-in + topic filters, pause window, and quiet hours.
 - **`insight_deliveries`** — Audit of daily briefs viewed, fallback emails sent, weekly chart emails sent, and security notices (prevents duplicate emails).
 
 ---
 
-### Appendix D — Open Questions: Proposed Answers
+### Appendix D — Decisions (confirmed Dec 31, 2026)
 
-> **Status: proposed, not yet confirmed.** These are recommendations for Kaushik to review. Nothing here is decided until he confirms it, except the product name, which he chose on December 31, 2026 (trademark check still pending).
+> **Status: decisions, confirmed Dec 31, 2026.** Kaushik confirmed and accepted all seven items below. The Apple Health bridge (item 8) is still open.
 
-| # | Question | Proposed answer |
+| # | Question | Decision |
 | :--- | :--- | :--- |
 | 1 | **Product name & domain.** What do we call the wider coaching product, and which domain hosts the MCP endpoint and sends email? | **PedalBuddy**, chosen before the build. The trademark, app-store, and domain checks are still to run. Nearby names to weigh: **Velo Buddy** (a cycling app with an AI training coach) and **Cyclebuddy** (a group-ride app). The domain is still open. |
 | 2 | **First chat app to build & test in.** | **Claude first**, then **Grok Bot**, then **ChatGPT**. |
@@ -846,4 +846,4 @@ Provisional conceptual model (no SQL or schema code yet), hosted in our dedicate
 | 5 | **Cycling-world digest.** Daily or weekly? | Start **weekly**, folded into the **Sunday insight email**, rather than a daily morning digest. |
 | 6 | **Relationship to the 30/15 Coach mobile app & deletion.** | **One account, one delete**: deleting wipes all cloud data for the account. Data that lives only on the phone stays unless the rider also picks **"erase this phone"**. |
 | 7 | **Charts in weekly emails.** Embedded images or a web view? | **Both**: server-rendered chart images in the email, plus a link to a signed-in web view. |
-| 8 | **Apple Health bridge.** Should the 30/15 iOS app forward Apple Health weight, sleep, and rides for riders without Garmin or Withings? | Still open; no proposal yet. |
+| 8 | **Apple Health bridge.** Should the 30/15 iOS app forward Apple Health weight, sleep, and rides for riders without Garmin or Withings? | Still open; not decided yet. |
