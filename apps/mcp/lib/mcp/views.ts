@@ -555,6 +555,11 @@ const SHARED_CSS = `
     border-color: var(--accent-border);
     background: var(--accent-soft);
   }
+  .day-row.changed {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    box-shadow: inset 3px 0 0 var(--accent);
+  }
   .day-left {
     display: flex;
     align-items: center;
@@ -1038,13 +1043,31 @@ const CLIENT_SCRIPT = `
   function renderWeekPlan(p) {
     const plan = p.plan || p;
     const days = Array.isArray(plan.days) ? plan.days : [];
-    const todayIso = new Date().toISOString().slice(0, 10);
-    setPill(plan.week_start ? 'Week of ' + plan.week_start : '7-day plan', p.blocked ? 'gold' : 'accent');
+    const todayIso = p.today || plan.today || new Date().toISOString().slice(0, 10);
+    const changedDates = new Set(
+      Array.isArray(p.changed_dates)
+        ? p.changed_dates
+        : Array.isArray(p.changed_days)
+          ? p.changed_days.map((c) => c.local_date)
+          : []
+    );
+    const totalHours = typeof plan.target_hours === 'number' ? plan.target_hours : null;
+    const pillText = plan.week_start
+      ? 'Week of ' + plan.week_start + (totalHours != null ? ' · ' + totalHours + 'h' : '')
+      : '7-day plan';
+    setPill(pillText, p.blocked ? 'gold' : 'accent');
 
     return h('div', { class: 'stack' }, [
       p.blocked ? h('div', { class: 'tile gold' }, [
-        h('div', { class: 'stat-label' }, 'Locked by human coach'),
-        h('p', { style: 'font-size:13px;color:var(--fg);' }, 'This week is locked in Co-Pilot mode, so workouts were not modified.'),
+        h('div', { class: 'stat-label' }, p.error_code === 'locked_by_human_coach' ? 'Locked by human coach' : 'Plan not changed'),
+        h('p', { style: 'font-size:13px;color:var(--fg);' }, p.blocked_reason || 'Workouts were not modified.'),
+        Array.isArray(p.alternatives) && p.alternatives.length > 0
+          ? h('p', { class: 'muted', style: 'margin-top:5px;' }, 'Try: ' + p.alternatives[0])
+          : null,
+      ]) : null,
+      !p.blocked && p.change_summary ? h('div', { class: 'tile accent' }, [
+        h('div', { class: 'stat-label' }, 'Plan updated'),
+        h('p', { style: 'font-size:13px;font-weight:600;color:var(--fg);' }, p.change_summary),
       ]) : null,
       p.event ? h('div', { class: 'tile accent' }, [
         h('div', { class: 'stat-label' }, p.cancelled ? 'Event cancelled' : 'Event on your plan'),
@@ -1054,19 +1077,22 @@ const CLIENT_SCRIPT = `
         h('h1', null, '7-Day Training Plan'),
         plan.summary ? h('p', { class: 'lead', style: 'margin-bottom:0;' }, plan.summary) : null,
       ]),
-      days.length > 0 ? h('div', { class: 'day-list' }, days.map((d) =>
-        h('div', { class: 'day-row' + (d.local_date === todayIso ? ' today' : '') }, [
+      days.length > 0 ? h('div', { class: 'day-list' }, days.map((d) => {
+        const isChanged = changedDates.has(d.local_date);
+        const cls = 'day-row' + (isChanged ? ' changed' : d.local_date === todayIso ? ' today' : '');
+        return h('div', { class: cls }, [
           h('div', { class: 'day-left' }, [
             h('span', { class: 'day-dot ' + (d.workout_type || 'easy') }),
             h('span', { class: 'day-date' }, fmtDateShort(d.local_date).replace(/,.*/, '') + ' ' + (d.local_date || '').slice(8)),
             h('span', { class: 'day-title' }, d.workout_title || 'Easy Ride'),
           ]),
           h('div', { class: 'day-meta' }, [
+            isChanged ? h('span', { class: 'pill accent' }, 'Updated') : null,
             h('span', { class: 'pill' }, (d.target_duration_min || 0) + 'm'),
             d.fuel_day_type ? h('span', { class: 'pill day-fuel' }, fmtLabel(d.fuel_day_type)) : null,
           ]),
-        ])
-      )) : h('div', { class: 'empty-state' }, 'No workouts scheduled for this week yet.'),
+        ]);
+      })) : h('div', { class: 'empty-state' }, 'No workouts scheduled for this week yet.'),
       h('div', { class: 'actions' }, [
         actionBtn('Move a day', 'Help me move a workout to another day this week.'),
         actionBtn('Make this week lighter', 'Adjust this week’s plan to be lighter due to fatigue.'),
@@ -1540,8 +1566,9 @@ const CLIENT_SCRIPT = `
       data.params?.structuredContent ||
       data.structuredContent ||
       (data.jsonrpc ? null : data);
+    const metaSlug = data.params?._meta?.view_slug || data._meta?.view_slug;
     if (payload && typeof payload === 'object') {
-      renderPayload(payload);
+      renderPayload(metaSlug ? Object.assign({ view_slug: metaSlug }, payload) : payload);
     }
   });
 

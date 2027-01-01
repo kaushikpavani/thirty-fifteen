@@ -318,11 +318,23 @@ export function createSupabaseStore(
         .select('*')
         .single();
       if (error) throw new Error(error.message);
-      await supabase.from('plan_days').delete().eq('plan_id', savedPlan.id);
+      const { error: delErr } = await supabase.from('plan_days').delete().eq('plan_id', savedPlan.id);
+      if (delErr) throw new Error(delErr.message);
       if (plan.days.length > 0) {
-        await supabase.from('plan_days').insert(
-          plan.days.map((d) => ({ ...d, plan_id: savedPlan.id, user_id: userId }))
+        const { error: insErr } = await supabase.from('plan_days').insert(
+          plan.days.map((d) => ({
+            plan_id: savedPlan.id,
+            user_id: userId,
+            local_date: d.local_date,
+            workout_title: d.workout_title,
+            workout_type: d.workout_type,
+            target_duration_min: d.target_duration_min,
+            fuel_day_type: d.fuel_day_type,
+            linked_event_id: d.linked_event_id ?? null,
+            notes: d.notes ?? null,
+          }))
         );
+        if (insErr) throw new Error(insErr.message);
       }
       return { ...plan, id: savedPlan.id };
     },

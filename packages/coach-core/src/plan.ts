@@ -263,3 +263,768 @@ export function generateWeeklyPlan(
     days,
   };
 }
+
+// ============================================================================
+// Weekly plan adjustment engine (structured day ops + high-level coach intents)
+// ============================================================================
+
+export type PlanAdjustReason = 'travel' | 'weather' | 'fatigue' | 'illness' | 'schedule';
+
+export type PlanDayAction = 'rest' | 'swap' | 'move' | 'set_workout' | 'shorten' | 'lengthen';
+
+export interface PlanDayWorkoutPatch {
+  title?: string;
+  type?: WorkoutType;
+  duration_min?: number;
+  intensity?: FuelDayType;
+  description?: string;
+}
+
+export interface PlanDayOperation {
+  /** Target day: ISO date YYYY-MM-DD or weekday ('mon'..'sun' / 'monday'..'sunday' / 'today' / 'tomorrow'). */
+  date?: string;
+  weekday?: string;
+  action: PlanDayAction;
+  /** Destination day for 'swap' or 'move' (ISO date or weekday). */
+  to_date?: string;
+  to_weekday?: string;
+  /** Minutes to add/subtract for 'shorten' or 'lengthen'. */
+  delta_min?: number;
+  /** Explicit target duration in minutes for 'shorten', 'lengthen', or 'set_workout'. */
+  duration_min?: number;
+  /** Percentage change (1..90) for 'shorten' or 'lengthen'. */
+  percent?: number;
+  /** Workout details for 'set_workout' (or optional overrides on other actions). */
+  workout?: PlanDayWorkoutPatch;
+}
+
+export interface AdjustPlanRequest {
+  reason?: PlanAdjustReason;
+  changes?: PlanDayOperation[];
+  intent?: string;
+  note?: string;
+  /** Rider's local today YYYY-MM-DD; dates strictly before this cannot be edited. */
+  today?: string;
+  goals?: GoalRecord[];
+}
+
+export interface PlanDaySnapshot {
+  workout_title: string;
+  workout_type: WorkoutType;
+  target_duration_min: number;
+  fuel_day_type: FuelDayType;
+}
+
+export interface PlanDayDiff {
+  local_date: string;
+  before: PlanDaySnapshot;
+  after: PlanDaySnapshot;
+  summary: string;
+}
+
+export type AdjustPlanErrorCode =
+  | 'locked_by_human_coach'
+  | 'past_date'
+  | 'out_of_week'
+  | 'invalid_operation'
+  | 'no_changes_applied';
+
+export type AdjustPlanResult =
+  | {
+      ok: true;
+      plan: TrainingPlan;
+      changed_days: PlanDayDiff[];
+      previous_hours: number;
+      new_hours: number;
+      delta_min: number;
+      change_summary: string;
+      warnings: string[];
+    }
+  | {
+      ok: false;
+      blocked: true;
+      error_code: AdjustPlanErrorCode;
+      reason: string;
+      alternatives: string[];
+      plan: TrainingPlan;
+    };
+
+const WEEKDAY_TO_INDEX: Record<string, number> = {
+  mon: 0,
+  monday: 0,
+  tue: 1,
+  tues: 1,
+  tuesday: 1,
+  wed: 2,
+  weds: 2,
+  wednesday: 2,
+  thu: 3,
+  thur: 3,
+  thurs: 3,
+  thursday: 3,
+  fri: 4,
+  friday: 4,
+  sat: 5,
+  saturday: 5,
+  sun: 6,
+  sunday: 6,
+};
+
+const SHORT_WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+function defaultFuelForWorkoutType(type: WorkoutType): FuelDayType {
+  switch (type) {
+    case 'hard':
+      return 'hard';
+    case 'long':
+      return 'long';
+    case 'event':
+      return 'race';
+    case 'moderate':
+      return 'moderate';
+    default:
+      return 'easy';
+  }
+}
+
+function defaultTitleForWorkoutType(type: WorkoutType): string {
+  switch (type) {
+    case 'rest':
+      return 'Rest Day';
+    case 'easy':
+      return 'Easy Endurance Spin';
+    case 'moderate':
+      return 'Tempo / Aerobic Ride';
+    case 'hard':
+      return 'Interval Session';
+    case 'long':
+      return 'Long Endurance Ride';
+    case 'event':
+      return 'Event Ride';
+    case 'strength':
+      return 'Strength & Mobility';
+  }
+}
+
+function roundTo5(min: number): number {
+  return Math.round(min / 5) * 5;
+}
+
+function makeRestDay(localDate: string, note = 'Adjusted to rest day.'): PlanDay {
+  return {
+    local_date: localDate,
+    workout_title: 'Rest Day',
+    workout_type: 'rest',
+    target_duration_min: 0,
+    fuel_day_type: 'easy',
+    linked_event_id: null,
+    notes: note,
+  };
+}
+
+function fmtShortDay(localDate: string): string {
+  const d = new Date(`${localDate}T12:00:00Z`);
+  const dow = (d.getUTCDay() + 6) % 7; // Mon=0..Sun=6
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return `${SHORT_WEEKDAYS[dow]} ${months[d.getUTCMonth()]} ${d.getUTCDate()}`;
+}
+
+function resolveDayToken(
+  days: PlanDay[],
+  token: string | undefined,
+  today?: string
+): { index: number } | { error: 'missing' | 'out_of_week' | 'invalid'; raw: string } {
+  const raw = (token ?? '').trim();
+  if (!raw) return { error: 'missing', raw };
+  const lower = raw.toLowerCase();
+
+  if (lower === 'today' && today) {
+    const idx = days.findIndex((d) => d.local_date === today);
+    return idx >= 0 ? { index: idx } : { error: 'out_of_week', raw: today };
+  }
+  if (lower === 'tomorrow' && today) {
+    const tom = addDays(today, 1);
+    const idx = days.findIndex((d) => d.local_date === tom);
+    return idx >= 0 ? { index: idx } : { error: 'out_of_week', raw: tom };
+  }
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    const idx = days.findIndex((d) => d.local_date === raw);
+    return idx >= 0 ? { index: idx } : { error: 'out_of_week', raw };
+  }
+  if (lower in WEEKDAY_TO_INDEX) {
+    const idx = WEEKDAY_TO_INDEX[lower];
+    return idx < days.length ? { index: idx } : { error: 'invalid', raw };
+  }
+  return { error: 'invalid', raw };
+}
+
+function extractWeekdayIndices(text: string, days: PlanDay[], today?: string): number[] {
+  const found = new Set<number>();
+  const lower = text.toLowerCase();
+
+  // Check ranges like "tue to thu", "tuesday through thursday", "tue-thu"
+  const dayWord = '(?:monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat|sunday|sun)';
+  const rangeRe = new RegExp(`\\b(${dayWord})\\s*(?:to|through|thru|-|–)\\s*(${dayWord})\\b`, 'gi');
+  let m: RegExpExecArray | null;
+  while ((m = rangeRe.exec(lower)) !== null) {
+    const start = WEEKDAY_TO_INDEX[m[1]];
+    const end = WEEKDAY_TO_INDEX[m[2]];
+    if (start != null && end != null) {
+      if (start <= end) {
+        for (let i = start; i <= end; i++) found.add(i);
+      } else {
+        for (let i = start; i < 7; i++) found.add(i);
+        for (let i = 0; i <= end; i++) found.add(i);
+      }
+    }
+  }
+
+  // Individual weekday mentions
+  const singleRe = new RegExp(`\\b(${dayWord})\\b`, 'gi');
+  while ((m = singleRe.exec(lower)) !== null) {
+    const idx = WEEKDAY_TO_INDEX[m[1]];
+    if (idx != null) found.add(idx);
+  }
+
+  // ISO dates
+  const isoRe = /\b(\d{4}-\d{2}-\d{2})\b/g;
+  while ((m = isoRe.exec(lower)) !== null) {
+    const idx = days.findIndex((d) => d.local_date === m![1]);
+    if (idx >= 0) found.add(idx);
+  }
+
+  if (/\btoday\b/i.test(lower) && today) {
+    const idx = days.findIndex((d) => d.local_date === today);
+    if (idx >= 0) found.add(idx);
+  }
+  if (/\btomorrow\b/i.test(lower) && today) {
+    const idx = days.findIndex((d) => d.local_date === addDays(today, 1));
+    if (idx >= 0) found.add(idx);
+  }
+
+  return Array.from(found).sort((a, b) => a - b);
+}
+
+function splitProtectedClause(intent: string): { mainText: string; protectedText: string } {
+  const re = /\b(?:keep|protect|preserve|don't touch|do not touch|leave)\b([^.;!?]*)/gi;
+  let protectedText = '';
+  const mainText = intent.replace(re, (_match, clause: string) => {
+    protectedText += ' ' + clause;
+    return ' ';
+  });
+  return { mainText, protectedText };
+}
+
+function snapshot(d: PlanDay): PlanDaySnapshot {
+  return {
+    workout_title: d.workout_title,
+    workout_type: d.workout_type,
+    target_duration_min: d.target_duration_min,
+    fuel_day_type: d.fuel_day_type,
+  };
+}
+
+function daysEqual(a: PlanDaySnapshot, b: PlanDaySnapshot): boolean {
+  return (
+    a.workout_title === b.workout_title &&
+    a.workout_type === b.workout_type &&
+    a.target_duration_min === b.target_duration_min &&
+    a.fuel_day_type === b.fuel_day_type
+  );
+}
+
+function rebuildPlanSummary(
+  originalSummary: string,
+  newHours: number,
+  reason: PlanAdjustReason,
+  historyNote: string
+): string {
+  // Replace leading "<N>h " with updated hours so summary never shows stale weekly hours.
+  const base = originalSummary
+    .replace(/^\d+(?:\.\d+)?h\b/, `${newHours}h`)
+    .replace(/\s*Adjusted \([^)]*\):.*$/, '')
+    .trim();
+  const cleanNote = historyNote.trim().slice(0, 180);
+  return cleanNote ? `${base} Adjusted (${reason}): ${cleanNote}` : base;
+}
+
+/**
+ * Applies structured day-level operations and/or high-level coaching intents to a 7-day plan.
+ * Always recomputes weekly totals, protects key sessions where appropriate, and refuses
+ * unsafe or no-op edits instead of silently recording a note without changing days.
+ */
+export function applyPlanAdjustment(plan: TrainingPlan, req: AdjustPlanRequest): AdjustPlanResult {
+  if (plan.locked_by_human_coach) {
+    return {
+      ok: false,
+      blocked: true,
+      error_code: 'locked_by_human_coach',
+      reason: 'This week is locked by your human coach in Co-Pilot mode, so I did not modify the workouts.',
+      alternatives: [
+        'Share this request with your coach so they can update the calendar.',
+        'Ask to adjust next week instead, or unlock this week once your coach approves.',
+      ],
+      plan,
+    };
+  }
+
+  const reason: PlanAdjustReason = req.reason ?? inferReasonFromText(req.intent ?? req.note ?? '');
+  const beforeDays = plan.days.map((d) => ({ ...d }));
+  const days = plan.days.map((d) => ({ ...d }));
+  const warnings: string[] = [];
+  const today = req.today;
+
+  const isPast = (idx: number) => Boolean(today && days[idx] && days[idx].local_date < today);
+
+  // Path A: Structured day-level operations
+  if (req.changes && req.changes.length > 0) {
+    for (const op of req.changes) {
+      const target = resolveDayToken(days, op.date ?? op.weekday, today);
+      if ('error' in target) {
+        if (target.error === 'out_of_week') {
+          const targetWeek = /^\d{4}-\d{2}-\d{2}$/.test(target.raw) ? isoWeekStart(target.raw) : undefined;
+          return {
+            ok: false,
+            blocked: true,
+            error_code: 'out_of_week',
+            reason: `${target.raw} is outside the week of ${plan.week_start}.`,
+            alternatives: [
+              targetWeek
+                ? `Call adjust_plan with week: "${targetWeek}" to edit ${target.raw}.`
+                : `Pick a day between ${days[0]?.local_date} and ${days[days.length - 1]?.local_date}.`,
+            ],
+            plan,
+          };
+        }
+        return {
+          ok: false,
+          blocked: true,
+          error_code: 'invalid_operation',
+          reason: `Could not resolve target day "${target.raw}" for action "${op.action}".`,
+          alternatives: ['Specify a weekday (mon–sun) or an ISO date (YYYY-MM-DD) within the target week.'],
+          plan,
+        };
+      }
+
+      const idx = target.index;
+      if (isPast(idx)) {
+        return {
+          ok: false,
+          blocked: true,
+          error_code: 'past_date',
+          reason: `Can’t edit ${fmtShortDay(days[idx].local_date)} (${days[idx].local_date}) because that date is already in the past.`,
+          alternatives: [
+            'Adjust an upcoming day in this week instead.',
+            'Pass week: "next" to edit next week’s plan.',
+          ],
+          plan,
+        };
+      }
+
+      if (op.action === 'rest') {
+        if (days[idx].workout_type === 'event') {
+          warnings.push(`${fmtShortDay(days[idx].local_date)} had a planned event (${days[idx].workout_title}); cleared from this day’s workout.`);
+        }
+        days[idx] = makeRestDay(days[idx].local_date, op.workout?.description ?? 'Adjusted to rest day.');
+      } else if (op.action === 'swap' || op.action === 'move') {
+        const dest = resolveDayToken(days, op.to_date ?? op.to_weekday, today);
+        if ('error' in dest) {
+          return {
+            ok: false,
+            blocked: true,
+            error_code: dest.error === 'out_of_week' ? 'out_of_week' : 'invalid_operation',
+            reason:
+              dest.error === 'out_of_week'
+                ? `Destination ${dest.raw} is outside the week of ${plan.week_start}.`
+                : `Action "${op.action}" requires a valid destination day (to_date or to_weekday).`,
+            alternatives: ['Provide a destination weekday (mon–sun) or date in the same week.'],
+            plan,
+          };
+        }
+        const toIdx = dest.index;
+        if (toIdx === idx) {
+          return {
+            ok: false,
+            blocked: true,
+            error_code: 'invalid_operation',
+            reason: `Source and destination are the same day (${fmtShortDay(days[idx].local_date)}).`,
+            alternatives: ['Pick two different days to swap or move.'],
+            plan,
+          };
+        }
+        if (isPast(toIdx)) {
+          return {
+            ok: false,
+            blocked: true,
+            error_code: 'past_date',
+            reason: `Can’t move a workout to ${fmtShortDay(days[toIdx].local_date)} (${days[toIdx].local_date}) because that date is already in the past.`,
+            alternatives: ['Choose today or an upcoming day in this week instead.'],
+            plan,
+          };
+        }
+        const fromDay = { ...days[idx] };
+        const toDay = { ...days[toIdx] };
+        if (op.action === 'swap') {
+          days[toIdx] = { ...fromDay, local_date: toDay.local_date };
+          days[idx] = { ...toDay, local_date: fromDay.local_date };
+        } else {
+          if (toDay.workout_type !== 'rest') {
+            warnings.push(`Replaced ${toDay.workout_title} (${toDay.target_duration_min}m) on ${fmtShortDay(toDay.local_date)}.`);
+          }
+          days[toIdx] = { ...fromDay, local_date: toDay.local_date };
+          days[idx] = makeRestDay(fromDay.local_date, `Moved workout to ${fmtShortDay(toDay.local_date)}.`);
+        }
+      } else if (op.action === 'set_workout') {
+        const w = op.workout ?? {};
+        const nextType: WorkoutType = w.type ?? (w.duration_min === 0 ? 'rest' : days[idx].workout_type === 'rest' ? 'easy' : days[idx].workout_type);
+        const nextDur =
+          nextType === 'rest'
+            ? 0
+            : Math.max(10, Math.min(360, Math.round(w.duration_min ?? op.duration_min ?? (days[idx].target_duration_min || 45))));
+        days[idx] = {
+          ...days[idx],
+          workout_type: nextType,
+          workout_title: w.title ?? defaultTitleForWorkoutType(nextType),
+          target_duration_min: nextDur,
+          fuel_day_type: w.intensity ?? defaultFuelForWorkoutType(nextType),
+          notes: w.description ?? days[idx].notes ?? null,
+          linked_event_id: nextType === 'event' ? days[idx].linked_event_id ?? null : null,
+        };
+      } else if (op.action === 'shorten') {
+        const cur = days[idx].target_duration_min;
+        if (cur <= 0 || days[idx].workout_type === 'rest') {
+          return {
+            ok: false,
+            blocked: true,
+            error_code: 'invalid_operation',
+            reason: `${fmtShortDay(days[idx].local_date)} is already a rest day (0 min), so it can’t be shortened.`,
+            alternatives: ['Shorten an active riding day instead, or reduce the whole week by a percentage.'],
+            plan,
+          };
+        }
+        let nextDur: number;
+        if (op.duration_min != null) {
+          nextDur = Math.max(15, Math.min(cur - 5, roundTo5(op.duration_min)));
+        } else if (op.delta_min != null) {
+          nextDur = Math.max(15, roundTo5(cur - Math.abs(op.delta_min)));
+        } else {
+          const pct = Math.max(5, Math.min(80, op.percent ?? 25));
+          nextDur = Math.max(15, roundTo5(cur * (1 - pct / 100)));
+        }
+        if (nextDur >= cur) nextDur = Math.max(15, cur - 10);
+        days[idx] = {
+          ...days[idx],
+          target_duration_min: nextDur,
+          notes: op.workout?.description ?? `Shortened from ${cur}m to ${nextDur}m.`,
+        };
+      } else if (op.action === 'lengthen') {
+        const cur = days[idx].target_duration_min;
+        let nextDur: number;
+        if (cur <= 0 || days[idx].workout_type === 'rest') {
+          nextDur = Math.max(20, Math.min(360, roundTo5(op.duration_min ?? op.delta_min ?? 45)));
+          const nextType: WorkoutType = op.workout?.type ?? 'easy';
+          days[idx] = {
+            ...days[idx],
+            workout_type: nextType,
+            workout_title: op.workout?.title ?? defaultTitleForWorkoutType(nextType),
+            target_duration_min: nextDur,
+            fuel_day_type: op.workout?.intensity ?? defaultFuelForWorkoutType(nextType),
+            notes: op.workout?.description ?? `Added ${nextDur}m session.`,
+          };
+        } else {
+          if (op.duration_min != null) {
+            nextDur = Math.min(360, Math.max(cur + 5, roundTo5(op.duration_min)));
+          } else if (op.delta_min != null) {
+            nextDur = Math.min(360, roundTo5(cur + Math.abs(op.delta_min)));
+          } else {
+            const pct = Math.max(5, Math.min(100, op.percent ?? 20));
+            nextDur = Math.min(360, Math.max(cur + 5, roundTo5(cur * (1 + pct / 100))));
+          }
+          days[idx] = {
+            ...days[idx],
+            target_duration_min: nextDur,
+            notes: op.workout?.description ?? `Extended from ${cur}m to ${nextDur}m.`,
+          };
+        }
+      }
+    }
+  } else {
+    // Path B: High-level intent resolved by coach-core rules
+    const rawIntent = (req.intent ?? req.note ?? '').trim();
+    const { mainText, protectedText } = splitProtectedClause(rawIntent);
+    const protectedIndices = new Set<number>(extractWeekdayIndices(protectedText, days, today));
+    // Protect planned events and long ride if "long ride" is mentioned in the protected clause
+    for (let i = 0; i < days.length; i++) {
+      if (days[i].workout_type === 'event') protectedIndices.add(i);
+      if (/\blong\b/i.test(protectedText) && days[i].workout_type === 'long') protectedIndices.add(i);
+      if (isPast(i)) protectedIndices.add(i);
+    }
+
+    const lower = mainText.toLowerCase();
+
+    // 1. Move / swap intent: "move Saturday's long ride to Sunday", "swap Tue and Thu"
+    const moveMatch = lower.match(/\b(move|shift|swap)\b(.+?)\b(to|with|and)\b(.+)/i);
+    if (moveMatch) {
+      const verb = moveMatch[1].toLowerCase();
+      const fromDays = extractWeekdayIndices(moveMatch[2], days, today);
+      const toDays = extractWeekdayIndices(moveMatch[4], days, today);
+      if (fromDays.length > 0 && toDays.length > 0 && fromDays[0] !== toDays[0]) {
+        const fromIdx = fromDays[0];
+        const toIdx = toDays[0];
+        if (isPast(fromIdx) || isPast(toIdx)) {
+          const pastIdx = isPast(fromIdx) ? fromIdx : toIdx;
+          return {
+            ok: false,
+            blocked: true,
+            error_code: 'past_date',
+            reason: `Can’t edit ${fmtShortDay(days[pastIdx].local_date)} (${days[pastIdx].local_date}) because that date is already in the past.`,
+            alternatives: ['Choose upcoming days in this week, or pass week: "next".'],
+            plan,
+          };
+        }
+        const fromDay = { ...days[fromIdx] };
+        const toDay = { ...days[toIdx] };
+        if (verb === 'swap') {
+          days[toIdx] = { ...fromDay, local_date: toDay.local_date };
+          days[fromIdx] = { ...toDay, local_date: fromDay.local_date };
+        } else {
+          days[toIdx] = { ...fromDay, local_date: toDay.local_date };
+          days[fromIdx] = makeRestDay(fromDay.local_date, `Moved workout to ${fmtShortDay(toDay.local_date)}.`);
+        }
+      }
+    }
+
+    // 2. Travel / unavailable / explicit rest / skip days
+    const mentionedDays = extractWeekdayIndices(mainText, days, today).filter((i) => !protectedIndices.has(i));
+    const isTravel = reason === 'travel' || /\b(travel|traveling|travelling|away|flight|trip|out of town|busy)\b/i.test(lower);
+    const isRestSkip = /\b(rest|skip|off|no rid|drop|cancel|remove|clear)\b/i.test(lower);
+    const isIllness = reason === 'illness' || /\b(sick|ill|fever|cold|flu|covid|unwell|nausea)\b/i.test(lower);
+    const isFatigue = reason === 'fatigue' || /\b(fatigue|tired|exhausted|sore|heavy legs|lighter|recovery|easy week|dial back)\b/i.test(lower);
+    const pctMatch = lower.match(/\b(reduce|cut|drop|decrease|lighten|increase|add|boost|lengthen)\b[^\d]{0,30}(\d{1,2})\s*%/i)
+      ?? lower.match(/(\d{1,2})\s*%\s*(less|lighter|shorter|reduction|more|longer|increase)/i);
+
+    if (!moveMatch && mentionedDays.length > 0 && (isTravel || isRestSkip)) {
+      const displacedKey: PlanDay[] = [];
+      for (const idx of mentionedDays) {
+        if (isTravel && (days[idx].workout_type === 'long' || days[idx].workout_type === 'hard')) {
+          displacedKey.push({ ...days[idx] });
+        }
+        days[idx] = makeRestDay(
+          days[idx].local_date,
+          isTravel ? 'Rest (travel).' : 'Adjusted to rest day.'
+        );
+      }
+      // If travel displaced a key session (long/hard), try to relocate it to an open upcoming rest/easy day
+      const unavailableSet = new Set(mentionedDays);
+      for (const keySession of displacedKey) {
+        const candidateIdx =
+          days.findIndex(
+            (d, i) => !unavailableSet.has(i) && !protectedIndices.has(i) && !isPast(i) && d.workout_type === 'rest'
+          ) !== -1
+            ? days.findIndex(
+                (d, i) => !unavailableSet.has(i) && !protectedIndices.has(i) && !isPast(i) && d.workout_type === 'rest'
+              )
+            : days.findIndex(
+                (d, i) => !unavailableSet.has(i) && !protectedIndices.has(i) && !isPast(i) && d.workout_type === 'easy'
+              );
+        if (candidateIdx >= 0) {
+          days[candidateIdx] = {
+            ...keySession,
+            local_date: days[candidateIdx].local_date,
+            notes: `Shifted from ${fmtShortDay(keySession.local_date)} around travel.`,
+          };
+          protectedIndices.add(candidateIdx);
+        }
+      }
+    } else if (!moveMatch && pctMatch) {
+      const isIncrease = /increase|add|boost|lengthen|more|longer/i.test(pctMatch[1] + ' ' + (pctMatch[2] ?? ''));
+      const pct = Math.max(5, Math.min(60, Number(pctMatch[2] && /^\d+$/.test(pctMatch[2]) ? pctMatch[2] : pctMatch[1])));
+      scaleWeekVolume(days, isIncrease ? pct : -pct, protectedIndices, isPast);
+    } else if (!moveMatch && isIllness) {
+      // Illness: rest today + next 2 days (or all upcoming non-rest days if no today), downgrade any remaining hard day
+      const startIdx = today ? Math.max(0, days.findIndex((d) => d.local_date >= today)) : 0;
+      const restEnd = Math.min(days.length - 1, startIdx + 2);
+      for (let i = startIdx; i < days.length; i++) {
+        if (protectedIndices.has(i)) continue;
+        if (i <= restEnd) {
+          if (days[i].workout_type !== 'rest') {
+            days[i] = makeRestDay(days[i].local_date, 'Rest to recover from illness.');
+          }
+        } else if (days[i].workout_type === 'hard' || days[i].workout_type === 'long') {
+          days[i] = {
+            ...days[i],
+            workout_title: 'Easy Return Spin (post-illness)',
+            workout_type: 'easy',
+            target_duration_min: Math.min(40, days[i].target_duration_min),
+            fuel_day_type: 'easy',
+            notes: 'Keep heart rate low; stop if symptoms linger.',
+          };
+        }
+      }
+    } else if (!moveMatch && isFatigue) {
+      // Fatigue: downgrade upcoming hard sessions to easy recovery, protect long ride unless no hard days changed
+      let changedAny = false;
+      for (let i = 0; i < days.length; i++) {
+        if (protectedIndices.has(i)) continue;
+        if (days[i].workout_type === 'hard') {
+          days[i] = {
+            ...days[i],
+            workout_title: 'Easy Recovery Spin (adjusted)',
+            workout_type: 'easy',
+            target_duration_min: Math.min(40, days[i].target_duration_min),
+            fuel_day_type: 'easy',
+            notes: 'Swapped intensity for easy spinning to clear fatigue.',
+          };
+          changedAny = true;
+        }
+      }
+      if (!changedAny) {
+        scaleWeekVolume(days, -20, protectedIndices, isPast);
+      }
+    } else if (!moveMatch && (reason === 'weather' || /\b(rain|storm|snow|ice|wind|weather)\b/i.test(lower))) {
+      const targets =
+        mentionedDays.length > 0
+          ? mentionedDays
+          : days
+              .map((d, i) => ({ d, i }))
+              .filter(({ d, i }) => !protectedIndices.has(i) && d.workout_type !== 'rest')
+              .slice(0, 1)
+              .map(({ i }) => i);
+      for (const idx of targets) {
+        if (days[idx].workout_type === 'rest') continue;
+        const indoorMin = Math.max(30, Math.min(60, roundTo5(days[idx].target_duration_min * 0.8)));
+        days[idx] = {
+          ...days[idx],
+          workout_title: `Indoor Trainer: ${days[idx].workout_title}`,
+          target_duration_min: indoorMin,
+          notes: 'Moved indoors for weather; shorter steady effort.',
+        };
+      }
+    }
+  }
+
+  // Compute day-by-day diff
+  const changed_days: PlanDayDiff[] = [];
+  for (let i = 0; i < days.length; i++) {
+    const b = snapshot(beforeDays[i]);
+    const a = snapshot(days[i]);
+    if (!daysEqual(b, a)) {
+      changed_days.push({
+        local_date: days[i].local_date,
+        before: b,
+        after: a,
+        summary:
+          a.workout_type === 'rest'
+            ? `${fmtShortDay(days[i].local_date)} → Rest Day (was ${b.target_duration_min}m)`
+            : `${fmtShortDay(days[i].local_date)} → ${a.workout_title} (${a.target_duration_min}m)`,
+      });
+    }
+  }
+
+  if (changed_days.length === 0) {
+    return {
+      ok: false,
+      blocked: true,
+      error_code: 'no_changes_applied',
+      reason:
+        'No workouts were changed — either those days were already in the requested state, are in the past, or the request didn’t specify which days or volume to change.',
+      alternatives: [
+        'Pass structured day operations in changes (e.g. [{ weekday: "sun", action: "rest" }]).',
+        'Or give a concrete high-level intent (e.g. "traveling Tue to Thu", "reduce this week by 20%", or "I’m sick").',
+      ],
+      plan,
+    };
+  }
+
+  const oldTotalMin = beforeDays.reduce((sum, d) => sum + d.target_duration_min, 0);
+  const newTotalMin = days.reduce((sum, d) => sum + d.target_duration_min, 0);
+  const previous_hours = round1(oldTotalMin / 60);
+  const new_hours = round1(newTotalMin / 60);
+  const delta_min = newTotalMin - oldTotalMin;
+
+  const deltaLabel = delta_min === 0 ? 'same total' : delta_min > 0 ? `+${delta_min}m` : `${delta_min}m`;
+  const change_summary = `${previous_hours}h → ${new_hours}h (${deltaLabel}) · ${changed_days.map((c) => c.summary).join('; ')}`;
+  const historyNote = req.note?.trim() || req.intent?.trim() || changed_days.map((c) => c.summary).join('; ');
+
+  const updatedPlan: TrainingPlan = {
+    ...plan,
+    target_hours: new_hours,
+    summary: rebuildPlanSummary(plan.summary, new_hours, reason, historyNote),
+    days,
+  };
+
+  return {
+    ok: true,
+    plan: updatedPlan,
+    changed_days,
+    previous_hours,
+    new_hours,
+    delta_min,
+    change_summary,
+    warnings,
+  };
+}
+
+function inferReasonFromText(text: string): PlanAdjustReason {
+  if (/\b(sick|ill|fever|cold|flu|covid)\b/i.test(text)) return 'illness';
+  if (/\b(travel|traveling|travelling|flight|trip|out of town)\b/i.test(text)) return 'travel';
+  if (/\b(rain|storm|snow|ice|wind|weather)\b/i.test(text)) return 'weather';
+  if (/\b(fatigue|tired|exhausted|sore|heavy legs|recovery)\b/i.test(text)) return 'fatigue';
+  return 'schedule';
+}
+
+function scaleWeekVolume(
+  days: PlanDay[],
+  deltaPercent: number,
+  protectedIndices: Set<number>,
+  isPast: (idx: number) => boolean
+): void {
+  const activeIndices = days
+    .map((d, i) => ({ d, i }))
+    .filter(({ d, i }) => !protectedIndices.has(i) && !isPast(i) && d.workout_type !== 'rest' && d.target_duration_min > 0)
+    .map(({ i }) => i);
+
+  if (activeIndices.length === 0) return;
+
+  if (deltaPercent < 0) {
+    const totalActive = activeIndices.reduce((s, i) => s + days[i].target_duration_min, 0);
+    let remainingToCut = roundTo5(totalActive * (Math.abs(deltaPercent) / 100));
+    if (remainingToCut <= 0) remainingToCut = 10;
+
+    // Protect key long ride first when reducing: trim easy/moderate/hard days first, only trim long ride if needed.
+    const nonLong = activeIndices.filter((i) => days[i].workout_type !== 'long');
+    const longDays = activeIndices.filter((i) => days[i].workout_type === 'long');
+    const tiers = nonLong.length > 0 ? [nonLong, longDays] : [longDays];
+
+    for (const tier of tiers) {
+      if (remainingToCut <= 0 || tier.length === 0) continue;
+      const tierSum = tier.reduce((s, i) => s + days[i].target_duration_min, 0);
+      const maxTierCut = tier.reduce((s, i) => s + Math.max(0, days[i].target_duration_min - 20), 0);
+      const cutFromTier = Math.min(remainingToCut, maxTierCut);
+      if (cutFromTier <= 0) continue;
+
+      for (const i of tier) {
+        const share = days[i].target_duration_min / tierSum;
+        const cut = Math.min(days[i].target_duration_min - 20, Math.max(5, roundTo5(cutFromTier * share)));
+        if (cut > 0) {
+          days[i] = {
+            ...days[i],
+            target_duration_min: days[i].target_duration_min - cut,
+            notes: `Scaled down to reduce weekly load (-${cut}m).`,
+          };
+          remainingToCut -= cut;
+        }
+      }
+    }
+  } else {
+    const factor = 1 + deltaPercent / 100;
+    for (const i of activeIndices) {
+      const next = Math.min(360, Math.max(days[i].target_duration_min + 5, roundTo5(days[i].target_duration_min * factor)));
+      days[i] = {
+        ...days[i],
+        target_duration_min: next,
+        notes: `Scaled up (+${next - days[i].target_duration_min}m).`,
+      };
+    }
+  }
+}

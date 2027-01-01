@@ -7,7 +7,10 @@ import {
   executeQueryData,
   formatDistance,
   formatDurationHuman,
+  applyPlanAdjustment,
   generateWeeklyPlan,
+  type PlanAdjustReason,
+  type PlanDayOperation,
   getDayTypeFuelCue,
   isoWeekStart,
   loadMethodLabel,
@@ -26,9 +29,11 @@ export interface ToolOutput<T = Record<string, unknown>> {
   structuredContent: T;
   view?: McpViewSlug;
   next_actions?: NextAction[];
+  /** Concise description of what the rendered card shows (e.g. "this week's plan (5.1 h)"). */
+  cardSummary?: string;
   /**
-   * One short next-step line returned as the text content when this result carries a view/card.
-   * `text` stays the full plain-text answer and is used when there is no view.
+   * Optional single-line note for the model (e.g. a signed download link or required confirmation)
+   * appended after the card no-repeat directive. Keep empty for pure display cards.
    */
   cardText?: string;
 }
@@ -43,37 +48,51 @@ function todayIsoInTz(tz: string): string {
   }
 }
 
-/** Default next-step line for a card when a tool does not set its own `cardText`. */
-export const DEFAULT_CARD_TEXT = 'Shown on the card above. Looks right, or tell me what to change.';
+export const DEFAULT_CARD_TEXT =
+  "Shown to the rider in the Pedal Crew card above. Don't list or restate it. Reply with at most one short sentence, and don't offer extra options or reply chips; the card has the actions.";
+
+const CARD_NO_REPEAT_DIRECTIVE =
+  "Don't list or restate it. Reply with at most one short sentence, and don't offer extra options or reply chips; the card has the actions.";
+
+function buildCardToolText(out: ToolOutput, viewTitle: string): string {
+  const shown = out.cardSummary
+    ? `Shown to the rider in the Pedal Crew card above: ${out.cardSummary}.`
+    : `Shown to the rider in the Pedal Crew "${viewTitle}" card above.`;
+  const note = out.cardText?.trim();
+  const base = `${shown} ${CARD_NO_REPEAT_DIRECTIVE}`;
+  return note ? `${base} ${note}` : base;
+}
 
 /**
- * Shapes a tool result for MCP.
+ * Shapes a tool result for MCP, attaching SEP-1865 MCP Apps metadata when a view is present.
  *
- * When the result carries a view, the text content is only a short next-step line, so hosts that
- * render the card (and models that echo tool text) do not show the same data twice. The full
- * plain-text answer is kept in structuredContent.fallback_text, and the data itself stays in
- * structuredContent, so text-only hosts and the model can still use it.
- *
- * Note on UI detection: MCP Apps support is advertised by the host in the `initialize` request
- * (capabilities.extensions["io.modelcontextprotocol/ui"]). This server runs on mcp-handler's
- * stateless Streamable HTTP transport, which builds a new server per POST, so a tools/call never
- * sees the initialize capabilities. The short line is therefore always sent with card results.
+ * When a card (`view`) is attached:
+ * - `content[0].text` carries an explicit, honest one-line directive telling the host model what the
+ *   card already shows and not to restate it or add duplicate option chips.
+ * - `fallback_text` and `view_slug` live in `_meta` (hidden from the model per SEP-1865, delivered to
+ *   the iframe/host) so the model isn't handed a pre-formatted bulleted recap in `structuredContent`.
  */
 export function formatToolResult(out: ToolOutput) {
   const viewDef = out.view ? MCP_APP_VIEWS[out.view] : undefined;
   const payload = {
     ...out.structuredContent,
     ...(out.next_actions && out.next_actions.length > 0 ? { next_actions: out.next_actions } : {}),
-    ...(viewDef ? { view_slug: viewDef.slug, fallback_text: out.text } : {}),
   };
   return {
-    content: [{ type: 'text' as const, text: viewDef ? (out.cardText ?? DEFAULT_CARD_TEXT) : out.text }],
+    content: [
+      {
+        type: 'text' as const,
+        text: viewDef ? buildCardToolText(out, viewDef.title) : out.text,
+      },
+    ],
     structuredContent: payload,
     ...(viewDef
       ? {
           _meta: {
             ui: { resourceUri: viewDef.uri },
             'ui/resourceUri': viewDef.uri,
+            view_slug: viewDef.slug,
+            fallback_text: out.text,
           },
         }
       : {}),
@@ -676,9 +695,9 @@ export async function runGetPlan(store: PedalCrewStore, input: { week?: string }
   ];
   return {
     view: 'week-plan',
-    cardText: 'Here is your week. Want to move a day or change a workout?',
+    cardSummary: `this week's plan (${plan.target_hours} h, week of ${plan.week_start})`,
     text: lines.join('\n'),
-    structuredContent: plan as unknown as Record<string, unknown>,
+    structuredContent: { ...(plan as unknown as Record<string, unknown>), today },
   };
 }
 
@@ -946,8 +965,10 @@ export async function runAdjustPlan(
   store: PedalCrewStore,
   input: {
     week?: string;
-    reason: 'travel' | 'weather' | 'fatigue' | 'illness' | 'schedule';
-    changes: string;
+    reason?: PlanAdjustReason;
+    changes?: PlanDayOperation[] | string;
+    intent?: string;
+    note?: string;
     move_day?: { from: string; to: string };
     client_id?: string;
   }
@@ -955,51 +976,74 @@ export async function runAdjustPlan(
   const cached = await store.getIdempotent<ToolOutput>('adjust_plan', input.client_id);
   if (cached) return cached;
 
-  const [profile, events] = await Promise.all([store.getProfile(), store.listEvents()]);
-  const weekStart = isoWeekStart(input.week ?? todayIsoInTz(profile.timezone));
+  const [profile, events, goals] = await Promise.all([store.getProfile(), store.listEvents(), store.listGoals()]);
+  const today = todayIsoInTz(profile.timezone);
+  let targetDate = today;
+  if (input.week === 'next') {
+    targetDate = addDaysIso(today, 7);
+  } else if (input.week && /^\d{4}-\d{2}-\d{2}$/.test(input.week)) {
+    targetDate = input.week;
+  }
+  const weekStart = isoWeekStart(targetDate);
   const plan = (await store.getTrainingPlan(weekStart)) ?? generateWeeklyPlan(profile, weekStart, events);
 
-  if (plan.locked_by_human_coach) {
+  let structuredOps: PlanDayOperation[] | undefined = Array.isArray(input.changes) ? input.changes : undefined;
+  if (!structuredOps && input.move_day) {
+    structuredOps = [{ date: input.move_day.from, action: 'swap', to_date: input.move_day.to }];
+  }
+  const legacyText = typeof input.changes === 'string' ? input.changes : undefined;
+  const intent = input.intent ?? legacyText;
+  const note = input.note ?? legacyText;
+
+  const res = applyPlanAdjustment(plan, {
+    reason: input.reason,
+    changes: structuredOps,
+    intent,
+    note,
+    today,
+    goals,
+  });
+
+  if (!res.ok) {
+    const altText = res.alternatives.length > 0 ? ` Alternative: ${res.alternatives[0]}` : '';
     return {
       view: 'week-plan',
-      cardText: 'This week is locked by your human coach, so I didn’t change it.',
-      text: 'This week is locked by your human coach in Co-Pilot mode, so I did not modify the workouts. Share this note with your coach or unlock the week in settings.',
-      structuredContent: { blocked: true, reason: 'locked_by_human_coach', plan },
+      cardSummary: `unchanged week plan (${plan.target_hours} h) — ${res.reason}`,
+      cardText: `Tell the rider why it wasn't changed (${res.reason})${altText ? ' and mention: ' + res.alternatives[0] : ''}.`,
+      text: `Could not adjust week of ${weekStart}: ${res.reason}${altText}`,
+      structuredContent: {
+        blocked: true,
+        error_code: res.error_code,
+        blocked_reason: res.reason,
+        alternatives: res.alternatives,
+        plan: res.plan,
+        today,
+      },
     };
   }
 
-  const days = plan.days.map((d) => ({ ...d }));
-  if (input.move_day) {
-    const fromIdx = days.findIndex((d) => d.local_date === input.move_day!.from);
-    const toIdx = days.findIndex((d) => d.local_date === input.move_day!.to);
-    if (fromIdx >= 0 && toIdx >= 0) {
-      const fromWork = { ...days[fromIdx], local_date: days[toIdx].local_date };
-      const toWork = { ...days[toIdx], local_date: days[fromIdx].local_date };
-      days[toIdx] = fromWork;
-      days[fromIdx] = toWork;
-    }
-  } else if (input.reason === 'fatigue' || input.reason === 'illness') {
-    for (const d of days) {
-      if (d.workout_type === 'hard') {
-        d.workout_title = 'Easy Recovery Spin (adjusted)';
-        d.workout_type = 'easy';
-        d.target_duration_min = Math.min(45, d.target_duration_min);
-        d.fuel_day_type = 'easy';
-      }
-    }
-  }
-
-  const updated = await store.saveTrainingPlan({
-    ...plan,
-    summary: `${plan.summary} Adjusted (${input.reason}): ${input.changes}`,
-    days,
-  });
+  const updated = await store.saveTrainingPlan(res.plan);
+  const changedDates = res.changed_days.map((c) => c.local_date);
+  const lines = [
+    `Updated week of ${weekStart}: ${res.change_summary}`,
+    ...updated.days.map((d) => `- ${d.local_date}: ${d.workout_title} (${d.target_duration_min}m, fuel: ${d.fuel_day_type})`),
+  ];
 
   const out: ToolOutput = {
     view: 'week-plan',
-    cardText: 'Week updated. Looks right, or tell me what to change.',
-    text: `Adjusted week of ${weekStart} for ${input.reason}: ${input.changes}`,
-    structuredContent: { plan: updated },
+    cardSummary: `updated week plan (${res.change_summary})`,
+    text: lines.join('\n'),
+    structuredContent: {
+      plan: updated,
+      changed_days: res.changed_days,
+      changed_dates: changedDates,
+      previous_hours: res.previous_hours,
+      new_hours: res.new_hours,
+      delta_min: res.delta_min,
+      change_summary: res.change_summary,
+      warnings: res.warnings,
+      today,
+    },
   };
   await store.recordAuditEvent({
     event_type: 'plan_adjusted',
@@ -1008,7 +1052,16 @@ export async function runAdjustPlan(
     tool_name: 'adjust_plan',
     entity_type: 'training_plans',
     entity_id: updated.week_start,
-    detail: { reason: input.reason ?? null, week_start: updated.week_start },
+    detail: {
+      reason: input.reason ?? 'schedule',
+      week_start: updated.week_start,
+      previous_hours: res.previous_hours,
+      new_hours: res.new_hours,
+      delta_min: res.delta_min,
+      changed_dates: changedDates,
+      change_summary: res.change_summary,
+      note: note ?? null,
+    },
   });
   await store.saveIdempotent('adjust_plan', input.client_id, out);
   return out;

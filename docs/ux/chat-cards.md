@@ -85,3 +85,9 @@ No jargon, no training-philosophy question:
 - **Resources (`resources/list` & `resources/read`):** Every `ui://pedalcrew/*` resource is registered via `server.registerResource` with `mimeType: "text/html;profile=mcp-app"` and `_meta: { ui: { prefersBorder: false, csp: { connectDomains: [], resourceDomains: [] } } }`.
 - **Multi-view dispatch:** Every card tool result includes `structuredContent.view_slug` and `_meta.ui.resourceUri` + `_meta['ui/resourceUri']`; the view runtime dispatches on `payload.view_slug || SLUG` so multi-view tools render the exact right card on every host.
 - **Bridge:** `ui/initialize` (`2026-01-26`) -> `ui/notifications/initialized`, `ui/notifications/tool-result`, `ui/notifications/host-context-changed`, `ui/notifications/size-changed`, `ui/message`, `ui/resource-teardown`.
+
+## Single-action-surface & no-repeat rule
+
+- Every MCP App card is the primary answer. Tool result text uses an explicit short directive telling the host model what the card shows and not to list, summarize, or add duplicate option chips.
+- Plain-text fallback (`fallback_text`) and `view_slug` travel in `_meta` (hidden from the model per SEP-1865) so `structuredContent` stays clean.
+- `week-plan` highlights modified days from `adjust_plan` with a left accent bar and an `Updated` pill, plus a top summary banner showing the old → new weekly hours and minute delta. Locked weeks, past dates, and unresolvable requests are refused with an explicit reason and alternative (never silently saved as a note).

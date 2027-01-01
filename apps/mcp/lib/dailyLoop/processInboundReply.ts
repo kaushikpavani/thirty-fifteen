@@ -217,7 +217,8 @@ export async function processInboundReply(
   } else if (parsed.intent === 'adjust_plan' && parsed.adjust_plan) {
     const out = await runAdjustPlan(store, {
       reason: parsed.adjust_plan.reason,
-      changes: parsed.adjust_plan.changes,
+      intent: parsed.adjust_plan.changes,
+      note: parsed.adjust_plan.changes,
       client_id: `email:${email.emailId}:adj`,
     });
     confirmLines.push(out.text);

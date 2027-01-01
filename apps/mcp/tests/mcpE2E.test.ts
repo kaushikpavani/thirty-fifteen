@@ -64,8 +64,9 @@ describe('End-to-end MCP server over JSON-RPC (all 15 tools + 11+ ui:// views)',
         client_id: 'onboard-1',
       },
     });
-    expect((prof.content as Array<{ text: string }>)[0].text).toBe('Profile saved. Looks right, or tell me what to change.');
-    expect((prof.structuredContent as { fallback_text: string }).fallback_text).toContain('Redmond, WA');
+    expect((prof.content as Array<{ text: string }>)[0].text).toContain('Shown to the rider in the Pedal Crew');
+    expect((prof._meta as { fallback_text: string }).fallback_text).toContain('Redmond, WA');
+    expect((prof.structuredContent as { fallback_text?: string }).fallback_text).toBeUndefined();
 
     // 2. set_goal (two competing goals -> conflict check)
     await client.callTool({
@@ -76,18 +77,17 @@ describe('End-to-end MCP server over JSON-RPC (all 15 tools + 11+ ui:// views)',
       name: 'set_goal',
       arguments: { title: 'Reach 260W FTP', measure: 'ftp_w', baseline: 240, target: 260, priority: 2 },
     });
-    expect((goal2.content as Array<{ text: string }>)[0].text).toBe(
-      'Goal saved, but it conflicts with another goal (see the card). Want to adjust either one?'
-    );
-    expect((goal2.structuredContent as { fallback_text: string }).fallback_text).toContain('Conflict note');
+    expect((goal2.content as Array<{ text: string }>)[0].text).toContain('Shown to the rider in the Pedal Crew');
+    expect((goal2.content as Array<{ text: string }>)[0].text).toContain('conflicts with another goal');
+    expect((goal2._meta as { fallback_text: string }).fallback_text).toContain('Conflict note');
 
     // 3. set_preferences
     const prefs = await client.callTool({
       name: 'set_preferences',
       arguments: { brief_time_local: '07:00', email_fallback_enabled: true, weekly_email_enabled: true },
     });
-    expect((prefs.content as Array<{ text: string }>)[0].text).toBe('Preferences saved. Looks right, or tell me what to change.');
-    expect((prefs.structuredContent as { fallback_text: string }).fallback_text).toContain('07:00');
+    expect((prefs.content as Array<{ text: string }>)[0].text).toContain('Shown to the rider in the Pedal Crew');
+    expect((prefs._meta as { fallback_text: string }).fallback_text).toContain('07:00');
 
     // 4. log_activity (no-power ride + idempotency check)
     const log1 = await client.callTool({
@@ -123,22 +123,18 @@ describe('End-to-end MCP server over JSON-RPC (all 15 tools + 11+ ui:// views)',
       name: 'log_measurement',
       arguments: { type_code: 'weight_kg', value: 172, unit: 'lb', local_date: '2026-12-30' },
     });
-    expect((meas.content as Array<{ text: string }>)[0].text).toBe('Logged. Looks right, or tell me what to change.');
-    expect((meas.structuredContent as { fallback_text: string }).fallback_text).toContain('weight_kg');
+    expect((meas.content as Array<{ text: string }>)[0].text).toContain('Shown to the rider in the Pedal Crew');
+    expect((meas._meta as { fallback_text: string }).fallback_text).toContain('weight_kg');
 
     // 6. get_today_brief
     const brief = await client.callTool({ name: 'get_today_brief', arguments: { date: '2026-12-31' } });
-    expect((brief.content as Array<{ text: string }>)[0].text).toBe(
-      'Here is today’s brief. Tell me if anything changed, like how you feel or your plans.'
-    );
-    expect((brief.structuredContent as { fallback_text: string }).fallback_text).toContain('Eastside Loop');
+    expect((brief.content as Array<{ text: string }>)[0].text).toContain('Shown to the rider in the Pedal Crew');
+    expect((brief._meta as { fallback_text: string }).fallback_text).toContain('Eastside Loop');
 
     // 7. get_progress
     const prog = await client.callTool({ name: 'get_progress', arguments: { scope: 'goals' } });
-    expect((prog.content as Array<{ text: string }>)[0].text).toBe(
-      'Here is your progress. Want to dig into a goal or a specific metric?'
-    );
-    expect((prog.structuredContent as { fallback_text: string }).fallback_text).toContain('1 rides');
+    expect((prog.content as Array<{ text: string }>)[0].text).toContain('Shown to the rider in the Pedal Crew');
+    expect((prog._meta as { fallback_text: string }).fallback_text).toContain('1 rides');
 
     // 8. query_data — no-power rider asks for peak 250W -> no_power_data + friendly suggestion
     const qNoPower = await client.callTool({
@@ -156,8 +152,8 @@ describe('End-to-end MCP server over JSON-RPC (all 15 tools + 11+ ui:// views)',
 
     // 9. get_plan, add_event (with next_actions registration handoff), adjust_plan
     const plan = await client.callTool({ name: 'get_plan', arguments: { week: '2026-05-04' } });
-    expect((plan.content as Array<{ text: string }>)[0].text).toBe('Here is your week. Want to move a day or change a workout?');
-    expect((plan.structuredContent as { fallback_text: string }).fallback_text).toContain('Week of 2026-05-04');
+    expect((plan.content as Array<{ text: string }>)[0].text).toContain("Shown to the rider in the Pedal Crew card above: this week's plan");
+    expect((plan._meta as { fallback_text: string }).fallback_text).toContain('Week of 2026-05-04');
 
     const ev = await client.callTool({
       name: 'add_event',
@@ -176,10 +172,15 @@ describe('End-to-end MCP server over JSON-RPC (all 15 tools + 11+ ui:// views)',
 
     const adj = await client.callTool({
       name: 'adjust_plan',
-      arguments: { week: '2026-05-04', reason: 'weather', changes: 'Swap Tuesday and Wednesday due to rain' },
+      arguments: {
+        week: 'next',
+        reason: 'weather',
+        changes: [{ weekday: 'tue', action: 'swap', to_weekday: 'wed' }],
+        note: 'Swap Tuesday and Wednesday due to rain',
+      },
     });
-    expect((adj.content as Array<{ text: string }>)[0].text).toBe('Week updated. Looks right, or tell me what to change.');
-    expect((adj.structuredContent as { fallback_text: string }).fallback_text).toContain('weather');
+    expect((adj.content as Array<{ text: string }>)[0].text).toContain('Shown to the rider in the Pedal Crew card above: updated week plan');
+    expect((adj._meta as { fallback_text: string }).fallback_text).toContain('Updated week of');
 
     // 10. connect_source
     const conn = await client.callTool({
@@ -199,7 +200,7 @@ describe('End-to-end MCP server over JSON-RPC (all 15 tools + 11+ ui:// views)',
     // 12. export_my_data
     const exp = await client.callTool({ name: 'export_my_data', arguments: { format: 'zip' } });
     expect((exp.content as Array<{ text: string }>)[0].text).toContain('Your data archive is ready');
-    expect((exp.structuredContent as { fallback_text: string }).fallback_text).toContain('.zip');
+    expect((exp._meta as { fallback_text: string }).fallback_text).toContain('.zip');
 
     // 13. delete_my_data (two-step)
     const delWarn = await client.callTool({ name: 'delete_my_data', arguments: { confirm: false } });
@@ -207,7 +208,7 @@ describe('End-to-end MCP server over JSON-RPC (all 15 tools + 11+ ui:// views)',
     const delDone = await client.callTool({ name: 'delete_my_data', arguments: { confirm: true } });
     expect((delDone.structuredContent as { deleted: boolean }).deleted).toBe(true);
     expect((delDone.content as Array<{ text: string }>)[0].text).toContain('account data is deleted');
-    expect((delDone.structuredContent as { fallback_text: string }).fallback_text).toContain('Erase this phone');
+    expect((delDone._meta as { fallback_text: string }).fallback_text).toContain('Erase this phone');
   });
 });
 
@@ -225,7 +226,7 @@ describe('Card results do not repeat card data in text content', () => {
       { name: 'get_progress', arguments: { scope: 'conflicts' } },
       { name: 'get_progress', arguments: { scope: 'latest_activity' } },
       { name: 'get_plan', arguments: {} },
-      { name: 'adjust_plan', arguments: { reason: 'travel', changes: 'Skip Thursday' } },
+      { name: 'adjust_plan', arguments: { week: 'next', reason: 'schedule', changes: [{ weekday: 'sun', action: 'rest' }] } },
       { name: 'connect_source', arguments: { provider: 'intervals_icu', action: 'status' } },
       { name: 'delete_my_data', arguments: { confirm: false } },
     ];
@@ -233,11 +234,15 @@ describe('Card results do not repeat card data in text content', () => {
       const res = await client.callTool(call);
       expect(res._meta, call.name).toMatchObject({ ui: { resourceUri: expect.stringMatching(/^ui:\/\/pedalcrew\//) } });
       const text = textOf(res);
-      const fallback = (res.structuredContent as { fallback_text?: string }).fallback_text;
-      expect(fallback, call.name).toBeTruthy();
-      expect(text, call.name).not.toBe(fallback);
+      const meta = res._meta as { fallback_text?: string; view_slug?: string } | undefined;
+      expect(meta?.fallback_text, call.name).toBeTruthy();
+      expect(meta?.view_slug, call.name).toBeTruthy();
+      expect((res.structuredContent as { fallback_text?: string }).fallback_text, call.name).toBeUndefined();
+      expect((res.structuredContent as { view_slug?: string }).view_slug, call.name).toBeUndefined();
+      expect(text, call.name).toContain('Shown to the rider in the Pedal Crew');
+      expect(text, call.name).toContain("Don't list or restate it.");
+      expect(text, call.name).not.toBe(meta?.fallback_text);
       expect(text.split('\n'), call.name).toHaveLength(1);
-      expect(text.length, call.name).toBeLessThanOrEqual(140);
       expect(text, call.name).not.toMatch(/^- /m);
     }
   });
@@ -265,15 +270,16 @@ describe('Card results do not repeat card data in text content', () => {
       },
     });
     expect(chart._meta).toMatchObject({ ui: { resourceUri: 'ui://pedalcrew/metric-trends' } });
-    expect(textOf(chart)).toBe('Here is the trend chart. Want a different range, metric, or grouping?');
-    expect((chart.structuredContent as { fallback_text: string }).fallback_text).toContain('Buckets:');
+    expect(textOf(chart)).toContain('Shown to the rider in the Pedal Crew');
+    expect((chart._meta as { fallback_text: string }).fallback_text).toContain('Buckets:');
   });
 
   it('tells the model not to repeat card contents', async () => {
     const { client } = await createConnectedTestMcp();
     const tools = await client.listTools();
     for (const t of tools.tools) {
-      expect(t.description, t.name).toContain('do not repeat the card contents');
+      expect(t.description, t.name).toContain('the card IS the answer');
+      expect(t.description, t.name).toContain('never list or restate');
     }
   });
 
@@ -413,8 +419,8 @@ describe('Card results do not repeat card data in text content', () => {
     await Promise.all([server.connect(st), client.connect(ct)]);
 
     const welcome = await client.callTool({ name: 'get_onboarding', arguments: { step: 'auto' } });
-    expect((welcome.structuredContent as { display_name: string; view_slug: string }).display_name).toBe('Kaushik');
-    expect((welcome.structuredContent as { view_slug: string }).view_slug).toBe('welcome');
+    expect((welcome.structuredContent as { display_name: string }).display_name).toBe('Kaushik');
+    expect((welcome._meta as { view_slug: string }).view_slug).toBe('welcome');
     expect(textOf(welcome)).toContain('Kaushik');
   });
 
@@ -483,4 +489,87 @@ describe('Card results do not repeat card data in text content', () => {
     expect((bulk2.structuredContent as { skipped_duplicates: number }).skipped_duplicates).toBe(2);
   });
 
+
+  it('adjust_plan actually rewrites days, recomputes totals, persists changes, and blocks no-ops/past dates', async () => {
+    const { client } = await createConnectedTestMcp();
+    await client.callTool({
+      name: 'set_profile',
+      arguments: { weekly_hours_target: 5, philosophy: 'polarized', involvement: 'week_by_week', client_id: 'adj-prof' },
+    });
+
+    const before = await client.callTool({ name: 'get_plan', arguments: { week: 'next' } });
+    const beforePlan = before.structuredContent as {
+      week_start: string;
+      target_hours: number;
+      days: Array<{ local_date: string; workout_type: string; target_duration_min: number }>;
+    };
+    expect(beforePlan.target_hours).toBe(5.1);
+    expect(beforePlan.days[5].workout_type).toBe('long');
+    expect(beforePlan.days[5].target_duration_min).toBe(100);
+    expect(beforePlan.days[6].target_duration_min).toBe(50);
+
+    // Repro case: make Sunday a rest day and keep Saturday's long ride
+    const adj = await client.callTool({
+      name: 'adjust_plan',
+      arguments: {
+        week: 'next',
+        reason: 'schedule',
+        changes: [{ weekday: 'sun', action: 'rest' }],
+        note: "Make Sunday a rest day and keep Saturday's long ride",
+        client_id: 'adj-sun-rest',
+      },
+    });
+    const adjSc = adj.structuredContent as {
+      plan: typeof beforePlan;
+      changed_dates: string[];
+      delta_min: number;
+      previous_hours: number;
+      new_hours: number;
+      change_summary: string;
+    };
+    expect(adjSc.delta_min).toBe(-50);
+    expect(adjSc.previous_hours).toBe(5.1);
+    expect(adjSc.new_hours).toBe(4.3);
+    expect(adjSc.plan.target_hours).toBe(4.3);
+    expect(adjSc.plan.days[6].workout_type).toBe('rest');
+    expect(adjSc.plan.days[6].target_duration_min).toBe(0);
+    expect(adjSc.plan.days[5].target_duration_min).toBe(100);
+    expect(adjSc.changed_dates).toEqual([beforePlan.days[6].local_date]);
+    expect(textOf(adj)).toContain('Shown to the rider in the Pedal Crew card above: updated week plan');
+
+    // Re-fetching get_plan must show the persisted updated days and total
+    const after = await client.callTool({ name: 'get_plan', arguments: { week: 'next' } });
+    const afterPlan = after.structuredContent as typeof beforePlan;
+    expect(afterPlan.target_hours).toBe(4.3);
+    expect(afterPlan.days[6].workout_type).toBe('rest');
+    expect(afterPlan.days[6].target_duration_min).toBe(0);
+
+    // High-level intent: traveling Tue to Thu
+    const travel = await client.callTool({
+      name: 'adjust_plan',
+      arguments: {
+        week: 'next',
+        reason: 'travel',
+        intent: "I'm traveling Tue to Thu",
+        client_id: 'adj-travel',
+      },
+    });
+    const travelPlan = (travel.structuredContent as { plan: typeof beforePlan }).plan;
+    expect(travelPlan.days[1].workout_type).toBe('rest');
+    expect(travelPlan.days[2].workout_type).toBe('rest');
+    expect(travelPlan.days[3].workout_type).toBe('rest');
+    expect(travelPlan.days[5].workout_type).toBe('long');
+
+    // Blocked no-op: never silently note-only
+    const blocked = await client.callTool({
+      name: 'adjust_plan',
+      arguments: {
+        week: 'next',
+        reason: 'schedule',
+        intent: 'just saying hi',
+      },
+    });
+    expect((blocked.structuredContent as { blocked?: boolean }).blocked).toBe(true);
+    expect((blocked.structuredContent as { error_code?: string }).error_code).toBe('no_changes_applied');
+  });
 });

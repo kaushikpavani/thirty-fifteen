@@ -76,6 +76,29 @@ function registerPedalCrewTool<InputShape extends z.ZodRawShape>(
   );
 }
 
+const CARD_TOOL_RULE =
+  'When a card is shown, the card IS the answer: reply with at most one short sentence that adds something new (e.g. a coaching tip), never list or restate what is on the card, and never add extra option chips or suggested replies because the card holds the actions.';
+
+const PlanDayWorkoutPatchSchema = z.object({
+  title: z.string().max(120).optional(),
+  type: z.enum(['rest', 'easy', 'moderate', 'hard', 'long', 'event', 'strength']).optional(),
+  duration_min: z.number().int().min(0).max(360).optional(),
+  intensity: z.enum(['easy', 'moderate', 'hard', 'long', 'race']).optional(),
+  description: z.string().max(300).optional(),
+});
+
+const PlanDayOperationSchema = z.object({
+  date: z.string().max(30).optional().describe('Target day: ISO date YYYY-MM-DD, weekday (mon..sun), today, or tomorrow'),
+  weekday: z.string().max(20).optional().describe('Target weekday (mon..sun or monday..sunday)'),
+  action: z.enum(['rest', 'swap', 'move', 'set_workout', 'shorten', 'lengthen']),
+  to_date: z.string().max(30).optional().describe('Destination day for swap or move (ISO date or weekday)'),
+  to_weekday: z.string().max(20).optional().describe('Destination weekday for swap or move'),
+  delta_min: z.number().int().min(5).max(240).optional().describe('Minutes to subtract (shorten) or add (lengthen)'),
+  duration_min: z.number().int().min(0).max(360).optional().describe('Absolute target duration in minutes'),
+  percent: z.number().int().min(5).max(90).optional().describe('Percentage change for shorten or lengthen'),
+  workout: PlanDayWorkoutPatchSchema.optional().describe('Workout fields for set_workout'),
+});
+
 const SingleActivitySchema = z.object({
   started_at: z.string().optional(),
   local_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
@@ -135,7 +158,7 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
     {
       title: 'Onboarding & Welcome',
       description:
-        'Show the personalized Pedal Crew welcome card, optional plain-English starter question sets (1 of 2, 2 of 2) with tappable defaults and why-text, or the “All set” card with the recommended daily morning routine. Call with step="auto" first when a new rider connects. Returns an MCP App card; its text is one short next-step line, so do not repeat the card contents in your reply.',
+        'Show the personalized Pedal Crew welcome card, optional plain-English starter question sets (1 of 2, 2 of 2) with tappable defaults and why-text, or the “All set” card with the recommended daily morning routine. Call with step="auto" first when a new rider connects. ' + CARD_TOOL_RULE,
       inputSchema: {
         step: z.enum(['auto', 'welcome', 'questions_1', 'questions_2', 'done']).optional(),
       },
@@ -151,7 +174,7 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
     {
       title: 'Find Local Rides',
       description:
-        'Get local group-ride search context for the rider’s city, or lazily ask for their city (with the reason why) if not yet saved. Saves city to profile when provided. Returns a card in hosts that support MCP Apps; its text is then one short next-step line, so do not repeat the card contents in your reply.',
+        'Get local group-ride search context for the rider’s city, or lazily ask for their city (with the reason why) if not yet saved. Saves city to profile when provided. ' + CARD_TOOL_RULE,
       inputSchema: {
         city: z.string().max(100).optional(),
         ride_type: z.string().max(80).optional(),
@@ -168,7 +191,7 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
     {
       title: 'Today’s Cycling Brief',
       description:
-        'Get today’s planned cycling session, day-type fueling & sleep cue, yesterday’s summary, and active goals. Stamps last_brief_viewed_at to suppress morning email fallback. Returns a card in hosts that support MCP Apps; its text is then one short next-step line, so do not repeat the card contents in your reply.',
+        'Get today’s planned cycling session, day-type fueling & sleep cue, yesterday’s summary, and active goals. Stamps last_brief_viewed_at to suppress morning email fallback. ' + CARD_TOOL_RULE,
       inputSchema: { date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() },
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
@@ -182,7 +205,7 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
     {
       title: 'Goal Progress & Readiness',
       description:
-        'Get active goal progress, training load & readiness summary (always reporting load_method and sensor coverage), goal conflicts, or latest activity detail. Returns a card in hosts that support MCP Apps; its text is then one short next-step line, so do not repeat the card contents in your reply.',
+        'Get active goal progress, training load & readiness summary (always reporting load_method and sensor coverage), goal conflicts, or latest activity detail. ' + CARD_TOOL_RULE,
       inputSchema: {
         scope: z.enum(['goals', 'readiness', 'conflicts', 'latest_activity']).optional(),
         window_days: z.number().int().min(7).max(365).optional(),
@@ -199,7 +222,7 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
     {
       title: 'Query Riding Data',
       description:
-        'Run any structured analytic query over activities, power curves, measurements, goals, events, or daily training load with coverage reporting, empty-bucket zero-filling, period comparisons, and graceful no-power fallbacks. Returns a card in hosts that support MCP Apps; its text is then one short next-step line, so do not repeat the card contents in your reply.',
+        'Run any structured analytic query over activities, power curves, measurements, goals, events, or daily training load with coverage reporting, empty-bucket zero-filling, period comparisons, and graceful no-power fallbacks. ' + CARD_TOOL_RULE,
       inputSchema: QueryDataInputSchema.shape,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
@@ -213,7 +236,7 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
     {
       title: '7-Day Training Plan',
       description:
-        'Get the 7-day cycling training plan adapted to the rider’s schedule, goals, and events, with daily fueling types. Returns a card in hosts that support MCP Apps; its text is then one short next-step line, so do not repeat the card contents in your reply.',
+        'Get the 7-day cycling training plan adapted to the rider’s schedule, goals, and events, with daily fueling types. ' + CARD_TOOL_RULE,
       inputSchema: { week: z.string().optional() },
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
@@ -227,7 +250,7 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
     {
       title: 'Save Rider Profile',
       description:
-        'Save or update the rider’s profile (riding level, weekly hours, days per week, weekly schedule notes like gym strength days, units, city, timezone, thresholds, gear, clubs). Also advances onboarding Set 1 -> Set 2 -> All set. Returns a card in hosts that support MCP Apps; its text is then one short next-step line, so do not repeat the card contents in your reply.',
+        'Save or update the rider’s profile (riding level, weekly hours, days per week, weekly schedule notes like gym strength days, units, city, timezone, thresholds, gear, clubs). Also advances onboarding Set 1 -> Set 2 -> All set. ' + CARD_TOOL_RULE,
       inputSchema: {
         display_name: z.string().max(80).optional(),
         city: z.string().max(100).optional(),
@@ -263,7 +286,7 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
     {
       title: 'Add or Update Event',
       description:
-        'Add, update, or cancel a scheduled cycling event (race, fondo, club ride) on the rider’s calendar and adapt the week plan around it. Returns next_actions when a registration URL is provided. Returns a card in hosts that support MCP Apps; its text is then one short next-step line, so do not repeat the card contents in your reply.',
+        'Add, update, or cancel a scheduled cycling event (race, fondo, club ride) on the rider’s calendar and adapt the week plan around it. Returns next_actions when a registration URL is provided. ' + CARD_TOOL_RULE,
       inputSchema: {
         action: z.enum(['add', 'update', 'cancel']).optional(),
         event_id: z.string().optional(),
@@ -290,7 +313,7 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
     {
       title: 'Set Cycling Goal',
       description:
-        'Create, update, prioritize, pause, or archive a cycling goal (power, event, distance, speed, weight, consistency, sleep, or custom) and check for conflicts with other active goals. Returns a card in hosts that support MCP Apps; its text is then one short next-step line, so do not repeat the card contents in your reply.',
+        'Create, update, prioritize, pause, or archive a cycling goal (power, event, distance, speed, weight, consistency, sleep, or custom) and check for conflicts with other active goals. ' + CARD_TOOL_RULE,
       inputSchema: {
         id: z.string().optional(),
         title: z.string().min(1).max(120),
@@ -315,12 +338,14 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
     {
       title: 'Adjust Weekly Plan',
       description:
-        'Reschedule, swap, lighten, or note changes to a week’s training plan (weather, illness, travel, fatigue, or human-coach lock). Returns a card in hosts that support MCP Apps; its text is then one short next-step line, so do not repeat the card contents in your reply.',
+        'Edit a week’s training plan and recompute weekly hours. Pass structured day operations in changes (e.g. [{ weekday: "sun", action: "rest" }] or swap/move/set_workout/shorten/lengthen) whenever the rider names specific days, OR pass a high-level intent (e.g. "I’m traveling Tue to Thu", "reduce this week by 20%", "I’m sick") for the coach engine to rewrite days while protecting key sessions. Never note-only: refuses locked weeks, past dates, or no-ops with clear alternatives. ' +
+        CARD_TOOL_RULE,
       inputSchema: {
-        week: z.string().optional(),
-        reason: z.enum(['travel', 'weather', 'fatigue', 'illness', 'schedule']),
-        changes: z.string().min(1).max(500),
-        locked_by_human_coach: z.boolean().optional(),
+        week: z.string().optional().describe('Target week: "current" (default), "next", or any YYYY-MM-DD date in that week'),
+        reason: z.enum(['travel', 'weather', 'fatigue', 'illness', 'schedule']).optional(),
+        changes: z.array(PlanDayOperationSchema).min(1).max(14).optional().describe('Structured day-level operations to apply'),
+        intent: z.string().min(1).max(500).optional().describe('High-level adjustment request resolved by coach rules when changes is omitted'),
+        note: z.string().max(500).optional().describe('Rider’s free-text reason kept in plan history'),
         client_id: z.string().max(120).optional(),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -335,7 +360,7 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
     {
       title: 'Log or Import Rides',
       description:
-        'Log a single ride or bulk-import rides pulled by the chat app from Strava, Garmin, or Intervals.icu (pass activities array for bulk import; automatic deduplication skips rides already saved). Computes primary training load using the best available sensor. Returns a card in hosts that support MCP Apps; its text is then one short next-step line, so do not repeat the card contents in your reply.',
+        'Log a single ride or bulk-import rides pulled by the chat app from Strava, Garmin, or Intervals.icu (pass activities array for bulk import; automatic deduplication skips rides already saved). Computes primary training load using the best available sensor. ' + CARD_TOOL_RULE,
       inputSchema: {
         started_at: z.string().optional(),
         local_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
@@ -370,7 +395,7 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
     {
       title: 'Log Health Measurement',
       description:
-        'Log a health, sleep, nutrition, or body measurement (weight_kg, sleep_hours, hrv_ms, resting_hr_bpm, carbs_g, protein_g, water_l, fatigue_1_10, mood_1_10, soreness_1_10, or custom). Converts lb to kg automatically. Returns a card in hosts that support MCP Apps; its text is then one short next-step line, so do not repeat the card contents in your reply.',
+        'Log a health, sleep, nutrition, or body measurement (weight_kg, sleep_hours, hrv_ms, resting_hr_bpm, carbs_g, protein_g, water_l, fatigue_1_10, mood_1_10, soreness_1_10, or custom). Converts lb to kg automatically. ' + CARD_TOOL_RULE,
       inputSchema: {
         type_code: z.string().min(1).max(64),
         value: z.number().optional(),
@@ -397,7 +422,7 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
     {
       title: 'Coaching & Email Preferences',
       description:
-        'Configure morning brief time, email fallback enabled/delay, weekly insight email, timezone, or pause coaching nudges until a date. Returns a card in hosts that support MCP Apps; its text is then one short next-step line, so do not repeat the card contents in your reply.',
+        'Configure morning brief time, email fallback enabled/delay, weekly insight email, timezone, or pause coaching nudges until a date. ' + CARD_TOOL_RULE,
       inputSchema: {
         brief_time_local: z.string().regex(/^\d{2}:\d{2}$/).optional(),
         email_fallback_enabled: z.boolean().optional(),
@@ -419,7 +444,7 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
     {
       title: 'Ride Data Sources',
       description:
-        'Check ride data sources or guide pulling rides from Strava, Garmin Connect, or Intervals.icu via the rider’s hosted chat app (zero passwords or API keys held by Pedal Crew). Returns a card in hosts that support MCP Apps; its text is then one short next-step line, so do not repeat the card contents in your reply.',
+        'Check ride data sources or guide pulling rides from Strava, Garmin Connect, or Intervals.icu via the rider’s hosted chat app (zero passwords or API keys held by Pedal Crew). ' + CARD_TOOL_RULE,
       inputSchema: {
         provider: z.enum(['strava', 'garmin', 'intervals_icu', 'withings', 'whoop', 'oura']),
         action: z.enum(['status', 'start', 'revoke']),
@@ -436,7 +461,7 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
     {
       title: 'Export Ride FIT File',
       description:
-        'Generate a valid binary Garmin .FIT file with a 1-hour signed download URL and a Strava upload Action Handoff (next_actions) so the rider’s hosted chat app can upload it for them. Returns a card in hosts that support MCP Apps; its text is then one short next-step line, so do not repeat the card contents in your reply.',
+        'Generate a valid binary Garmin .FIT file with a 1-hour signed download URL and a Strava upload Action Handoff (next_actions) so the rider’s hosted chat app can upload it for them. ' + CARD_TOOL_RULE,
       inputSchema: {
         activity_id: z.string().min(1),
         format: z.enum(['fit']).optional(),
@@ -455,7 +480,7 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
     {
       title: 'Export My Data',
       description:
-        'Generate an owner-only 24-hour signed ZIP archive containing JSON and CSV exports of all your Pedal Crew data. Returns a card in hosts that support MCP Apps; its text is then one short next-step line, so do not repeat the card contents in your reply.',
+        'Generate an owner-only 24-hour signed ZIP archive containing JSON and CSV exports of all your Pedal Crew data. ' + CARD_TOOL_RULE,
       inputSchema: { format: z.enum(['zip']).optional() },
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
@@ -469,7 +494,7 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
     {
       title: 'Delete My Data',
       description:
-        'Two-step account deletion. Call with confirm: false first to preview what will be deleted and offer export_my_data; confirm: true permanently deletes cloud data and auth login. Returns a card in hosts that support MCP Apps; its text is then one short next-step line, so do not repeat the card contents in your reply.',
+        'Two-step account deletion. Call with confirm: false first to preview what will be deleted and offer export_my_data; confirm: true permanently deletes cloud data and auth login. ' + CARD_TOOL_RULE,
       inputSchema: { confirm: z.boolean() },
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
     },
@@ -484,7 +509,7 @@ const PEDAL_CREW_INSTRUCTIONS = [
   'Push + Pull Daily Routine: Hosted chat apps can run scheduled/recurring tasks (Grok Bot routines, ChatGPT Tasks, Claude scheduled tasks). At the end of onboarding (when the "All set" card returns structuredContent.recommended_routine), ask the rider if they want you to set up that daily morning routine. With their OK, create the recurring task at recommended_routine.schedule using recommended_routine.prompt verbatim so each morning you pull yesterday’s rides (if they have Strava/Garmin/Intervals.icu logins in their chat app), log them via log_activity, call get_today_brief, and message them the brief. Pedal Crew also sends daily emails as an additional push channel.',
   'Ride Sources (Zero Passwords / Zero API Keys): Pedal Crew NEVER holds passwords or asks riders to paste API keys into a web page. Never tell a rider "Pedal Crew can’t connect to Strava or Garmin" as a dead end. If you (the hosted chat assistant) can browse with the rider’s own logins, offer to sign in to Strava, Garmin Connect, or Intervals.icu on their behalf (they approve sign-in in their chat app), read their recent rides, and bulk-import them into Pedal Crew via log_activity({ activities: [...] }) — duplicates are skipped automatically. Otherwise, the rider can log rides directly in chat.',
   'Lazy-ask for city: do not ask where the rider lives during onboarding. Only when they ask for local rides near them, call find_local_rides; if their city is missing, it asks once with the reason and saves it when they answer.',
-  'MCP App Cards: tools return an interactive MCP App card that speaks for itself. Do not say "Here is what Pedal Crew sent back", do not quote the card, and do not repeat the card contents in bullets, tables, or prose. Reply with at most the single short next-step line from the tool result. If a host cannot render cards, use structuredContent.fallback_text.',
+  'MCP App Cards: When a tool returns a card, the card IS the answer. Never say "Here is what Pedal Crew sent back", never list days, numbers, or fields from the card in bullets, tables, or prose, and never add duplicate option chips or suggested follow-up replies (the card’s own buttons are the single place for choices). Reply with at most one short sentence that adds something new, such as a brief coaching tip.',
 ].join(' ');
 
 const rawMcpHandler = createMcpHandler(
