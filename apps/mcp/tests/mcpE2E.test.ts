@@ -19,6 +19,9 @@ async function createConnectedTestMcp() {
   return { client, server, store };
 }
 
+const RELAY_PREFIX =
+  "If the Pedal Crew card rendered above, don't restate it. If no card is visible (e.g. scheduled task), summarize this for the rider:";
+
 describe('End-to-end MCP server over JSON-RPC (all 15 tools + 11+ ui:// views)', () => {
   it('registers all 15 tools and all ui://pedalcrew/* resources and exercises every tool end-to-end', async () => {
     const { client } = await createConnectedTestMcp();
@@ -129,12 +132,13 @@ describe('End-to-end MCP server over JSON-RPC (all 15 tools + 11+ ui:// views)',
 
     // 6. get_today_brief
     const brief = await client.callTool({ name: 'get_today_brief', arguments: { date: '2026-12-31' } });
-    expect((brief.content as Array<{ text: string }>)[0].text).toContain('Shown to the rider in the Pedal Crew');
+    expect((brief.content as Array<{ text: string }>)[0].text).toContain(RELAY_PREFIX);
+    expect((brief.content as Array<{ text: string }>)[0].text).toContain('Eastside Loop');
     expect((brief._meta as { fallback_text: string }).fallback_text).toContain('Eastside Loop');
 
     // 7. get_progress
     const prog = await client.callTool({ name: 'get_progress', arguments: { scope: 'goals' } });
-    expect((prog.content as Array<{ text: string }>)[0].text).toContain('Shown to the rider in the Pedal Crew');
+    expect((prog.content as Array<{ text: string }>)[0].text).toContain(RELAY_PREFIX);
     expect((prog._meta as { fallback_text: string }).fallback_text).toContain('1 rides');
 
     // 8. query_data — no-power rider asks for peak 250W -> no_power_data + friendly suggestion
@@ -153,7 +157,8 @@ describe('End-to-end MCP server over JSON-RPC (all 15 tools + 11+ ui:// views)',
 
     // 9. get_plan, add_event (with next_actions registration handoff), adjust_plan
     const plan = await client.callTool({ name: 'get_plan', arguments: { week: '2026-05-04' } });
-    expect((plan.content as Array<{ text: string }>)[0].text).toContain("Shown to the rider in the Pedal Crew card above: this week's plan");
+    expect((plan.content as Array<{ text: string }>)[0].text).toContain(RELAY_PREFIX);
+    expect((plan.content as Array<{ text: string }>)[0].text).toContain('Week of 2026-05-04');
     expect((plan._meta as { fallback_text: string }).fallback_text).toContain('Week of 2026-05-04');
 
     const ev = await client.callTool({
@@ -180,7 +185,8 @@ describe('End-to-end MCP server over JSON-RPC (all 15 tools + 11+ ui:// views)',
         note: 'Swap Tuesday and Wednesday due to rain',
       },
     });
-    expect((adj.content as Array<{ text: string }>)[0].text).toContain('Shown to the rider in the Pedal Crew card above: updated week plan');
+    expect((adj.content as Array<{ text: string }>)[0].text).toContain(RELAY_PREFIX);
+    expect((adj.content as Array<{ text: string }>)[0].text).toContain('Updated week of');
     expect((adj._meta as { fallback_text: string }).fallback_text).toContain('Updated week of');
 
     // 10. connect_source
@@ -240,8 +246,16 @@ describe('Card results do not repeat card data in text content', () => {
       expect(meta?.view_slug, call.name).toBeTruthy();
       expect((res.structuredContent as { fallback_text?: string }).fallback_text, call.name).toBeUndefined();
       expect((res.structuredContent as { view_slug?: string }).view_slug, call.name).toBeUndefined();
-      expect(text, call.name).toContain('Shown to the rider in the Pedal Crew');
-      expect(text, call.name).toContain("Don't list or restate it.");
+      const isRead = ['get_today_brief', 'get_progress', 'get_plan', 'adjust_plan'].includes(call.name);
+      if (isRead) {
+        // Read tools carry a compact summary so scheduled runs with no card can relay it.
+        expect(text, call.name).toContain(RELAY_PREFIX);
+        const summary = text.slice(text.indexOf(RELAY_PREFIX) + RELAY_PREFIX.length).trim();
+        expect(summary.length, call.name).toBeGreaterThan(10);
+      } else {
+        expect(text, call.name).toContain('Shown to the rider in the Pedal Crew');
+        expect(text, call.name).toContain("Don't list or restate it.");
+      }
       expect(text, call.name).not.toBe(meta?.fallback_text);
       expect(text.split('\n'), call.name).toHaveLength(1);
       expect(text, call.name).not.toMatch(/^- /m);
@@ -271,7 +285,8 @@ describe('Card results do not repeat card data in text content', () => {
       },
     });
     expect(chart._meta).toMatchObject({ ui: { resourceUri: 'ui://pedalcrew/metric-trends' } });
-    expect(textOf(chart)).toContain('Shown to the rider in the Pedal Crew');
+    expect(textOf(chart)).toContain(RELAY_PREFIX);
+    expect(textOf(chart)).toContain('Buckets:');
     expect((chart._meta as { fallback_text: string }).fallback_text).toContain('Buckets:');
   });
 
@@ -504,7 +519,8 @@ describe('Card results do not repeat card data in text content', () => {
     });
 
     const before = await client.callTool({ name: 'get_plan', arguments: { week: 'next' } });
-    expect((before.structuredContent as Record<string, unknown>).days).toBeUndefined();
+    // Read tools expose compact day facts to the model so no-card runs can relay the plan.
+    expect((before.structuredContent as { days: unknown[] }).days).toHaveLength(7);
     const beforePlan = (before._meta as Record<string, unknown>)['pedalcrew/view'] as {
       week_start: string;
       target_hours: number;
@@ -543,7 +559,8 @@ describe('Card results do not repeat card data in text content', () => {
     expect(adjSc.plan.days[6].target_duration_min).toBe(0);
     expect(adjSc.plan.days[5].target_duration_min).toBe(100);
     expect(adjSc.changed_dates).toEqual([beforePlan.days[6].local_date]);
-    expect(textOf(adj)).toContain('Shown to the rider in the Pedal Crew card above: updated week plan');
+    expect(textOf(adj)).toContain(RELAY_PREFIX);
+    expect(textOf(adj)).toContain('Updated week of');
 
     // Re-fetching get_plan must show the persisted updated days and total
     const after = await client.callTool({ name: 'get_plan', arguments: { week: 'next' } });
@@ -606,5 +623,81 @@ describe('Card results do not repeat card data in text content', () => {
     expect(planModel).not.toContain('workout_type');
     expect(planModel).not.toContain('target_duration_min');
     expect((plan._meta as Record<string, unknown>)['pedalcrew/view']).toBeTruthy();
+  });
+});
+
+describe('Read tools are relayable when no card is shown (scheduled routines, pushes)', () => {
+  const textOf = (r: unknown) => ((r as { content?: Array<{ text: string }> }).content ?? [])[0]?.text ?? '';
+
+  it('daily brief and week plan return non-empty model-readable content', async () => {
+    const { client } = await createConnectedTestMcp();
+    await client.callTool({
+      name: 'set_profile',
+      arguments: { onboarding_step: 'complete', weekly_hours_target: 5, goal_title: 'First 50-mile ride', client_id: 'relay-1' },
+    });
+
+    const brief = await client.callTool({ name: 'get_today_brief', arguments: {} });
+    const briefText = textOf(brief);
+    expect(briefText).toContain("If the Pedal Crew card rendered above, don't restate it.");
+    expect(briefText).toContain('If no card is visible (e.g. scheduled task), summarize this for the rider:');
+    expect(briefText).toMatch(/Today \(\d{4}-\d{2}-\d{2}\): .+\(\d+ min\)/);
+    expect(briefText).toContain('Fuel & sleep:');
+    const briefSc = brief.structuredContent as {
+      summary: string;
+      today_workout: { workout: string; duration_min: number } | null;
+      fuel_cue: string | null;
+      sleep_cue: string | null;
+    };
+    expect(briefSc.summary.length).toBeGreaterThan(20);
+    expect(briefSc.today_workout?.workout).toBeTruthy();
+    expect(typeof briefSc.today_workout?.duration_min).toBe('number');
+    expect(briefSc.fuel_cue).toBeTruthy();
+    expect(briefSc.sleep_cue).toBeTruthy();
+
+    const plan = await client.callTool({ name: 'get_plan', arguments: {} });
+    const planText = textOf(plan);
+    expect(planText).toContain('If no card is visible (e.g. scheduled task), summarize this for the rider:');
+    expect(planText).toContain('Week of ');
+    const planSc = plan.structuredContent as { summary: string; days: Array<{ date: string; workout: string }> };
+    expect(planSc.summary.length).toBeGreaterThan(20);
+    expect(planSc.days).toHaveLength(7);
+    expect(planSc.days.every((d) => d.workout && d.date)).toBe(true);
+  });
+
+  it('a rider who finished Quick Setup with no saved plan gets a generated, saved plan', async () => {
+    const { client, store } = await createConnectedTestMcp();
+    await client.callTool({
+      name: 'set_profile',
+      arguments: { onboarding_step: 'complete', weekly_hours_target: 5, client_id: 'relay-2' },
+    });
+    const brief = await client.callTool({ name: 'get_today_brief', arguments: {} });
+    expect(textOf(brief)).toMatch(/Today \(\d{4}-\d{2}-\d{2}\)/);
+    const profile = await store.getProfile();
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: profile.timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    const d = new Date(today + 'T12:00:00Z');
+    const dow = (d.getUTCDay() + 6) % 7;
+    d.setUTCDate(d.getUTCDate() - dow);
+    const saved = await store.getTrainingPlan(d.toISOString().slice(0, 10));
+    expect(saved?.days.length).toBe(7);
+  });
+
+  it('a brand-new rider still gets the Welcome card, plus a readable starter brief', async () => {
+    const { client } = await createConnectedTestMcp();
+    const brief = await client.callTool({ name: 'get_today_brief', arguments: {} });
+    expect(brief._meta).toMatchObject({ ui: { resourceUri: 'ui://pedalcrew/welcome' } });
+    expect(textOf(brief)).toContain('If no card is visible');
+    expect(textOf(brief)).toMatch(/Today \(\d{4}-\d{2}-\d{2}\)/);
+    expect((brief.structuredContent as { summary: string }).summary).toContain('Setup isn’t finished yet');
+  });
+
+  it('the All set routine prompt tells the assistant to relay the brief in plain text', async () => {
+    const { client } = await createConnectedTestMcp();
+    const done = await client.callTool({
+      name: 'set_profile',
+      arguments: { onboarding_step: 'complete', weekly_hours_target: 5, client_id: 'relay-3' },
+    });
+    const routine = (done.structuredContent as { recommended_routine?: { prompt: string } }).recommended_routine;
+    expect(routine?.prompt).toContain('in plain text');
+    expect(routine?.prompt).toContain('Scheduled runs usually show no card');
   });
 });

@@ -41,6 +41,12 @@ export interface ToolOutput<T = Record<string, unknown>> {
    * appended after the card no-repeat directive. Keep empty for pure display cards.
    */
   cardText?: string;
+  /**
+   * Read tools (daily brief, week plan, progress, trends, local rides, sources): the model must be able
+   * to relay the answer when no card is on screen (scheduled routines, email/SMS pushes, hosts without
+   * MCP Apps). The text then carries a compact summary, and structuredContent keeps the key facts.
+   */
+  relaySummary?: boolean;
 }
 
 function todayIsoInTz(tz: string): string {
@@ -59,7 +65,23 @@ export const DEFAULT_CARD_TEXT =
 const CARD_NO_REPEAT_DIRECTIVE =
   "Don't list or restate it. Reply with at most one short sentence, and don't offer extra options or reply chips; the card has the actions.";
 
+export const RELAY_CARD_SHOWN_PREFIX = "If the Pedal Crew card rendered above, don't restate it.";
+export const RELAY_NO_CARD_PREFIX =
+  'If no card is visible (e.g. scheduled task), summarize this for the rider:';
+
+function compactSummary(text: string): string {
+  return text
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .join(' | ');
+}
+
 function buildCardToolText(out: ToolOutput, viewTitle: string): string {
+  if (out.relaySummary) {
+    const summary = compactSummary(out.text) || out.cardSummary || viewTitle;
+    return RELAY_CARD_SHOWN_PREFIX + ' ' + RELAY_NO_CARD_PREFIX + ' ' + summary;
+  }
   const shown = out.cardSummary
     ? `Shown to the rider in the Pedal Crew card above: ${out.cardSummary}.`
     : `Shown to the rider in the Pedal Crew "${viewTitle}" card above.`;
@@ -239,6 +261,79 @@ function buildModelStructuredContent(
   }
 }
 
+type AnyRec = Record<string, unknown>;
+const asRec = (v: unknown): AnyRec | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as AnyRec) : null);
+
+function compactDay(d: unknown): AnyRec | null {
+  const day = asRec(d);
+  if (!day) return null;
+  return {
+    date: day.local_date,
+    workout: day.workout_title,
+    type: day.workout_type,
+    duration_min: day.target_duration_min,
+    fuel_day_type: day.fuel_day_type,
+    ...(day.notes ? { notes: day.notes } : {}),
+  };
+}
+
+/** Compact key facts for read tools, kept in model-visible structuredContent. */
+function relayFacts(slug: McpViewSlug, sc: AnyRec): AnyRec {
+  switch (slug) {
+    case 'today-brief': {
+      const fuel = asRec(sc.fuel_cue);
+      const y = Array.isArray(sc.yesterday_activities) ? sc.yesterday_activities : [];
+      const goals = Array.isArray(sc.active_goals) ? sc.active_goals : [];
+      return {
+        today_workout: compactDay(sc.planned_session),
+        fuel_cue: fuel?.summary ?? null,
+        sleep_cue: fuel?.sleep_cue ?? null,
+        yesterday_rides: y.map((a) => {
+          const r = asRec(a) ?? {};
+          return { title: r.title ?? 'Ride', duration_s: r.duration_s, distance_m: r.distance_m ?? null };
+        }),
+        active_goals: goals.map((g) => (asRec(g) ?? {}).title),
+      };
+    }
+    case 'week-plan': {
+      const plan = asRec(sc.plan) ?? sc;
+      const days = Array.isArray(plan.days) ? plan.days : [];
+      return {
+        ...(sc.today ? { today: sc.today } : {}),
+        week_start: plan.week_start,
+        target_hours: plan.target_hours,
+        week_summary: plan.summary,
+        days: days.map(compactDay).filter(Boolean),
+      };
+    }
+    case 'goal-dashboard':
+    case 'goal-conflict':
+      return {
+        ...(Array.isArray(sc.goals) ? { goals: sc.goals.map((g) => (asRec(g) ?? {}).title) } : {}),
+        ...(Array.isArray(sc.conflicts) ? { conflicts: sc.conflicts.map((c) => (asRec(c) ?? {}).message) } : {}),
+        ...(sc.ride_count != null ? { ride_count: sc.ride_count, total_duration_s: sc.total_duration_s } : {}),
+      };
+    case 'metric-trends':
+      return {
+        ...(sc.summary ? { query_summary: sc.summary } : {}),
+        ...(sc.coach_hint ? { coach_hint: sc.coach_hint } : {}),
+      };
+    case 'local-rides':
+      // Ride list stays out of structuredContent; the summary text carries the rides.
+      return {};
+    case 'sources-status':
+      return Array.isArray(sc.connections)
+        ? { connections: sc.connections.map((c) => { const x = asRec(c) ?? {}; return { provider: x.provider, status: x.status }; }) }
+        : {};
+    case 'activity-logged': {
+      const latest = asRec(sc.latest_activity);
+      return latest ? { latest_activity: { date: latest.local_date, title: latest.title ?? 'Ride', duration_s: latest.duration_s } } : {};
+    }
+    default:
+      return {};
+  }
+}
+
 /**
  * Shapes a tool result for MCP, attaching SEP-1865 MCP Apps metadata when a view is present.
  *
@@ -263,7 +358,14 @@ export function formatToolResult(out: ToolOutput) {
       },
     ],
     structuredContent: viewDef
-      ? buildModelStructuredContent(viewDef.slug, out.structuredContent, out.next_actions)
+      ? out.relaySummary
+        ? {
+            ...buildModelStructuredContent(viewDef.slug, out.structuredContent, out.next_actions),
+            // Key facts stay model-readable so routines and pushes with no card can relay them.
+            summary: compactSummary(out.text),
+            ...relayFacts(viewDef.slug, out.structuredContent),
+          }
+        : buildModelStructuredContent(viewDef.slug, out.structuredContent, out.next_actions)
       : fullViewPayload,
     ...(viewDef
       ? {
@@ -521,7 +623,7 @@ export function buildRecommendedRoutine(timezone = 'America/Los_Angeles', briefT
     schedule: `Daily at ${briefTimeLocal} (${timezone})`,
     brief_time_local: briefTimeLocal,
     timezone,
-    prompt: `Every morning at ${briefTimeLocal} (${timezone}): (1) If I have a ${providerLabel} login saved in my chat app, sign in and check for yesterday’s rides, then log any new rides into Pedal Crew using log_activity (bulk import dedupes automatically). If sign-in fails or needs approval, skip syncing and note it in one short line. (2) Call Pedal Crew get_today_brief and message me with today’s brief (yesterday’s summary, today’s workout, and any question Pedal Crew wants answered).`,
+    prompt: `Every morning at ${briefTimeLocal} (${timezone}): (1) If I have a ${providerLabel} login saved in my chat app, sign in and check for yesterday’s rides, then log any new rides into Pedal Crew using log_activity (bulk import dedupes automatically). If sign-in fails or needs approval, skip syncing and note it in one short line. (2) Call Pedal Crew get_today_brief and message me with today’s brief in plain text (yesterday’s summary, today’s workout with duration, the fueling and sleep cue, and any question Pedal Crew wants answered). Scheduled runs usually show no card, so use the summary in the tool result text; if the result has no brief because setup isn’t finished, tell me in one short line what to finish.`,
     on_signin_failure: 'Skip ride import, still call get_today_brief, and mention in one short line that sign-in needs attention so the rider can re-approve when convenient.',
     email_push_note: 'Pedal Crew also sends daily morning emails as an additional push channel (adjustable via set_preferences).',
   };
@@ -1106,6 +1208,7 @@ export async function runShowLocalRides(
 
   return {
     view: 'local-rides',
+    relaySummary: true,
     cardSummary:
       accepted.length > 0
         ? `${accepted.length} upcoming local ${accepted.length === 1 ? 'ride' : 'rides'} near ${city} (${windowLabel})`
@@ -1144,7 +1247,11 @@ export async function runGetTodayBrief(store: PedalCrewStore, input: { date?: st
 
   const today = input.date ?? todayIsoInTz(profile.timezone);
   const weekStart = isoWeekStart(today);
-  const plan = (await store.getTrainingPlan(weekStart)) ?? generateWeeklyPlan(profile, weekStart, events);
+  let plan = await store.getTrainingPlan(weekStart);
+  if (!plan || !plan.days || plan.days.length === 0) {
+    // No saved week yet (e.g. first brief after Quick Setup): generate and save it so the brief is never empty.
+    plan = await store.saveTrainingPlan(generateWeeklyPlan(profile, weekStart, events));
+  }
   const todayPlan = plan.days.find((d) => d.local_date === today) ?? plan.days[0];
   const fuelCue = getDayTypeFuelCue(todayPlan?.fuel_day_type ?? 'easy', profile.weight_kg, profile.sex);
   const maxHrInfo = resolveMaxHrBpm(profile);
@@ -1156,7 +1263,26 @@ export async function runGetTodayBrief(store: PedalCrewStore, input: { date?: st
   const yesterdayActivities = activities.filter((a) => a.local_date === yesterdayIso);
   const activeGoals = goals.filter((g) => g.status === 'active');
   if (!profile.onboarding_completed_at && activeGoals.length === 0 && activities.length === 0) {
-    return runGetOnboarding(store, { step: 'welcome' });
+    // Brand-new rider: keep showing the Welcome card, but make the result readable when no card is
+    // on screen (e.g. a scheduled routine) by including a starter brief from default settings.
+    const welcome = await runGetOnboarding(store, { step: 'welcome' });
+    const starterPlan = plan.days.find((d) => d.local_date === today) ?? plan.days[0];
+    return {
+      ...welcome,
+      relaySummary: true,
+      text: [
+        'Setup isn’t finished yet. Show the Welcome card, or if no card is visible, share this starter brief and invite the rider to finish Quick Setup (get_onboarding step "questions").',
+        `Today (${today}): ${starterPlan?.workout_title ?? 'Easy Ride'} (${starterPlan?.target_duration_min ?? 0} min)`,
+        `Fuel & sleep: ${fuelCue.summary} ${fuelCue.sleep_cue}`,
+      ].join('\n'),
+      structuredContent: {
+        ...welcome.structuredContent,
+        date: today,
+        planned_session: starterPlan ?? null,
+        fuel_cue: fuelCue,
+        setup_pending: true,
+      },
+    };
   }
 
   const yesterdayText =
@@ -1180,6 +1306,7 @@ export async function runGetTodayBrief(store: PedalCrewStore, input: { date?: st
 
   return {
     view: 'today-brief',
+    relaySummary: true,
     cardText: 'Here is today’s brief. Tell me if anything changed, like how you feel or your plans.',
     text,
     structuredContent: {
@@ -1223,6 +1350,7 @@ export async function runGetProgress(
         : 'No conflicts detected across your active goals.';
     return {
       view: 'goal-conflict',
+      relaySummary: true,
       cardText:
         conflicts.length > 0
           ? 'Your goals have a conflict, shown on the card. Want to adjust one of them?'
@@ -1239,6 +1367,7 @@ export async function runGetProgress(
       : 'No activities logged yet.';
     return {
       view: 'activity-logged',
+      relaySummary: true,
       cardText: latest
         ? 'Here is your latest ride. Want to add notes or log another?'
         : 'No rides logged yet. Tell me about a recent ride and I’ll log it.',
@@ -1258,6 +1387,7 @@ export async function runGetProgress(
 
   return {
     view: conflicts.length > 0 && scope === 'goals' ? 'goal-dashboard' : 'goal-dashboard',
+    relaySummary: true,
     cardText: 'Here is your progress. Want to dig into a goal or a specific metric?',
     text,
     structuredContent: {
@@ -1324,6 +1454,7 @@ export async function runQueryData(store: PedalCrewStore, input: QueryDataInput)
 
   return {
     view: input.group_by && input.group_by !== 'none' ? 'metric-trends' : undefined,
+    relaySummary: true,
     cardText:
       result.status === 'no_data'
         ? text
@@ -1347,7 +1478,7 @@ export async function runGetPlan(store: PedalCrewStore, input: { week?: string }
   }
   const weekStart = isoWeekStart(targetDate);
   let plan = await store.getTrainingPlan(weekStart);
-  if (!plan) {
+  if (!plan || !plan.days || plan.days.length === 0) {
     plan = await store.saveTrainingPlan(generateWeeklyPlan(profile, weekStart, events));
   }
   const lines = [
@@ -1356,6 +1487,7 @@ export async function runGetPlan(store: PedalCrewStore, input: { week?: string }
   ];
   return {
     view: 'week-plan',
+    relaySummary: true,
     cardSummary: `this week's plan (${plan.target_hours} h, week of ${plan.week_start})`,
     text: lines.join('\n'),
     structuredContent: { ...(plan as unknown as Record<string, unknown>), today },
@@ -1512,6 +1644,7 @@ export async function runAddEvent(
       : [];
     const out: ToolOutput = {
       view: 'week-plan',
+      relaySummary: true,
       cardText: cancelled
         ? `Cancelled “${cancelled.title}”.${cancelled.source_url ? ' If you registered, want help cancelling the registration too?' : ''}`
         : 'I couldn’t find that event. Which event did you mean?',
@@ -1553,6 +1686,7 @@ export async function runAddEvent(
 
   const out: ToolOutput = {
     view: 'week-plan',
+    relaySummary: true,
     cardText: `Added “${saved.title}” to your plan.${saved.source_url ? ' Want help registering?' : ' Looks right, or tell me what to change.'}`,
     text: `Added "${saved.title}" on ${saved.event_date} (priority ${saved.priority}). Updated the week of ${weekStart} with a pre-event openers day and scheduled your day-before brief.${saved.source_url ? ` Registration link: ${saved.source_url}` : ''}`,
     structuredContent: { event: saved, plan: updatedPlan },
@@ -1677,6 +1811,7 @@ export async function runAdjustPlan(
     const altText = res.alternatives.length > 0 ? ` Alternative: ${res.alternatives[0]}` : '';
     return {
       view: 'week-plan',
+      relaySummary: true,
       cardSummary: `unchanged week plan (${plan.target_hours} h) — ${res.reason}`,
       cardText: `Tell the rider why it wasn't changed (${res.reason})${altText ? ' and mention: ' + res.alternatives[0] : ''}.`,
       text: `Could not adjust week of ${weekStart}: ${res.reason}${altText}`,
@@ -1700,6 +1835,7 @@ export async function runAdjustPlan(
 
   const out: ToolOutput = {
     view: 'week-plan',
+    relaySummary: true,
     cardSummary: `updated week plan (${res.change_summary})`,
     text: lines.join('\n'),
     structuredContent: {
