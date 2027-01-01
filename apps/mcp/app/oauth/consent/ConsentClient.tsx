@@ -1,18 +1,114 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { createClient } from '@supabase/supabase-js';
 import { BRAND } from '@pedalcrew/coach-core';
+import {
+  consentReturnUrl,
+  readOAuthReturnError,
+  type SocialProvider,
+  type SocialProviderAvailability,
+} from '@/lib/oauth/providers';
 
 interface AuthDetails {
   authorizationId: string;
   clientName: string;
   redirectHost: string;
+  loopback: boolean;
   scopes: string[];
 }
 
-export function ConsentClient() {
+const COLORS = {
+  card: '#131c26',
+  border: '#243242',
+  inset: '#0b1117',
+  text: '#f0f4f8',
+  muted: '#94a3b8',
+  faint: '#64748b',
+  green: '#22c55e',
+  red: '#f87171',
+};
+
+const cardStyle: CSSProperties = {
+  background: COLORS.card,
+  border: `1px solid ${COLORS.border}`,
+  borderRadius: 16,
+  padding: '32px 28px',
+  maxWidth: 440,
+  margin: '24px auto 0',
+};
+
+const eyebrowStyle: CSSProperties = {
+  color: COLORS.green,
+  fontWeight: 700,
+  fontSize: 12,
+  letterSpacing: '0.14em',
+  textTransform: 'uppercase',
+  margin: 0,
+};
+
+const providerButtonStyle: CSSProperties = {
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  gap: 10,
+  width: '100%',
+  padding: '13px 18px',
+  borderRadius: 10,
+  border: '1px solid #d1d5db',
+  background: '#ffffff',
+  color: '#111827',
+  fontSize: 15,
+  fontWeight: 600,
+  cursor: 'pointer',
+};
+
+function GoogleG() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
+      <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
+      <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
+      <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
+      <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
+    </svg>
+  );
+}
+
+function AppleLogo() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="#111827">
+      <path d="M16.37 12.78c-.03-2.6 2.12-3.85 2.22-3.91-1.21-1.77-3.09-2.01-3.76-2.04-1.6-.16-3.12.94-3.93.94-.81 0-2.06-.92-3.39-.89-1.74.03-3.35 1.01-4.25 2.57-1.81 3.14-.46 7.79 1.3 10.34.86 1.25 1.89 2.65 3.24 2.6 1.3-.05 1.79-.84 3.36-.84 1.57 0 2.01.84 3.39.81 1.4-.02 2.29-1.27 3.14-2.53.99-1.45 1.4-2.85 1.42-2.92-.03-.01-2.72-1.04-2.74-4.13zM13.8 5.2c.72-.87 1.2-2.08 1.07-3.28-1.03.04-2.28.69-3.02 1.56-.66.77-1.24 2-1.08 3.18 1.15.09 2.32-.58 3.03-1.46z" />
+    </svg>
+  );
+}
+
+function Brand() {
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 18 }}>
+      <span
+        aria-hidden="true"
+        style={{
+          width: 32,
+          height: 32,
+          borderRadius: 9,
+          background: COLORS.green,
+          color: '#052e16',
+          display: 'inline-flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          fontWeight: 800,
+          fontSize: 15,
+        }}
+      >
+        PC
+      </span>
+      <p style={eyebrowStyle}>{BRAND.name}</p>
+    </div>
+  );
+}
+
+export function ConsentClient({ providers }: { providers: SocialProviderAvailability }) {
   const params = useSearchParams();
   const authorizationId = (params.get('authorization_id') ?? '').trim();
 
@@ -25,19 +121,15 @@ export function ConsentClient() {
 
   const [loading, setLoading] = useState(true);
   const [userEmail, setUserEmail] = useState<string | null>(null);
+  const [signedIn, setSignedIn] = useState(false);
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [details, setDetails] = useState<AuthDetails | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
-  // Inline sign-in state
-  const [emailInput, setEmailInput] = useState('');
-  const [passwordInput, setPasswordInput] = useState('');
-  const [magicSent, setMagicSent] = useState(false);
-
-  async function loadConsentState() {
+  const loadConsentState = useCallback(async () => {
     if (!supabase) {
-      setError('Supabase client is not configured.');
+      setError('Sign-in is not configured on this deploy, so chat apps cannot be connected.');
       setLoading(false);
       return;
     }
@@ -46,10 +138,10 @@ export function ConsentClient() {
       return;
     }
     setLoading(true);
-    setError(null);
     const { data: sessData } = await supabase.auth.getSession();
     const session = sessData.session;
     if (!session?.user) {
+      setSignedIn(false);
       setUserEmail(null);
       setAccessToken(null);
       setDetails(null);
@@ -57,12 +149,13 @@ export function ConsentClient() {
       return;
     }
 
+    setSignedIn(true);
     setUserEmail(session.user.email ?? null);
     setAccessToken(session.access_token);
 
     const { data, error: oauthErr } = await supabase.auth.oauth.getAuthorizationDetails(authorizationId);
     if (oauthErr || !data) {
-      setError(oauthErr?.message || 'Could not load authorization request. It may have expired.');
+      setError('This connection request is missing or has expired. Start again from the chat app.');
       setLoading(false);
       return;
     }
@@ -75,8 +168,11 @@ export function ConsentClient() {
     const clientObj = 'client' in data && data.client ? data.client : null;
     const redirectUri = 'redirect_uri' in data && typeof data.redirect_uri === 'string' ? data.redirect_uri : '';
     let redirectHost = redirectUri;
+    let loopback = false;
     try {
-      redirectHost = new URL(redirectUri).host;
+      const u = new URL(redirectUri);
+      redirectHost = u.host;
+      loopback = u.hostname === 'localhost' || u.hostname === '127.0.0.1';
     } catch {
       // keep raw
     }
@@ -84,49 +180,50 @@ export function ConsentClient() {
 
     setDetails({
       authorizationId,
-      clientName: clientObj?.name || 'Chat Assistant',
+      clientName: clientObj?.name || 'your chat app',
       redirectHost,
+      loopback,
       scopes: rawScope ? rawScope.split(/\s+/).filter(Boolean) : ['openid', 'profile', 'email'],
     });
     setLoading(false);
-  }
-
-  useEffect(() => {
-    void loadConsentState();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authorizationId, supabase]);
 
-  async function handlePasswordSignIn(e: React.FormEvent) {
-    e.preventDefault();
+  useEffect(() => {
+    const returnError = readOAuthReturnError(window.location.search, window.location.hash);
+    if (returnError) setError(returnError);
+    void loadConsentState();
     if (!supabase) return;
-    setBusy('signin');
-    setError(null);
-    const { error: signErr } = await supabase.auth.signInWithPassword({
-      email: emailInput.trim(),
-      password: passwordInput,
+    const { data: sub } = supabase.auth.onAuthStateChange((event) => {
+      if (event === 'SIGNED_IN' || event === 'SIGNED_OUT') void loadConsentState();
     });
-    setBusy(null);
-    if (signErr) {
-      setError(signErr.message);
-      return;
+    return () => sub.subscription.unsubscribe();
+  }, [loadConsentState, supabase]);
+
+  async function continueWith(provider: SocialProvider) {
+    if (!supabase) return;
+    setBusy(provider);
+    setError(null);
+    const { error: oauthErr } = await supabase.auth.signInWithOAuth({
+      provider,
+      options: {
+        redirectTo: consentReturnUrl(window.location.origin, authorizationId),
+        ...(provider === 'google' ? { queryParams: { prompt: 'select_account' } } : {}),
+      },
+    });
+    if (oauthErr) {
+      setBusy(null);
+      setError(`${provider === 'apple' ? 'Apple' : 'Google'} sign-in could not start. Please try again.`);
     }
-    await loadConsentState();
   }
 
-  async function handleMagicLink() {
-    if (!supabase || !emailInput.trim()) return;
-    setBusy('magic');
-    setError(null);
-    const { error: otpErr } = await supabase.auth.signInWithOtp({
-      email: emailInput.trim(),
-      options: { emailRedirectTo: window.location.href },
-    });
+  async function switchAccount() {
+    if (!supabase) return;
+    setBusy('switch');
+    await supabase.auth.signOut();
     setBusy(null);
-    if (otpErr) {
-      setError(otpErr.message);
-      return;
-    }
-    setMagicSent(true);
+    setDetails(null);
+    setError(null);
+    await loadConsentState();
   }
 
   async function decide(decision: 'approve' | 'deny') {
@@ -159,20 +256,13 @@ export function ConsentClient() {
     window.location.assign(res.data.redirect_url);
   }
 
-  const cardStyle = {
-    background: '#131c26',
-    border: '1px solid #243242',
-    borderRadius: 12,
-    padding: 24,
-  };
-
   if (!authorizationId) {
     return (
       <div style={cardStyle}>
-        <p style={{ color: '#22c55e', fontWeight: 700, fontSize: 12, textTransform: 'uppercase' }}>{BRAND.name} OAuth 2.1</p>
-        <h1 style={{ marginTop: 6 }}>Connect your chat assistant</h1>
-        <p style={{ color: '#94a3b8' }}>
-          No authorization request ID was found in this link. Start the connection from Claude, ChatGPT, or Grok Bot using{' '}
+        <Brand />
+        <h1 style={{ margin: '0 0 10px', fontSize: 26 }}>Connect your chat app</h1>
+        <p style={{ color: COLORS.muted, margin: 0 }}>
+          This link is missing its connection request. Start the connection from Claude, ChatGPT, or Grok Bot using{' '}
           <code>https://{BRAND.domain}/api/mcp</code>.
         </p>
       </div>
@@ -180,94 +270,151 @@ export function ConsentClient() {
   }
 
   if (loading) {
-    return <div style={cardStyle}>Loading authorization details…</div>;
-  }
-
-  if (!userEmail) {
     return (
       <div style={cardStyle}>
-        <p style={{ color: '#22c55e', fontWeight: 700, fontSize: 12, textTransform: 'uppercase' }}>{BRAND.name} OAuth 2.1</p>
-        <h1 style={{ marginTop: 6 }}>Sign in to connect</h1>
-        <p style={{ color: '#94a3b8', fontSize: 14 }}>
-          Sign in with your {BRAND.name} / 30/15 Coach account to review and approve this chat connection.
-        </p>
-        {error ? <p style={{ color: '#f87171', fontSize: 13 }}>{error}</p> : null}
-        {magicSent ? (
-          <p style={{ color: '#22c55e', fontSize: 14 }}>Check your email for a sign-in link — it will bring you right back here.</p>
-        ) : (
-          <form onSubmit={handlePasswordSignIn} style={{ display: 'grid', gap: 12, marginTop: 16 }}>
-            <input
-              type="email"
-              required
-              placeholder="you@example.com"
-              value={emailInput}
-              onChange={(e) => setEmailInput(e.target.value)}
-              style={{ padding: 10, borderRadius: 8, border: '1px solid #334155', background: '#0b1117', color: '#f0f4f8' }}
-            />
-            <input
-              type="password"
-              placeholder="Password (or use Magic Link below)"
-              value={passwordInput}
-              onChange={(e) => setPasswordInput(e.target.value)}
-              style={{ padding: 10, borderRadius: 8, border: '1px solid #334155', background: '#0b1117', color: '#f0f4f8' }}
-            />
-            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-              <button
-                type="submit"
-                disabled={busy !== null}
-                style={{ padding: '10px 18px', borderRadius: 8, border: 'none', background: '#22c55e', color: '#052e16', fontWeight: 700, cursor: 'pointer' }}
-              >
-                {busy === 'signin' ? 'Signing in…' : 'Sign in'}
-              </button>
-              <button
-                type="button"
-                disabled={busy !== null || !emailInput.trim()}
-                onClick={() => void handleMagicLink()}
-                style={{ padding: '10px 18px', borderRadius: 8, border: '1px solid #334155', background: 'transparent', color: '#e2e8f0', cursor: 'pointer' }}
-              >
-                {busy === 'magic' ? 'Sending…' : 'Email me a sign-in link'}
-              </button>
-            </div>
-          </form>
-        )}
+        <Brand />
+        <p style={{ color: COLORS.muted, margin: 0 }}>Loading…</p>
       </div>
     );
   }
 
+  if (!signedIn) {
+    const anyProvider = providers.google || providers.apple;
+    return (
+      <div style={cardStyle}>
+        <Brand />
+        <h1 style={{ margin: '0 0 10px', fontSize: 28 }}>Sign in to connect</h1>
+        <p style={{ color: COLORS.muted, margin: '0 0 24px', fontSize: 15 }}>
+          Sign in to {BRAND.name} so you can allow this chat app to coach you. You&apos;ll come right back here. New here?
+          Your account is created automatically.
+        </p>
+        {error ? <p style={{ color: COLORS.red, fontSize: 14 }}>{error}</p> : null}
+        {anyProvider ? (
+          <div style={{ display: 'grid', gap: 12 }}>
+            {providers.google ? (
+              <button
+                type="button"
+                disabled={busy !== null}
+                onClick={() => void continueWith('google')}
+                style={providerButtonStyle}
+                data-testid="auth-google"
+              >
+                <GoogleG />
+                {busy === 'google' ? 'Opening Google…' : 'Continue with Google'}
+              </button>
+            ) : null}
+            {providers.apple ? (
+              <button
+                type="button"
+                disabled={busy !== null}
+                onClick={() => void continueWith('apple')}
+                style={providerButtonStyle}
+                data-testid="auth-apple"
+              >
+                <AppleLogo />
+                {busy === 'apple' ? 'Opening Apple…' : 'Continue with Apple'}
+              </button>
+            ) : null}
+          </div>
+        ) : (
+          <p style={{ color: COLORS.red, fontSize: 14 }}>
+            Sign-in is temporarily unavailable. Please try again in a few minutes, or contact {BRAND.supportEmail}.
+          </p>
+        )}
+        {providers.google && !providers.apple ? (
+          <p style={{ color: COLORS.faint, fontSize: 13, marginTop: 16, marginBottom: 0 }}>
+            Continue with Apple is coming soon.
+          </p>
+        ) : null}
+        <p style={{ color: COLORS.faint, fontSize: 12, marginTop: 24, marginBottom: 0 }}>
+          {BRAND.name} is free and never asks for your Google, Apple, or chat app password.
+        </p>
+      </div>
+    );
+  }
+
+  if (!details) {
+    return (
+      <div style={cardStyle}>
+        <Brand />
+        <h1 style={{ margin: '0 0 10px', fontSize: 26 }}>Couldn&apos;t open this connection</h1>
+        <p style={{ color: COLORS.muted, margin: 0 }}>
+          {error ?? 'This connection request is missing or has expired. Start again from the chat app.'}
+        </p>
+      </div>
+    );
+  }
+
+  const appName = details.clientName;
   return (
     <div style={cardStyle}>
-      <p style={{ color: '#22c55e', fontWeight: 700, fontSize: 12, textTransform: 'uppercase' }}>{BRAND.name} OAuth 2.1</p>
-      <h1 style={{ marginTop: 6 }}>Allow {details?.clientName ?? 'chat assistant'}?</h1>
-      <p style={{ color: '#cbd5e1', fontSize: 14 }}>
-        This assistant wants to access your {BRAND.name} profile, rides, goals, events, and training plans via Postgres Row Level Security scoped strictly to your account.
+      <Brand />
+      <h1 style={{ margin: '0 0 10px', fontSize: 26 }}>Allow {appName} to use your {BRAND.name} account?</h1>
+      <p style={{ color: COLORS.muted, margin: '0 0 20px', fontSize: 15 }}>
+        A chat app is asking to connect to your {BRAND.name} account.
       </p>
-      <div style={{ background: '#0b1117', border: '1px solid #243242', borderRadius: 8, padding: 14, margin: '16px 0', fontSize: 13, color: '#cbd5e1' }}>
-        <div><strong>Client:</strong> {details?.clientName}</div>
-        <div><strong>Redirect host:</strong> {details?.redirectHost}</div>
-        <div><strong>Account:</strong> {userEmail}</div>
-        <div><strong>Scopes:</strong> {details?.scopes.join(', ')}</div>
+
+      <div style={{ background: COLORS.inset, border: `1px solid ${COLORS.border}`, borderRadius: 10, padding: 16, fontSize: 14, color: '#cbd5e1' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '6px 14px' }}>
+          <strong style={{ color: COLORS.text }}>App</strong>
+          <span>{appName}</span>
+          {details.redirectHost ? (
+            <>
+              <strong style={{ color: COLORS.text }}>Returns to</strong>
+              <span>{details.redirectHost}</span>
+            </>
+          ) : null}
+          <strong style={{ color: COLORS.text }}>Signed in as</strong>
+          <span>{userEmail ?? 'your account'}</span>
+        </div>
+        {details.loopback ? (
+          <p style={{ margin: '10px 0 0', color: COLORS.muted, fontSize: 13 }}>
+            This app returns to a program on this computer. Only continue if you started the connection yourself.
+          </p>
+        ) : null}
       </div>
-      {error ? <p style={{ color: '#f87171', fontSize: 13 }}>{error}</p> : null}
-      <div style={{ display: 'flex', gap: 12, marginTop: 18 }}>
+
+      <div style={{ marginTop: 18, fontSize: 14, color: '#cbd5e1' }}>
+        <p style={{ margin: '0 0 8px', color: COLORS.text, fontWeight: 600 }}>If you allow it, {appName} can:</p>
+        <ul style={{ margin: 0, paddingLeft: 20, lineHeight: 1.7 }}>
+          <li>See your rider profile, rides, goals, events, and training plans</li>
+          <li>Log rides and wellness, and update your goals and plan for you</li>
+          <li>Stay connected until you disconnect it in Settings</li>
+        </ul>
+      </div>
+
+      {error ? <p style={{ color: COLORS.red, fontSize: 14 }}>{error}</p> : null}
+
+      <div style={{ display: 'grid', gap: 10, marginTop: 22 }}>
         <button
           type="button"
           disabled={busy !== null}
           onClick={() => void decide('approve')}
-          style={{ padding: '10px 20px', borderRadius: 8, border: 'none', background: '#22c55e', color: '#052e16', fontWeight: 700, cursor: 'pointer' }}
+          style={{ padding: '13px 20px', borderRadius: 10, border: 'none', background: COLORS.green, color: '#052e16', fontSize: 15, fontWeight: 700, cursor: 'pointer' }}
         >
-          {busy === 'approve' ? 'Approving…' : 'Approve access'}
+          {busy === 'approve' ? 'Allowing…' : 'Allow access'}
         </button>
         <button
           type="button"
           disabled={busy !== null}
           onClick={() => void decide('deny')}
-          style={{ padding: '10px 20px', borderRadius: 8, border: '1px solid #475569', background: 'transparent', color: '#e2e8f0', cursor: 'pointer' }}
+          style={{ padding: '13px 20px', borderRadius: 10, border: `1px solid #475569`, background: 'transparent', color: '#e2e8f0', fontSize: 15, cursor: 'pointer' }}
         >
           {busy === 'deny' ? 'Denying…' : 'Deny'}
         </button>
       </div>
-      <p style={{ color: '#64748b', fontSize: 12, marginTop: 16 }}>
-        Revoke access anytime in <a href="/settings" style={{ color: '#22c55e' }}>Settings</a>. {BRAND.name} never asks for or stores third-party passwords.
+
+      <p style={{ color: COLORS.faint, fontSize: 12, marginTop: 18, marginBottom: 0 }}>
+        Not you?{' '}
+        <button
+          type="button"
+          onClick={() => void switchAccount()}
+          disabled={busy !== null}
+          style={{ background: 'none', border: 'none', padding: 0, color: COLORS.green, cursor: 'pointer', fontSize: 12 }}
+        >
+          Use a different account
+        </button>
+        . You can disconnect {appName} anytime in <a href="/settings" style={{ color: COLORS.green }}>Settings</a>.
       </p>
     </div>
   );
