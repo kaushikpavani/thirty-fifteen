@@ -301,26 +301,29 @@ describe('Card results do not repeat card data in text content', () => {
     const q1Sc = (q1._meta as Record<string, unknown>)['pedalcrew/view'] as { step_number: number; questions: Array<{ optional: boolean; why: string; default_display: string }> };
     expect((q1.structuredContent as Record<string, unknown>).questions).toBeUndefined();
     expect(q1Sc.step_number).toBe(1);
-    expect(q1Sc.questions.length).toBe(3);
+    expect(q1Sc.questions.length).toBe(5);
     for (const q of q1Sc.questions) {
       expect(q.optional).toBe(true);
       expect(q.why.length).toBeGreaterThan(10);
       expect(q.default_display.length).toBeGreaterThan(0);
     }
 
-    // Confirm Set 1 -> returns Set 2
+    // Confirm single-card onboarding -> returns All Set directly
     const q2 = await client.callTool({
       name: 'set_profile',
       arguments: {
-        onboarding_step: 'set_1',
-        weekly_hours_target: 6,
+        onboarding_step: 'complete',
+        weekly_hours_target: 5,
+        days_per_week: '3–4 days',
         goal_title: 'Raise FTP from 180 to 200 W',
         goal_deadline: '2027-04-01',
+        age_range: '40_49',
+        sex: 'male',
         client_id: 'onb-1',
       },
     });
-    expect(q2._meta).toMatchObject({ ui: { resourceUri: 'ui://pedalcrew/onboarding-questions' } });
-    expect((q2.structuredContent as { step_number: number }).step_number).toBe(2);
+    expect(q2._meta).toMatchObject({ ui: { resourceUri: 'ui://pedalcrew/onboarding-done' } });
+    expect((q2.structuredContent as { onboarding_completed: boolean }).onboarding_completed).toBe(true);
 
     // Confirm Set 2 -> returns All Set
     const done = await client.callTool({
@@ -436,12 +439,12 @@ describe('Card results do not repeat card data in text content', () => {
       free_text_prompt?: { title: string; hint: string };
     };
     const labels = q2Sc.questions.map((q) => q.label);
-    expect(labels).toContain('How would you describe your riding?');
-    expect(labels).toContain('How many days a week can you ride?');
-    expect(labels).toContain('Miles or kilometers?');
-    expect(labels).toContain('How should I get your rides?');
+    expect(labels).toContain('What’s your main cycling goal?');
+    expect(labels).toContain('When is your target date?');
+    expect(labels).toContain('How much can you ride each week?');
+    expect(labels).toContain('Age range');
+    expect(labels).toContain('Sex');
     expect(JSON.stringify(q2Sc)).not.toMatch(/Polarized|Pyramidal/i);
-    expect(q2Sc.free_text_prompt?.title).toContain('Anything else about your week');
 
     const done = await client.callTool({
       name: 'set_profile',

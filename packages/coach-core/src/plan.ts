@@ -4,11 +4,13 @@ import type {
   GoalRecord,
   PlanDay,
   RiderProfile,
+  RiderSex,
   TrainingPlan,
   WorkoutType,
 } from './types';
 import { isoWeekStart } from './query';
 import { round1 } from './copy';
+import { isMastersAgeRange, weeklyRampCapPct } from './metrics';
 
 function addDays(isoDate: string, days: number): string {
   const d = new Date(`${isoDate}T00:00:00Z`);
@@ -71,8 +73,16 @@ export interface DayFuelCue {
   summary: string;
 }
 
-export function getDayTypeFuelCue(fuelDayType: FuelDayType, weightKg?: number | null): DayFuelCue {
+export function getDayTypeFuelCue(
+  fuelDayType: FuelDayType,
+  weightKg?: number | null,
+  sex?: RiderSex | null
+): DayFuelCue {
   const w = weightKg && weightKg > 35 ? weightKg : 75;
+  const femaleNote =
+    sex === 'female' && (fuelDayType === 'hard' || fuelDayType === 'long' || fuelDayType === 'race')
+      ? ' Avoid fasted hard sessions; pair carbs + 25–35 g protein within 45 min after, and keep iron-rich foods on your radar for endurance recovery.'
+      : '';
   switch (fuelDayType) {
     case 'race':
       return {
@@ -80,7 +90,7 @@ export function getDayTypeFuelCue(fuelDayType: FuelDayType, weightKg?: number | 
         carbs_g_per_kg: '7–9 g/kg',
         on_bike_carbs_g_hr: 75,
         sleep_cue: 'Aim for 8+ hours the two nights before; morning caffeine only if practiced.',
-        summary: `Event/race fueling: ~${Math.round(w * 7.5)} g carbs today, 60–90 g/hr on the bike, 500–750 ml/hr fluid.`,
+        summary: `Event/race fueling: ~${Math.round(w * 7.5)} g carbs today, 60–90 g/hr on the bike, 500–750 ml/hr fluid.${femaleNote}`,
       };
     case 'long':
       return {
@@ -88,7 +98,7 @@ export function getDayTypeFuelCue(fuelDayType: FuelDayType, weightKg?: number | 
         carbs_g_per_kg: '6–7 g/kg',
         on_bike_carbs_g_hr: 65,
         sleep_cue: 'Prioritize 8 hours tonight to absorb the aerobic volume.',
-        summary: `Long-ride fueling: start eating at 30 min (~60–70 g carbs/hr) and replenish with carbs + 25–35 g protein within 45 min after.`,
+        summary: `Long-ride fueling: start eating at 30 min (~60–70 g carbs/hr) and replenish with carbs + 25–35 g protein within 45 min after.${femaleNote}`,
       };
     case 'hard':
       return {
@@ -96,7 +106,7 @@ export function getDayTypeFuelCue(fuelDayType: FuelDayType, weightKg?: number | 
         carbs_g_per_kg: '5–6 g/kg',
         on_bike_carbs_g_hr: 50,
         sleep_cue: '7.5–8.5 hours sleep tonight — intervals only pay off during recovery.',
-        summary: `Hard-day fueling: carb-rich meal 2–3 h before intervals, 40–60 g/hr during work sets, protein + carbs after.`,
+        summary: `Hard-day fueling: carb-rich meal 2–3 h before intervals, 40–60 g/hr during work sets, protein + carbs after.${femaleNote}`,
       };
     case 'moderate':
       return {
@@ -249,8 +259,40 @@ export function generateWeeklyPlan(
     }
   }
 
+  const masters = isMastersAgeRange(profile.age_range);
+  if (masters) {
+    // Masters (50+): avoid back-to-back hard/long sessions and keep at most one high-intensity day
+    let hardSeen = false;
+    for (let i = 0; i < days.length; i++) {
+      if (days[i].workout_type === 'hard') {
+        if (hardSeen) {
+          days[i] = {
+            ...days[i],
+            workout_title: 'Aerobic Tempo / Endurance',
+            workout_type: 'moderate',
+            fuel_day_type: 'moderate',
+            notes: 'Masters recovery spacing: steady aerobic work instead of a second high-intensity day.',
+          };
+        } else {
+          hardSeen = true;
+        }
+      }
+      if (i > 0 && (days[i].workout_type === 'hard' || days[i].workout_type === 'long') && (days[i - 1].workout_type === 'hard' || days[i - 1].workout_type === 'long')) {
+        days[i] = {
+          ...days[i],
+          workout_title: 'Easy Recovery Spin',
+          workout_type: 'easy',
+          fuel_day_type: 'easy',
+          notes: 'Masters recovery buffer between demanding sessions.',
+        };
+      }
+    }
+  }
+
   const plannedHours = round1(days.reduce((sum, d) => sum + d.target_duration_min, 0) / 60);
-  const summary = `${plannedHours}h ${profile.philosophy.replace('_', '-')} week (${profile.involvement.replace('_', ' ')})${weekEvents.size > 0 ? ` built around ${weekEvents.size} planned event${weekEvents.size > 1 ? 's' : ''}` : ''}.`;
+  const rampCap = weeklyRampCapPct(profile.age_range);
+  const mastersTag = masters ? `, masters recovery spacing · ≤${rampCap}%/wk ramp cap` : '';
+  const summary = `${plannedHours}h ${profile.philosophy.replace('_', '-')} week (${profile.involvement.replace('_', ' ')}${mastersTag})${weekEvents.size > 0 ? ` built around ${weekEvents.size} planned event${weekEvents.size > 1 ? 's' : ''}` : ''}.`;
 
   return {
     user_id: profile.user_id,

@@ -1,4 +1,6 @@
 export type UnitSystem = 'imperial' | 'metric';
+export type AgeRange = 'under_30' | '30_39' | '40_49' | '50_59' | '60_plus';
+export type RiderSex = 'female' | 'male' | 'prefer_not_to_say';
 export type RiderSegment = 'beginner' | 'enthusiast' | 'racer' | 'pro' | 'co_pilot';
 export type TrainingPhilosophy = 'polarized' | 'pyramidal' | 'sweet_spot' | 'time_crunched' | 'co_pilot';
 export type InvolvementLevel = 'week_by_week' | 'gentle_pings' | 'weekends_only';
@@ -38,6 +40,8 @@ export interface RiderProfile {
   resting_hr_bpm?: number | null;
   lthr_bpm?: number | null;
   weight_kg?: number | null;
+  age_range?: AgeRange | null;
+  sex?: RiderSex | null;
   weekly_hours_target?: number | null;
   availability?: Record<string, unknown>;
   gear?: Record<string, unknown>;

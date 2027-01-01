@@ -1,4 +1,4 @@
-import type { ActivityRecord, DailyTrainingLoad, LoadMethod, PowerCurvePoint } from './types';
+import type { ActivityRecord, AgeRange, DailyTrainingLoad, LoadMethod, PowerCurvePoint, RiderProfile } from './types';
 import { round1, round2 } from './copy';
 
 export const CANONICAL_PDC_DURATIONS = [
@@ -477,4 +477,45 @@ export function attachPowerCurveRows(
     duration_s: p.duration_s,
     watts: p.watts,
   }));
+}
+
+
+export const AGE_RANGE_MIDPOINTS: Record<AgeRange, number> = {
+  under_30: 25,
+  '30_39': 35,
+  '40_49': 45,
+  '50_59': 55,
+  '60_plus': 65,
+};
+
+/**
+ * Tanaka (2001) conservative max HR estimate (208 - 0.7 * age) from age range midpoint.
+ * Used only as a fallback for HR zones when the rider has no measured max_hr_bpm.
+ */
+export function estimateMaxHrFromAgeRange(ageRange?: AgeRange | null): number | null {
+  if (!ageRange || !(ageRange in AGE_RANGE_MIDPOINTS)) return null;
+  return Math.round(208 - 0.7 * AGE_RANGE_MIDPOINTS[ageRange]);
+}
+
+export function resolveMaxHrBpm(
+  profile: Pick<RiderProfile, 'max_hr_bpm' | 'age_range'>
+): { max_hr_bpm: number | null; source: 'measured' | 'estimated_tanaka' | 'unknown' } {
+  if (typeof profile.max_hr_bpm === 'number' && profile.max_hr_bpm >= 100 && profile.max_hr_bpm <= 230) {
+    return { max_hr_bpm: Math.round(profile.max_hr_bpm), source: 'measured' };
+  }
+  const est = estimateMaxHrFromAgeRange(profile.age_range);
+  if (est != null) return { max_hr_bpm: est, source: 'estimated_tanaka' };
+  return { max_hr_bpm: null, source: 'unknown' };
+}
+
+export function isMastersAgeRange(ageRange?: AgeRange | null): boolean {
+  return ageRange === '50_59' || ageRange === '60_plus';
+}
+
+/**
+ * Conservative weekly training-load ramp cap (% per week).
+ * Masters riders (50+) use a slower ramp (6%/wk, within 5-8%/wk) vs 10%/wk for younger riders.
+ */
+export function weeklyRampCapPct(ageRange?: AgeRange | null): number {
+  return isMastersAgeRange(ageRange) ? 6 : 10;
 }

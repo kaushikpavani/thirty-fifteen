@@ -115,6 +115,8 @@ const DEFAULT_PROFILE = (userId: string, email: string | null, displayName: stri
   philosophy: 'polarized',
   involvement: 'week_by_week',
   weekly_hours_target: 6,
+  age_range: null,
+  sex: null,
   availability: {},
   gear: {},
   my_clubs: [],
