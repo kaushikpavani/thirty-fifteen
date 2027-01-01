@@ -414,7 +414,7 @@ export function ConsentClient({ providers }: { providers: SocialProviderAvailabi
         >
           Use a different account
         </button>
-        . You can disconnect {appName} anytime in <a href="/settings" style={{ color: COLORS.green }}>Settings</a>.
+        . You can disconnect {appName} anytime in your chat app’s connector settings.
       </p>
     </div>
   );

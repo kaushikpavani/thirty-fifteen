@@ -128,6 +128,43 @@ export const MCP_APP_VIEWS: Record<McpViewSlug, McpViewDefinition> = {
   },
 };
 
+export const MCP_APP_MIME = 'text/html;profile=mcp-app' as const;
+
+/** Sandboxed views are self-contained. No outbound network is required. */
+export const MCP_APP_RESOURCE_META = {
+  ui: {
+    prefersBorder: false,
+    csp: {
+      connectDomains: [] as string[],
+      resourceDomains: [] as string[],
+    },
+  },
+};
+
+/** Primary ui://pedalcrew/* resource URI declared on each tool in tools/list. */
+export const MCP_TOOL_VIEWS = {
+  get_onboarding: MCP_APP_VIEWS.welcome.uri,
+  find_local_rides: MCP_APP_VIEWS['local-rides'].uri,
+  get_today_brief: MCP_APP_VIEWS['today-brief'].uri,
+  get_progress: MCP_APP_VIEWS['goal-dashboard'].uri,
+  query_data: MCP_APP_VIEWS['metric-trends'].uri,
+  get_plan: MCP_APP_VIEWS['week-plan'].uri,
+  set_profile: MCP_APP_VIEWS['onboarding-defaults'].uri,
+  add_event: MCP_APP_VIEWS['week-plan'].uri,
+  set_goal: MCP_APP_VIEWS['goal-dashboard'].uri,
+  adjust_plan: MCP_APP_VIEWS['week-plan'].uri,
+  log_activity: MCP_APP_VIEWS['activity-logged'].uri,
+  log_measurement: MCP_APP_VIEWS['activity-logged'].uri,
+  set_preferences: MCP_APP_VIEWS['preferences-saved'].uri,
+  connect_source: MCP_APP_VIEWS['sources-status'].uri,
+  export_activity_file: MCP_APP_VIEWS['activity-logged'].uri,
+  export_my_data: MCP_APP_VIEWS['export-ready'].uri,
+  delete_my_data: MCP_APP_VIEWS['delete-warning'].uri,
+} as const;
+
+export type McpAppToolName = keyof typeof MCP_TOOL_VIEWS;
+
+
 function escapeHtml(text: string): string {
   return text
     .replace(/&/g, '&amp;')
@@ -430,6 +467,49 @@ const SHARED_CSS = `
     font-size: 12px;
     color: var(--muted);
     line-height: 1.4;
+  }
+  .opt-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 6px;
+  }
+  .opt-chip {
+    appearance: none;
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    color: var(--fg-2);
+    border-radius: 999px;
+    padding: 5px 11px;
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background .12s ease, border-color .12s ease, color .12s ease;
+    text-align: left;
+    line-height: 1.3;
+  }
+  .opt-chip:hover {
+    border-color: var(--accent);
+    color: var(--fg);
+  }
+  .opt-chip.selected {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .note-box {
+    background: var(--surface-2);
+    border: 1px dashed var(--border-strong);
+    border-radius: var(--radius-sm);
+    padding: 10px 12px;
+    font-size: 12.5px;
+    color: var(--fg-2);
+    line-height: 1.45;
+  }
+  .note-box strong {
+    color: var(--fg);
+    font-weight: 600;
   }
   .step-bar {
     display: flex;
@@ -848,16 +928,32 @@ const CLIENT_SCRIPT = `
         h('h1', null, p.title || (stepNum === 1 ? 'Your goal & weekly time' : 'Your riding style & data')),
         h('p', { class: 'lead' }, p.subtitle || 'Every question is optional. Tap “Looks right” to keep these defaults, or tell me what to change in chat.'),
       ]),
-      h('ul', { class: 'q-list' }, questions.map((q) =>
-        h('li', { class: 'q-row' }, [
+      h('ul', { class: 'q-list' }, questions.map((q) => {
+        const opts = Array.isArray(q.options) ? q.options : [];
+        return h('li', { class: 'q-row' }, [
           h('div', { class: 'q-top' }, [
             h('span', { class: 'q-label' }, q.label + (q.optional !== false ? ' · Optional' : '')),
             h('span', { class: 'pill' }, q.chip || 'Default'),
           ]),
-          h('div', { class: 'q-val' }, q.default_display || '—'),
+          opts.length > 0
+            ? h('div', { class: 'opt-chips', role: 'group', 'aria-label': q.label }, opts.map((opt) => {
+                const label = typeof opt === 'string' ? opt : opt.label;
+                const isDefault = typeof opt === 'object' ? Boolean(opt.is_default) : label === q.default_display;
+                const msg = (typeof opt === 'object' && opt.message) ? opt.message : (q.label + ' ' + label);
+                return h('button', {
+                  type: 'button',
+                  class: 'opt-chip' + (isDefault ? ' selected' : ''),
+                  onClick: (ev) => sendUserMessage(msg, ev.currentTarget),
+                }, isDefault ? label + ' (default)' : label);
+              }))
+            : h('div', { class: 'q-val' }, q.default_display || '—'),
           q.why ? h('div', { class: 'q-why' }, 'Why we ask: ' + q.why) : null,
-        ])
-      )),
+        ]);
+      })),
+      p.free_text_prompt ? h('div', { class: 'note-box' }, [
+        h('strong', null, p.free_text_prompt.title || 'Anything else about your week? '),
+        h('span', null, p.free_text_prompt.hint || ''),
+      ]) : null,
       h('div', { class: 'actions' }, [
         actionBtn(primaryLabel, primaryMsg, 'primary'),
         actionBtn('Skip these', skipMsg, 'ghost'),
@@ -880,7 +976,8 @@ const CLIENT_SCRIPT = `
       h('div', null, [
         h('h2', null, 'Try asking or tap to start'),
         h('div', { class: 'actions', style: 'margin-top:6px;' }, [
-          actionBtn('See today’s brief', 'Show me today’s cycling brief.', 'primary'),
+          actionBtn('Set up daily morning routine', 'Yes, set up the daily morning routine to pull my rides and send my Pedal Crew brief.', 'primary'),
+          actionBtn('See today’s brief', 'Show me today’s cycling brief.'),
           actionBtn('This week’s plan', 'Show me this week’s training plan.'),
           actionBtn('Find local rides', 'Find local group rides near me.'),
           actionBtn('Connect a ride source', 'Show my connected ride sources.'),
@@ -1243,35 +1340,36 @@ const CLIENT_SCRIPT = `
   }
 
   function renderSourcesStatus(p) {
-    setPill('Zero passwords held', 'accent');
+    setPill('Zero passwords or keys', 'accent');
     const conns = Array.isArray(p.connections) ? p.connections : [];
+    const providerLabel = p.provider ? fmtLabel(p.provider) : 'Strava, Garmin, or Intervals.icu';
     return h('div', { class: 'stack' }, [
       h('div', null, [
         h('p', { class: 'kicker' }, 'Ride data sources'),
-        h('h1', null, 'Connected Sources'),
-        h('p', { class: 'lead' }, 'Sync automatically via Intervals.icu or 30/15 Coach, or let your chat app read Strava & Garmin directly. Pedal Crew never asks for your passwords.'),
+        h('h1', null, p.provider ? 'Pull Rides from ' + providerLabel : 'Your Ride Sources'),
+        h('p', { class: 'lead' }, p.summary || 'Pedal Crew never holds your passwords or API keys. Your chat app can sign in to Strava, Garmin, or Intervals.icu with your own logins and send recent rides straight here.'),
       ]),
-      p.setup_url ? h('div', { class: 'tile accent' }, [
-        h('div', { class: 'stat-label' }, fmtLabel(p.provider || 'Source')),
-        h('p', { style: 'font-size:13px;color:var(--fg);margin-bottom:10px;' }, p.available_now ? 'Ready to connect securely in Settings.' : 'Direct API sync is on the roadmap — sync via Intervals.icu or log rides in chat.'),
-        h('a', { class: 'btn primary', href: p.setup_url, target: '_blank', rel: 'noopener noreferrer' }, 'Open Settings'),
-      ]) : null,
+      h('div', { class: 'tile accent' }, [
+        h('div', { class: 'stat-label' }, 'How it works'),
+        h('p', { style: 'font-size:13px;color:var(--fg);margin-top:4px;line-height:1.45;' },
+          'Ask your chat app to pull your recent rides from ' + providerLabel + ' — you just approve sign-in in your chat app, and it imports them here automatically (duplicates are skipped).'
+        ),
+        h('div', { class: 'actions', style: 'margin-top:10px;' }, [
+          actionBtn('Pull from Strava', 'Pull my recent rides from Strava and log them into Pedal Crew.', 'primary'),
+          actionBtn('Pull from Garmin', 'Pull my recent rides from Garmin Connect and log them into Pedal Crew.'),
+          actionBtn('Pull from Intervals.icu', 'Pull my recent rides from Intervals.icu and log them into Pedal Crew.'),
+          actionBtn('Log a ride in chat', 'I want to log a ride right here in chat.', 'ghost'),
+        ]),
+      ]),
       conns.length > 0 ? h('div', { class: 'day-list' }, conns.map((c) =>
         h('div', { class: 'day-row' }, [
           h('span', { class: 'day-title' }, fmtLabel(c.provider)),
           h('span', { class: 'pill ' + (c.status === 'connected' ? 'accent' : '') }, fmtLabel(c.status)),
         ])
-      )) : h('div', { class: 'tile' }, [
-        h('div', { class: 'stat-label' }, 'Built-in & ready'),
-        h('div', { class: 'chip-row', style: 'margin-top:6px;' }, [
-          h('span', { class: 'pill accent' }, 'Chat logging · Active'),
-          h('span', { class: 'pill accent' }, '30/15 Coach · Auto-sync'),
-          h('span', { class: 'pill' }, 'Intervals.icu · Ready'),
-          h('span', { class: 'pill' }, 'Strava / Garmin · Via your chat app'),
-        ]),
-      ]),
-      h('div', { class: 'actions' }, [
-        actionBtn('Connect Intervals.icu', 'Give me the link to connect Intervals.icu.', 'primary'),
+      )) : null,
+      h('div', { class: 'trust-foot' }, [
+        h('span', null, 'No API keys to copy or paste.'),
+        h('span', null, '30/15 Coach workouts & chat logs work out of the box.'),
       ]),
     ]);
   }
@@ -1403,8 +1501,10 @@ const CLIENT_SCRIPT = `
   function renderPayload(raw) {
     if (!raw || typeof raw !== 'object') return;
     const payload = Object.assign({}, raw);
+    const activeSlug = (typeof payload.view_slug === 'string' && RENDERERS[payload.view_slug]) ? payload.view_slug : SLUG;
     delete payload.fallback_text;
-    const fn = RENDERERS[SLUG];
+    delete payload.view_slug;
+    const fn = RENDERERS[activeSlug];
     contentEl.innerHTML = '';
     if (fn) {
       contentEl.appendChild(fn(payload));
@@ -1429,6 +1529,10 @@ const CLIENT_SCRIPT = `
     }
     if (data.method === 'ui/notifications/host-context-changed' && data.params?.theme) {
       applyTheme(data.params.theme);
+      return;
+    }
+    if (data.method === 'ui/resource-teardown' && data.id != null) {
+      postToHost({ jsonrpc: '2.0', id: data.id, result: {} });
       return;
     }
     const payload =

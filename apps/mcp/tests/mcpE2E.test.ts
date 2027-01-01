@@ -5,6 +5,8 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { BRAND } from '@pedalcrew/coach-core';
 import { registerPedalCrewMcpServer } from '../lib/mcp/handler';
 import { createMemoryStore } from '../lib/mcp/store';
+import { extractFirstNameFromAuthUser } from '../lib/mcp/jwt';
+import { MCP_APP_MIME } from '../lib/mcp/views';
 
 async function createConnectedTestMcp() {
   const store = createMemoryStore('00000000-0000-4000-8000-000000000001', 'rider@example.com');
@@ -368,6 +370,117 @@ describe('Card results do not repeat card data in text content', () => {
       expect(html, r.uri).toContain('prefers-color-scheme: light');
       expect(html, r.uri).not.toContain('JSON.stringify');
     }
+  });
+
+
+  it('exposes SEP-1865 _meta.ui.resourceUri + ui/resourceUri on every tool and text/html;profile=mcp-app + _meta.ui on every resource', async () => {
+    const { client } = await createConnectedTestMcp();
+    const toolsList = await client.listTools();
+    expect(toolsList.tools).toHaveLength(17);
+    for (const t of toolsList.tools) {
+      const meta = (t as unknown as { _meta?: Record<string, unknown> })._meta;
+      expect(meta, t.name).toBeDefined();
+      const nestedUri = (meta?.ui as { resourceUri?: string } | undefined)?.resourceUri;
+      const flatUri = meta?.['ui/resourceUri'];
+      expect(nestedUri, t.name).toMatch(/^ui:\/\/pedalcrew\//);
+      expect(flatUri, t.name).toBe(nestedUri);
+    }
+
+    const resList = await client.listResources();
+    expect(resList.resources.length).toBe(16);
+    for (const r of resList.resources) {
+      expect(r.mimeType, r.uri).toBe(MCP_APP_MIME);
+      const readRes = await client.readResource({ uri: r.uri });
+      const item = readRes.contents[0] as { mimeType?: string; _meta?: { ui?: { prefersBorder?: boolean; csp?: unknown } } };
+      expect(item.mimeType, r.uri).toBe('text/html;profile=mcp-app');
+      expect(item._meta?.ui?.prefersBorder, r.uri).toBe(false);
+      expect(item._meta?.ui?.csp, r.uri).toBeDefined();
+    }
+  });
+
+  it('personalizes Welcome from Google/Apple auth metadata or email fallback', async () => {
+    expect(extractFirstNameFromAuthUser({ user_metadata: { full_name: 'Kaushik Pavani' }, email: 'pavanikaushik@gmail.com' })).toBe('Kaushik');
+    expect(extractFirstNameFromAuthUser({ user_metadata: { given_name: 'Ada' }, email: 'ada@example.com' })).toBe('Ada');
+    expect(extractFirstNameFromAuthUser({ user_metadata: { name: { firstName: 'Renuka' } }, email: 'r@example.com' })).toBe('Renuka');
+    expect(extractFirstNameFromAuthUser({ user_metadata: {}, email: 'pavanikaushik@gmail.com' })).toBe('pavanikaushik');
+    expect(extractFirstNameFromAuthUser({ user_metadata: {}, email: null })).toBeNull();
+
+    const store = createMemoryStore('00000000-0000-4000-8000-000000000099', 'pavanikaushik@gmail.com', 'Kaushik');
+    const server = new McpServer({ name: BRAND.mcpServerName, version: BRAND.mcpServerVersion });
+    registerPedalCrewMcpServer(server, () => store);
+    const client = new Client({ name: 'test-grok-host', version: '1.0.0' });
+    const [ct, st] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(st), client.connect(ct)]);
+
+    const welcome = await client.callTool({ name: 'get_onboarding', arguments: { step: 'auto' } });
+    expect((welcome.structuredContent as { display_name: string; view_slug: string }).display_name).toBe('Kaushik');
+    expect((welcome.structuredContent as { view_slug: string }).view_slug).toBe('welcome');
+    expect(textOf(welcome)).toContain('Kaushik');
+  });
+
+  it('uses plain-English Set 2 questions (no jargon), saves weekly_notes, returns recommended_routine, and supports bulk deduped log_activity + zero-key connect_source', async () => {
+    const { client, store } = await createConnectedTestMcp();
+
+    const q2 = await client.callTool({ name: 'get_onboarding', arguments: { step: 'questions_2' } });
+    const q2Sc = q2.structuredContent as {
+      questions: Array<{ id: string; label: string; options: Array<{ label: string }> }>;
+      free_text_prompt?: { title: string; hint: string };
+    };
+    const labels = q2Sc.questions.map((q) => q.label);
+    expect(labels).toContain('How would you describe your riding?');
+    expect(labels).toContain('How many days a week can you ride?');
+    expect(labels).toContain('Miles or kilometers?');
+    expect(labels).toContain('How should I get your rides?');
+    expect(JSON.stringify(q2Sc)).not.toMatch(/Polarized|Pyramidal/i);
+    expect(q2Sc.free_text_prompt?.title).toContain('Anything else about your week');
+
+    const done = await client.callTool({
+      name: 'set_profile',
+      arguments: {
+        onboarding_step: 'complete',
+        segment: 'enthusiast',
+        unit_system: 'imperial',
+        days_per_week: 'Weekends only',
+        weekly_notes: 'Weekend long rides, midweek gym strength days',
+        client_id: 'onb-notes-1',
+      },
+    });
+    const prof = await store.getProfile();
+    expect((prof.availability as Record<string, unknown>).weekly_notes).toBe('Weekend long rides, midweek gym strength days');
+    const routine = (done.structuredContent as { recommended_routine?: { schedule: string; prompt: string; requires_rider_ok: boolean } }).recommended_routine;
+    expect(routine?.requires_rider_ok).toBe(true);
+    expect(routine?.prompt).toContain('log_activity');
+    expect(routine?.prompt).toContain('get_today_brief');
+
+    const src = await client.callTool({ name: 'connect_source', arguments: { provider: 'strava', action: 'start' } });
+    expect(textOf(src)).not.toContain('/settings');
+    expect(textOf(src)).not.toMatch(/API key/i);
+    expect((src.structuredContent as { requires_api_key: boolean }).requires_api_key).toBe(false);
+
+    const bulk1 = await client.callTool({
+      name: 'log_activity',
+      arguments: {
+        activities: [
+          { title: 'Lake Sammamish Loop', local_date: '2026-12-29', started_at: '2026-12-29T15:00:00Z', duration_min: 90, distance: 26, distance_unit: 'mi', source: 'strava', source_record_id: 'strava-101' },
+          { title: 'Snoqualmie Valley Spin', local_date: '2026-12-30', started_at: '2026-12-30T16:00:00Z', duration_min: 60, distance: 18, distance_unit: 'mi', source: 'strava', source_record_id: 'strava-102' },
+        ],
+      },
+    });
+    expect((bulk1.structuredContent as { imported_count: number; skipped_duplicates: number }).imported_count).toBe(2);
+    expect((bulk1.structuredContent as { skipped_duplicates: number }).skipped_duplicates).toBe(0);
+
+    // Re-importing the same rides skips duplicates automatically
+    const bulk2 = await client.callTool({
+      name: 'log_activity',
+      arguments: {
+        activities: [
+          { title: 'Lake Sammamish Loop', local_date: '2026-12-29', started_at: '2026-12-29T15:00:00Z', duration_min: 90, distance: 26, distance_unit: 'mi', source: 'strava', source_record_id: 'strava-101' },
+          { title: 'Snoqualmie Valley Spin', local_date: '2026-12-30', started_at: '2026-12-30T16:01:00Z', duration_min: 60, distance: 18, distance_unit: 'mi', source: 'garmin' },
+        ],
+      },
+    });
+    expect((bulk2.structuredContent as { imported_count: number }).imported_count).toBe(0);
+    expect((bulk2.structuredContent as { skipped_duplicates: number }).skipped_duplicates).toBe(2);
   });
 
 });

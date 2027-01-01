@@ -34,6 +34,7 @@ export interface ExternalConnectionRow {
 export interface PedalCrewStore {
   userId: string;
   userEmail: string | null;
+  userDisplayName?: string | null;
   getProfile(): Promise<RiderProfile>;
   upsertProfile(patch: Partial<RiderProfile>): Promise<RiderProfile>;
   listActivities(limit?: number): Promise<ActivityRecord[]>;
@@ -61,9 +62,10 @@ export interface PedalCrewStore {
   deleteAccount(): Promise<{ deleted: boolean; phone_note: string }>;
 }
 
-const DEFAULT_PROFILE = (userId: string, email: string | null): RiderProfile => ({
+const DEFAULT_PROFILE = (userId: string, email: string | null, displayName: string | null = null): RiderProfile => ({
   user_id: userId,
   email,
+  ...(displayName ? { display_name: displayName } : {}),
   timezone: 'America/Los_Angeles',
   unit_system: 'imperial',
   segment: 'enthusiast',
@@ -92,14 +94,21 @@ export function createSupabaseStore(
   supabase: SupabaseClient,
   userId: string,
   userEmail: string | null,
-  serviceClientFactory?: () => SupabaseClient
+  serviceClientFactory?: () => SupabaseClient,
+  userDisplayName: string | null = null
 ): PedalCrewStore {
   return {
     userId,
     userEmail,
+    userDisplayName,
     async getProfile() {
       const { data } = await supabase.from('rider_profiles').select('*').eq('user_id', userId).maybeSingle();
-      return data ? (data as RiderProfile) : DEFAULT_PROFILE(userId, userEmail);
+      if (!data) return DEFAULT_PROFILE(userId, userEmail, userDisplayName);
+      const row = data as RiderProfile;
+      if (!row.display_name && userDisplayName) {
+        return { ...row, display_name: userDisplayName };
+      }
+      return row;
     },
     async upsertProfile(patch) {
       const existing = await this.getProfile();
@@ -108,6 +117,7 @@ export function createSupabaseStore(
         ...patch,
         user_id: userId,
         email: patch.email ?? existing.email ?? userEmail,
+        display_name: patch.display_name ?? existing.display_name ?? userDisplayName ?? undefined,
         updated_at: new Date().toISOString(),
       };
       const { data, error } = await supabase
@@ -354,8 +364,12 @@ export function createSupabaseStore(
 }
 
 /** In-memory store for deterministic unit & end-to-end MCP server tests. */
-export function createMemoryStore(userId = '00000000-0000-4000-8000-000000000001', userEmail = 'rider@example.com'): PedalCrewStore {
-  let profile = DEFAULT_PROFILE(userId, userEmail);
+export function createMemoryStore(
+  userId = '00000000-0000-4000-8000-000000000001',
+  userEmail = 'rider@example.com',
+  userDisplayName: string | null = null
+): PedalCrewStore {
+  let profile = DEFAULT_PROFILE(userId, userEmail, userDisplayName);
   let prefs = DEFAULT_PREFS(userId);
   const activities: ActivityRecord[] = [];
   const powerCurve: PowerCurvePoint[] = [];
@@ -371,6 +385,7 @@ export function createMemoryStore(userId = '00000000-0000-4000-8000-000000000001
   return {
     userId,
     userEmail,
+    userDisplayName,
     async getProfile() { return { ...profile }; },
     async upsertProfile(patch) { profile = { ...profile, ...patch, user_id: userId }; return { ...profile }; },
     async listActivities() { return [...activities]; },

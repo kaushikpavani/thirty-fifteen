@@ -552,3 +552,10 @@ All six phases (0–5) have been implemented in this monorepo and verified local
 2. **Root `tsconfig.json` excludes `apps/` and `packages/`:** Keeps the existing 30/15 Expo React Native `npm run check` completely isolated from Next.js/Node TypeScript settings while preserving a single monorepo and `supabase/migrations/` history.
 3. **Domain `heypedalcrew.com` already purchased:** Purchased Dec 31, 2026 (Porkbun order 13325664). Sending uses `mail.heypedalcrew.com` and inbound replies use `reply.heypedalcrew.com` so root MX remains free for Porkbun email forwarding (`hello@`, `support@`, `privacy@`).
 4. **Zero-dependency binary FIT encoder & `fflate` ZIP:** Implemented a standards-compliant Garmin FIT encoder with CRC-16 verification directly in `@pedalcrew/coach-core` and used pure-JS `fflate` for ZIP export, avoiding native binary/C++ build issues on Vercel serverless functions.
+
+
+## Push + Pull Hosted Chat App Architecture (Dec 31, 2026 Update)
+
+- **Hosted chat apps only (Push + Pull):** Pedal Crew targets hosted chat apps with their own computer and recurring task schedulers (Grok Bot routines, ChatGPT Tasks, Claude scheduled tasks). At the end of onboarding, Pedal Crew returns `recommended_routine` so the host assistant (with the rider's OK) schedules a daily morning routine that pulls yesterday's rides from Strava/Garmin/Intervals.icu using the rider's own logins, bulk-imports them via `log_activity` (with automatic deduplication), calls `get_today_brief`, and messages the rider.
+- **Dual push channels:** Host daily morning routines + Pedal Crew's own daily morning emails (adjustable via `set_preferences`).
+- **Zero passwords, zero API keys, no `/settings` page:** `/settings` redirects to `/`. The Intervals.icu manual API-key entry flow is removed; email timing, pause, export, and delete live as chat tools/cards. Optional one-tap Intervals.icu OAuth background sync remains a clean future slot in `connect_source`.

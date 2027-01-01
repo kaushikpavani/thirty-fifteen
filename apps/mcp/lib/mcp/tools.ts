@@ -63,13 +63,39 @@ export function formatToolResult(out: ToolOutput) {
   const payload = {
     ...out.structuredContent,
     ...(out.next_actions && out.next_actions.length > 0 ? { next_actions: out.next_actions } : {}),
-    ...(viewDef ? { fallback_text: out.text } : {}),
+    ...(viewDef ? { view_slug: viewDef.slug, fallback_text: out.text } : {}),
   };
   return {
     content: [{ type: 'text' as const, text: viewDef ? (out.cardText ?? DEFAULT_CARD_TEXT) : out.text }],
     structuredContent: payload,
-    ...(viewDef ? { _meta: { ui: { resourceUri: viewDef.uri } } } : {}),
+    ...(viewDef
+      ? {
+          _meta: {
+            ui: { resourceUri: viewDef.uri },
+            'ui/resourceUri': viewDef.uri,
+          },
+        }
+      : {}),
   };
+}
+
+function resolveFirstName(
+  profileDisplayName?: string | null,
+  authDisplayName?: string | null,
+  email?: string | null
+): string | null {
+  const candidate = [profileDisplayName, authDisplayName].find(
+    (v): v is string => typeof v === 'string' && v.trim().length > 0
+  );
+  if (candidate) {
+    const first = candidate.trim().split(/\s+/)[0];
+    if (first) return first;
+  }
+  if (typeof email === 'string' && email.includes('@')) {
+    const local = email.split('@')[0]?.trim();
+    if (local) return local;
+  }
+  return null;
 }
 
 
@@ -86,35 +112,52 @@ export function buildOnboardingSet1(todayIso: string) {
     total_steps: 2,
     kicker: 'Quick setup · Set 1 of 2',
     title: 'Your goal & weekly time',
-    subtitle: 'Every question is optional. Tap “Looks right” to keep these defaults, or tell me what to change.',
+    subtitle: 'Every question is optional. Tap any option, type your own goal (like an event with a date), or tap “Looks right” to keep the defaults.',
     accept_message: 'Set 1 defaults look right — save them and show me Set 2.',
     skip_message: 'Skip Set 1 for now and show me Set 2.',
     questions: [
       {
         id: 'goal',
-        label: 'Main goal',
+        label: 'What’s your main cycling goal?',
         optional: true,
         chip: 'Default',
         default_value: 'Ride my first 60-mile ride',
         default_display: 'Ride my first 60-mile ride',
+        options: [
+          { label: 'Ride my first 60-mile ride', is_default: true, message: 'My goal is to ride my first 60-mile ride.' },
+          { label: 'Finish a 100-mile century', message: 'My goal is to finish a 100-mile century.' },
+          { label: 'Raise my FTP / get faster', message: 'My goal is to raise my FTP and get faster.' },
+          { label: 'Train for a specific event', message: 'I want to train for a specific cycling event.' },
+        ],
         why: 'Shapes your weekly workouts and tracks real progress toward something you care about.',
       },
       {
         id: 'target_date',
-        label: 'Target date',
+        label: 'When is your target date?',
         optional: true,
         chip: 'Default',
         default_value: defaultDeadline,
         default_display: `${defaultDeadline} (~12 weeks out)`,
+        options: [
+          { label: `In ~12 weeks (${defaultDeadline})`, is_default: true, message: `Target date: ${defaultDeadline} (about 12 weeks out).` },
+          { label: 'This summer', message: 'My target date is this summer.' },
+          { label: 'No fixed date', message: 'I have no fixed target date.' },
+        ],
         why: 'Paces the build and taper so you arrive ready without burning out.',
       },
       {
         id: 'weekly_hours_target',
-        label: 'Weekly riding time',
+        label: 'How many hours a week can you ride?',
         optional: true,
         chip: 'Default',
         default_value: 5,
         default_display: '5 hours / week',
+        options: [
+          { label: '3–4 hrs/wk', message: 'I can ride about 3 to 4 hours a week.' },
+          { label: '5 hrs/wk', is_default: true, message: 'I can ride about 5 hours a week.' },
+          { label: '7–8 hrs/wk', message: 'I can ride about 7 to 8 hours a week.' },
+          { label: '10+ hrs/wk', message: 'I can ride 10+ hours a week.' },
+        ],
         why: 'Fits every workout into the hours you actually have.',
       },
     ],
@@ -123,80 +166,159 @@ export function buildOnboardingSet1(todayIso: string) {
 
 export function buildOnboardingSet2(profile: {
   segment?: string;
-  philosophy?: string;
   unit_system?: string;
+  involvement?: string;
+  availability?: Record<string, unknown> | null;
 }) {
   const seg = profile.segment ?? 'enthusiast';
-  const phil = profile.philosophy ?? 'pyramidal';
   const units = profile.unit_system ?? 'imperial';
-  const segLabel = seg.charAt(0).toUpperCase() + seg.slice(1);
-  const philLabel = phil === 'pyramidal' ? 'Balanced (Pyramidal)' : phil.replace(/_/g, ' ');
-  const unitLabel = units === 'metric' ? 'Metric (km)' : 'Imperial (mi)';
+  const avail = (profile.availability && typeof profile.availability === 'object' ? profile.availability : {}) as Record<string, unknown>;
+  const defaultLevel =
+    seg === 'beginner'
+      ? 'New to it'
+      : seg === 'racer' || seg === 'pro'
+        ? 'Racer'
+        : profile.involvement === 'weekends_only'
+          ? 'Weekend rider'
+          : 'Regular amateur';
+  const defaultDays =
+    typeof avail.days_per_week === 'string' && avail.days_per_week.trim()
+      ? avail.days_per_week.trim()
+      : profile.involvement === 'weekends_only'
+        ? 'Weekends only'
+        : '3–4 days';
+  const defaultUnits = units === 'metric' ? 'Kilometers (km)' : 'Miles (mi)';
+
   return {
     step_number: 2,
     total_steps: 2,
     kicker: 'Quick setup · Set 2 of 2',
-    title: 'Your riding style & data',
-    subtitle: 'All optional. Tap “Looks right” to finish, or tell me what to adjust.',
+    title: 'A few quick details',
+    subtitle: 'All optional. Tap any option, add a note about your week, or tap “Looks right” to finish.',
     accept_message: 'Set 2 defaults look right — save them and finish setup.',
     skip_message: 'Skip Set 2 and finish setup.',
     questions: [
       {
-        id: 'experience_style',
-        label: 'Experience & style',
+        id: 'riding_level',
+        label: 'How would you describe your riding?',
         optional: true,
         chip: 'Default',
-        default_value: { segment: seg, philosophy: phil, unit_system: units },
-        default_display: `${segLabel} · ${philLabel} · ${unitLabel}`,
-        why: 'Sets workout difficulty, coaching tone, and distance units from day one.',
+        default_value: defaultLevel,
+        default_display: defaultLevel,
+        options: [
+          { label: 'New to it', is_default: defaultLevel === 'New to it', message: 'For riding level: New to it.' },
+          { label: 'Weekend rider', is_default: defaultLevel === 'Weekend rider', message: 'For riding level: Weekend rider.' },
+          { label: 'Regular amateur', is_default: defaultLevel === 'Regular amateur', message: 'For riding level: Regular amateur.' },
+          { label: 'Racer', is_default: defaultLevel === 'Racer', message: 'For riding level: Racer.' },
+        ],
+        why: 'Sets workout difficulty and coaching tone from day one.',
+      },
+      {
+        id: 'days_per_week',
+        label: 'How many days a week can you ride?',
+        optional: true,
+        chip: 'Default',
+        default_value: defaultDays,
+        default_display: defaultDays,
+        options: [
+          { label: '2 days', is_default: defaultDays === '2 days', message: 'I can ride 2 days a week.' },
+          { label: '3–4 days', is_default: defaultDays === '3–4 days', message: 'I can ride 3–4 days a week.' },
+          { label: '5+ days', is_default: defaultDays === '5+ days', message: 'I can ride 5+ days a week.' },
+          { label: 'Weekends only', is_default: defaultDays === 'Weekends only', message: 'I mostly ride on weekends only.' },
+        ],
+        why: 'Spreads hard rides, long rides, and recovery across your actual week.',
+      },
+      {
+        id: 'unit_system',
+        label: 'Miles or kilometers?',
+        optional: true,
+        chip: 'Default',
+        default_value: units,
+        default_display: defaultUnits,
+        options: [
+          { label: 'Miles (mi)', is_default: defaultUnits === 'Miles (mi)', message: 'Use miles (mi).' },
+          { label: 'Kilometers (km)', is_default: defaultUnits === 'Kilometers (km)', message: 'Use kilometers (km).' },
+        ],
+        why: 'Keeps distances, speeds, and route cues in the units you think in.',
       },
       {
         id: 'data_sources',
-        label: 'Where your rides live',
+        label: 'How should I get your rides?',
         optional: true,
         chip: 'Default',
         default_value: 'chat',
-        default_display: 'Log in chat for now (add Strava, Garmin, or Intervals.icu anytime)',
-        why: 'Lets me pull your ride history and stats — Pedal Crew never holds your passwords.',
+        default_display: 'Log them here in chat',
+        options: [
+          { label: 'Log them here in chat', is_default: true, message: 'I’ll log my rides here in chat for now.' },
+          {
+            label: 'Have my chat app pull them from Strava or Garmin',
+            message: 'Have my chat app pull my rides from Strava or Garmin and log them into Pedal Crew.',
+          },
+          {
+            label: 'Have my chat app pull them from Intervals.icu',
+            message: 'Have my chat app pull my rides from Intervals.icu and log them into Pedal Crew.',
+          },
+        ],
+        why: 'Lets me track your real rides and stats — Pedal Crew never holds your passwords or API keys.',
       },
     ],
+    free_text_prompt: {
+      title: 'Anything else about your week? ',
+      hint: 'Optional — e.g. weekend long rides, midweek gym strength days, or commute rides. Just tell me in chat and I’ll save it.',
+    },
+  };
+}
+
+export function buildRecommendedRoutine(timezone = 'America/Los_Angeles', briefTimeLocal = '07:00', providerLabel = 'Strava, Garmin Connect, or Intervals.icu') {
+  return {
+    requires_rider_ok: true,
+    schedule: `Daily at ${briefTimeLocal} (${timezone})`,
+    brief_time_local: briefTimeLocal,
+    timezone,
+    prompt: `Every morning at ${briefTimeLocal} (${timezone}): (1) If I have a ${providerLabel} login saved in my chat app, sign in and check for yesterday’s rides, then log any new rides into Pedal Crew using log_activity (bulk import dedupes automatically). If sign-in fails or needs approval, skip syncing and note it in one short line. (2) Call Pedal Crew get_today_brief and message me with today’s brief (yesterday’s summary, today’s workout, and any question Pedal Crew wants answered).`,
+    on_signin_failure: 'Skip ride import, still call get_today_brief, and mention in one short line that sign-in needs attention so the rider can re-approve when convenient.',
+    email_push_note: 'Pedal Crew also sends daily morning emails as an additional push channel (adjustable via set_preferences).',
   };
 }
 
 function buildAllSetOutput(
   profile: {
     display_name?: string | null;
+    timezone?: string;
     unit_system: string;
     segment: string;
     philosophy: string;
     weekly_hours_target?: number | null;
     city?: string | null;
+    availability?: Record<string, unknown> | null;
   },
   goals: Array<{ title: string; deadline?: string | null; status: string }>
 ): ToolOutput {
   const activeGoal = goals.find((g) => g.status === 'active');
+  const avail = (profile.availability && typeof profile.availability === 'object' ? profile.availability : {}) as Record<string, unknown>;
   const chips = [
     activeGoal ? `Goal: ${activeGoal.title}` : 'Goal: Ready when you are',
     `${profile.weekly_hours_target ?? 5} hrs/wk`,
-    profile.philosophy === 'pyramidal' ? 'Balanced plan' : profile.philosophy.replace(/_/g, ' '),
-    profile.unit_system === 'metric' ? 'Metric (km)' : 'Imperial (mi)',
-    ...(profile.city ? [profile.city] : []),
+    ...(typeof avail.days_per_week === 'string' && avail.days_per_week ? [avail.days_per_week] : []),
+    profile.unit_system === 'metric' ? 'Kilometers (km)' : 'Miles (mi)',
+    ...(typeof avail.weekly_notes === 'string' && avail.weekly_notes ? [avail.weekly_notes.slice(0, 60)] : []),
   ];
   const text = [
     'You’re all set and configured on Pedal Crew.',
     `Summary: ${chips.join(' · ')}.`,
-    'Ask me anything about your riding, or connect Strava, Garmin, or Intervals.icu through your chat app whenever you’re ready.',
+    'Ask me anything about your riding, or have your chat app pull recent rides from Strava, Garmin, or Intervals.icu whenever you’re ready.',
   ].join('\n');
   return {
     view: 'onboarding-done',
-    cardText: 'You’re all set. Ask me anything, or connect Strava, Garmin, or Intervals.icu whenever you’re ready.',
+    cardText: 'You’re all set! Want me to set up a daily morning routine to pull yesterday’s rides and send your brief?',
     text,
     structuredContent: {
       title: 'You’re all set',
       subtitle:
-        'Your coaching profile is ready. Ask me anything about your riding, or connect Strava, Garmin, or Intervals.icu through your chat app whenever you like.',
+        'Your coaching profile is ready. Ask me anything about your riding, or let your chat app run a daily morning routine to pull rides and send your brief — Pedal Crew never holds your passwords or API keys.',
       summary_chips: chips,
       onboarding_completed: true,
+      recommended_routine: buildRecommendedRoutine(profile.timezone ?? 'America/Los_Angeles'),
     },
   };
 }
@@ -210,19 +332,25 @@ export async function runGetOnboarding(
   const today = todayIsoInTz(profile.timezone);
   const step = input.step ?? 'auto';
   const resolved = step === 'auto' ? (profile.onboarding_completed_at ? 'done' : 'welcome') : step;
+  const firstName = resolveFirstName(profile.display_name, store.userDisplayName, profile.email ?? store.userEmail);
 
   if (resolved === 'welcome') {
+    const headline = firstName
+      ? `Welcome to Pedal Crew, ${firstName} — your cycling coach inside chat.`
+      : 'Welcome to Pedal Crew — your cycling coach inside chat.';
     const text = [
-      'Welcome to Pedal Crew — your cycling coach inside chat.',
-      'I can help you reach goals like raising FTP from 180 to 200 W or riding your first 60- or 100-mile ride, answer plain-English questions about your riding, find local group rides, and pull stats from Strava, Garmin, or Intervals.icu (without ever holding your passwords).',
+      headline,
+      'I can help you reach goals like raising FTP from 180 to 200 W or riding your first 60- or 100-mile ride, answer plain-English questions about your riding, find local group rides, and track your rides from Strava, Garmin, or Intervals.icu (without ever holding your passwords).',
       'Ready for a 30-second optional setup with sensible defaults?',
     ].join('\n');
     return {
       view: 'welcome',
-      cardText: 'Welcome to Pedal Crew! Tap “Get started” for a 30-second setup, or ask me anything.',
+      cardText: firstName
+        ? `Welcome, ${firstName}. Tap “Get started” on the card, or ask me anything.`
+        : 'Tap “Get started” on the card for a 30-second setup, or ask me anything.',
       text,
       structuredContent: {
-        display_name: profile.display_name ?? null,
+        display_name: firstName,
         onboarding_completed: Boolean(profile.onboarding_completed_at),
       },
     };
@@ -232,12 +360,12 @@ export async function runGetOnboarding(
     const set1 = buildOnboardingSet1(today);
     const text = [
       'Quick setup (Set 1 of 2 — all optional):',
-      ...set1.questions.map((q) => `- ${q.label}: ${q.default_display} (Why: ${q.why})`),
+      ...set1.questions.map((q) => `- ${q.label} Default: ${q.default_display} (Why: ${q.why})`),
       'Say “Looks right” to keep these defaults, or tell me what to change.',
     ].join('\n');
     return {
       view: 'onboarding-questions',
-      cardText: 'Set 1 of 2 (all optional). Tap “Looks right” to keep these defaults, or tell me what to change.',
+      cardText: 'Tap “Looks right” to keep these defaults, or tell me what to change.',
       text,
       structuredContent: set1,
     };
@@ -247,21 +375,21 @@ export async function runGetOnboarding(
     const set2 = buildOnboardingSet2(profile);
     const text = [
       'Quick setup (Set 2 of 2 — all optional):',
-      ...set2.questions.map((q) => `- ${q.label}: ${q.default_display} (Why: ${q.why})`),
-      'Say “Looks right” to finish setup, or tell me what to change.',
+      ...set2.questions.map((q) => `- ${q.label} Default: ${q.default_display} (Why: ${q.why})`),
+      'Anything else about your week (e.g. weekend rides, gym strength days midweek)? Say “Looks right” to finish, or tell me what to change.',
     ].join('\n');
     return {
       view: 'onboarding-questions',
-      cardText: 'Set 2 of 2 (all optional). Tap “Looks right” to finish, or tell me what to change.',
+      cardText: 'Tap “Looks right” to finish, or tell me what to change.',
       text,
       structuredContent: set2,
     };
   }
 
-  const savedProfile = profile.onboarding_completed_at
+  const saved = profile.onboarding_completed_at
     ? profile
     : await store.upsertProfile({ onboarding_completed_at: new Date().toISOString() });
-  return buildAllSetOutput(savedProfile, goals);
+  return buildAllSetOutput(saved, goals);
 }
 
 // 16. find_local_rides (lazy-ask for city)
@@ -545,15 +673,51 @@ export async function runSetProfile(
     onboarding_step?: 'set_1' | 'set_2' | 'complete';
     goal_title?: string;
     goal_deadline?: string;
+    weekly_notes?: string;
+    days_per_week?: string | number;
+    ride_source_preference?: string;
   }
 ): Promise<ToolOutput> {
   const cached = await store.getIdempotent<ToolOutput>('set_profile', input.client_id);
   if (cached) return cached;
 
-  const { client_id, onboarding_step, goal_title, goal_deadline, ...patch } = input;
+  const {
+    client_id,
+    onboarding_step,
+    goal_title,
+    goal_deadline,
+    weekly_notes,
+    days_per_week,
+    ride_source_preference,
+    ...patch
+  } = input;
+
+  const existing = await store.getProfile();
+  const availPatch: Record<string, unknown> = {
+    ...(existing.availability && typeof existing.availability === 'object' ? existing.availability : {}),
+    ...(patch.availability && typeof patch.availability === 'object'
+      ? (patch.availability as Record<string, unknown>)
+      : {}),
+  };
+  if (typeof weekly_notes === 'string' && weekly_notes.trim()) {
+    availPatch.weekly_notes = weekly_notes.trim();
+  }
+  if (days_per_week != null && String(days_per_week).trim()) {
+    availPatch.days_per_week = String(days_per_week).trim();
+  }
+  if (typeof ride_source_preference === 'string' && ride_source_preference.trim()) {
+    availPatch.ride_source_preference = ride_source_preference.trim();
+  }
+
   const shouldComplete = onboarding_step !== 'set_1';
+  const defaultPhil =
+    onboarding_step && !patch.philosophy && existing.philosophy === 'polarized'
+      ? { philosophy: 'pyramidal' as const }
+      : {};
   const saved = await store.upsertProfile({
+    ...defaultPhil,
     ...patch,
+    ...(Object.keys(availPatch).length > 0 ? { availability: availPatch } : {}),
     ...(shouldComplete ? { onboarding_completed_at: new Date().toISOString() } : {}),
   });
 
@@ -794,24 +958,75 @@ export async function runAdjustPlan(
   return out;
 }
 
-// 9. log_activity
+// 9. log_activity (supports single ride or bulk import with deduplication)
+export interface SingleActivityInput {
+  started_at?: string;
+  local_date?: string;
+  title?: string;
+  sport?: string;
+  duration_min: number;
+  distance?: number;
+  distance_unit?: 'mi' | 'km';
+  elevation_gain?: number;
+  avg_hr_bpm?: number;
+  avg_power_w?: number;
+  rpe?: number;
+  indoor?: boolean;
+  tags?: string[];
+  notes?: string;
+  source?: 'manual' | 'strava' | 'garmin' | 'intervals_icu';
+  source_record_id?: string;
+  client_id?: string;
+}
+
+function isDuplicateActivity(
+  existing: Array<{
+    source: string;
+    source_record_id?: string | null;
+    started_at: string;
+    local_date: string;
+    duration_s: number;
+    distance_m?: number | null;
+  }>,
+  candidate: {
+    source: string;
+    source_record_id?: string | null;
+    started_at: string;
+    local_date: string;
+    duration_s: number;
+    distance_m?: number | null;
+  }
+): boolean {
+  const candStartMs = Date.parse(candidate.started_at);
+  for (const row of existing) {
+    if (
+      candidate.source_record_id &&
+      row.source_record_id &&
+      row.source === candidate.source &&
+      row.source_record_id === candidate.source_record_id
+    ) {
+      return true;
+    }
+    if (row.local_date !== candidate.local_date) continue;
+    const rowStartMs = Date.parse(row.started_at);
+    const sameStartWindow =
+      Number.isFinite(candStartMs) && Number.isFinite(rowStartMs) && Math.abs(candStartMs - rowStartMs) <= 5 * 60 * 1000;
+    const sameDuration = Math.abs(row.duration_s - candidate.duration_s) <= 120;
+    const sameDistance =
+      row.distance_m != null && candidate.distance_m != null
+        ? Math.abs(row.distance_m - candidate.distance_m) <= Math.max(250, candidate.distance_m * 0.05)
+        : true;
+    if (sameStartWindow && sameDuration && sameDistance) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export async function runLogActivity(
   store: PedalCrewStore,
-  input: {
-    started_at?: string;
-    local_date?: string;
-    title?: string;
-    sport?: string;
-    duration_min: number;
-    distance?: number;
-    distance_unit?: 'mi' | 'km';
-    elevation_gain?: number;
-    avg_hr_bpm?: number;
-    avg_power_w?: number;
-    rpe?: number;
-    indoor?: boolean;
-    tags?: string[];
-    notes?: string;
+  input: Partial<SingleActivityInput> & {
+    activities?: SingleActivityInput[];
     client_id?: string;
   }
 ): Promise<ToolOutput> {
@@ -819,41 +1034,102 @@ export async function runLogActivity(
   if (cached) return cached;
 
   const profile = await store.getProfile();
-  const localDate = input.local_date ?? todayIsoInTz(profile.timezone);
-  const startedAt = input.started_at ?? `${localDate}T16:00:00Z`;
-  const distUnit = input.distance_unit ?? (profile.unit_system === 'metric' ? 'km' : 'mi');
-  const distanceM =
-    input.distance != null ? Math.round(input.distance * (distUnit === 'mi' ? METERS_PER_MILE : 1000)) : null;
+  const batch = Array.isArray(input.activities) && input.activities.length > 0 ? input.activities : null;
 
-  const normalized = normalizeActivityIngest(
-    {
-      user_id: store.userId,
-      source: 'manual',
-      source_record_id: input.client_id ?? null,
-      started_at: startedAt,
-      local_date: localDate,
-      sport: input.sport ?? 'cycling',
-      indoor: Boolean(input.indoor),
-      title: input.title ?? 'Logged Ride',
-      tags: input.tags ?? [],
-      duration_s: Math.max(60, Math.round(input.duration_min * 60)),
-      distance_m: distanceM,
-      elevation_gain_m: input.elevation_gain ?? null,
-      avg_hr_bpm: input.avg_hr_bpm ?? null,
-      avg_power_w: input.avg_power_w ?? null,
-      rpe: input.rpe ?? null,
-      has_gps: Boolean(distanceM && !input.indoor),
-      notes: input.notes ?? null,
-    },
-    profile
-  );
+  const buildNormalized = (item: SingleActivityInput) => {
+    const localDate = item.local_date ?? todayIsoInTz(profile.timezone);
+    const startedAt = item.started_at ?? `${localDate}T16:00:00Z`;
+    const distUnit = item.distance_unit ?? (profile.unit_system === 'metric' ? 'km' : 'mi');
+    const distanceM =
+      item.distance != null ? Math.round(item.distance * (distUnit === 'mi' ? METERS_PER_MILE : 1000)) : null;
+
+    return normalizeActivityIngest(
+      {
+        user_id: store.userId,
+        source: (item.source === 'strava' ? 'manual' : item.source ?? 'manual') as 'manual' | 'garmin' | 'intervals_icu',
+        source_record_id: item.source_record_id ?? item.client_id ?? null,
+        started_at: startedAt,
+        local_date: localDate,
+        sport: item.sport ?? 'cycling',
+        indoor: Boolean(item.indoor),
+        title: item.title ?? 'Logged Ride',
+        tags: item.source === 'strava' ? [...new Set([...(item.tags ?? []), 'strava'])] : (item.tags ?? []),
+        duration_s: Math.max(60, Math.round(item.duration_min * 60)),
+        distance_m: distanceM,
+        elevation_gain_m: item.elevation_gain ?? null,
+        avg_hr_bpm: item.avg_hr_bpm ?? null,
+        avg_power_w: item.avg_power_w ?? null,
+        rpe: item.rpe ?? null,
+        has_gps: Boolean(distanceM && !item.indoor),
+        notes: item.notes ?? null,
+      },
+      profile
+    );
+  };
+
+  if (batch) {
+    const existing = await store.listActivities(500);
+    const savedList = [];
+    let skippedDuplicates = 0;
+
+    for (const item of batch) {
+      const normalized = buildNormalized(item);
+      if (isDuplicateActivity(existing, normalized.activity)) {
+        skippedDuplicates += 1;
+        continue;
+      }
+      const saved = await store.insertActivity(normalized.activity, normalized.power_curve);
+      existing.unshift(saved);
+      savedList.push(saved);
+    }
+
+    const latest = savedList[0] ?? existing[0] ?? null;
+    const summaryText =
+      savedList.length > 0
+        ? `Imported ${savedList.length} ride${savedList.length === 1 ? '' : 's'}${skippedDuplicates > 0 ? ` (${skippedDuplicates} duplicate${skippedDuplicates === 1 ? '' : 's'} skipped)` : ''}.`
+        : `All ${skippedDuplicates} ride${skippedDuplicates === 1 ? '' : 's'} were already logged (skipped duplicates).`;
+
+    const out: ToolOutput = {
+      view: 'activity-logged',
+      cardText: `${summaryText} Looks right, or tell me what to change.`,
+      text: summaryText,
+      structuredContent: {
+        activity: latest,
+        activities: savedList,
+        imported_count: savedList.length,
+        skipped_duplicates: skippedDuplicates,
+      },
+    };
+    await store.saveIdempotent('log_activity', input.client_id, out);
+    return out;
+  }
+
+  if (typeof input.duration_min !== 'number') {
+    throw new Error('duration_min is required when logging a single ride.');
+  }
+  const normalized = buildNormalized(input as SingleActivityInput);
+  const existing = input.source && input.source !== 'manual' ? await store.listActivities(200) : [];
+  if (existing.length > 0 && isDuplicateActivity(existing, normalized.activity)) {
+    const out: ToolOutput = {
+      view: 'activity-logged',
+      cardText: 'That ride was already logged (duplicate skipped).',
+      text: `Skipped duplicate ride "${normalized.activity.title}" (${normalized.activity.local_date}).`,
+      structuredContent: {
+        activity: existing[0] ?? null,
+        imported_count: 0,
+        skipped_duplicates: 1,
+      },
+    };
+    await store.saveIdempotent('log_activity', input.client_id, out);
+    return out;
+  }
 
   const saved = await store.insertActivity(normalized.activity, normalized.power_curve);
   const out: ToolOutput = {
     view: 'activity-logged',
     cardText: 'Ride logged. Looks right, or tell me what to change.',
     text: `Logged "${saved.title}" (${saved.local_date}): ${formatDurationHuman(saved.duration_s)}${saved.distance_m ? `, ${formatDistance(saved.distance_m, profile.unit_system)}` : ''}, load: ${saved.primary_load ?? 'n/a'} (${loadMethodLabel(saved.load_method)}).`,
-    structuredContent: { activity: saved },
+    structuredContent: { activity: saved, imported_count: 1, skipped_duplicates: 0 },
   };
   await store.saveIdempotent('log_activity', input.client_id, out);
   return out;
@@ -952,48 +1228,73 @@ export async function runSetPreferences(
   return out;
 }
 
-// 12. connect_source (No Strava — Intervals.icu v1, Garmin/Withings/WHOOP/Oura future)
+// 12. connect_source (zero passwords, zero API keys — chat-app pull + future OAuth slot)
 export async function runConnectSource(
   store: PedalCrewStore,
-  input: { provider: 'intervals_icu' | 'garmin' | 'withings' | 'whoop' | 'oura'; action: 'status' | 'start' | 'revoke' }
+  input: { provider: 'strava' | 'garmin' | 'intervals_icu' | 'withings' | 'whoop' | 'oura'; action: 'status' | 'start' | 'revoke' }
 ): Promise<ToolOutput> {
-  const base = appBaseUrl();
+  const providerName =
+    input.provider === 'intervals_icu'
+      ? 'Intervals.icu'
+      : input.provider === 'garmin'
+        ? 'Garmin Connect'
+        : input.provider === 'strava'
+          ? 'Strava'
+          : input.provider.charAt(0).toUpperCase() + input.provider.slice(1);
+
   if (input.action === 'revoke') {
     const row = await store.upsertConnection(input.provider, 'revoked');
     return {
       view: 'sources-status',
-      cardText: `Disconnected ${input.provider}.`,
-      text: `Disconnected ${input.provider}.`,
+      cardText: `Disconnected ${providerName}.`,
+      text: `Disconnected ${providerName}.`,
       structuredContent: { connection: row },
     };
   }
+
   if (input.action === 'start') {
-    const setupUrl = `${base}/settings?connect=${encodeURIComponent(input.provider)}`;
-    const note =
-      input.provider === 'intervals_icu'
-        ? 'Open Settings to enter your Intervals.icu Athlete ID and API key (encrypted at rest; read-only sync).'
-        : `${input.provider} direct sync is on the roadmap (Garmin partner review in progress). Meanwhile, sync through Intervals.icu or log rides directly in chat.`;
+    const summary =
+      `Pedal Crew never asks for your passwords or API keys. If your chat app can browse with your own logins, it can sign in to ${providerName} for you (you just approve sign-in there), read your recent rides, and send them into Pedal Crew via log_activity (bulk import with automatic duplicate detection). Otherwise, just tell me about your rides in chat.`;
     return {
       view: 'sources-status',
-      cardText:
-        input.provider === 'intervals_icu'
-          ? `Open Settings to connect Intervals.icu: ${setupUrl}`
-          : `${input.provider} direct sync isn’t available yet. You can sync through Intervals.icu or log rides here in chat.`,
-      text: `${note} Setup link: ${setupUrl}`,
-      structuredContent: { provider: input.provider, setup_url: setupUrl, available_now: input.provider === 'intervals_icu' },
-      next_actions: [{ type: 'open_settings', url: setupUrl, label: `Connect ${input.provider} in Settings` }],
+      cardText: `Your chat app can pull rides from ${providerName} into Pedal Crew (no keys to paste), or you can log rides here in chat.`,
+      text: summary,
+      structuredContent: {
+        provider: input.provider,
+        provider_label: providerName,
+        summary,
+        auth_mode: 'chat_app_pull',
+        oauth_background_sync: 'planned',
+        requires_api_key: false,
+        recommended_routine: buildRecommendedRoutine('America/Los_Angeles', '07:00', providerName),
+      },
+      next_actions: [
+        {
+          type: 'chat_app_pull_rides',
+          provider: input.provider,
+          target_tool: 'log_activity',
+          batch_supported: true,
+          deduped: true,
+          label: `Pull recent rides from ${providerName} and import via log_activity`,
+        },
+      ],
     };
   }
 
   const connections = await store.listConnections();
   return {
     view: 'sources-status',
-    cardText: 'Here are your connected sources. Want to connect or disconnect one?',
+    cardText: 'Here are your ride sources. Ask your chat app to pull rides from Strava, Garmin, or Intervals.icu, or log a ride in chat.',
     text:
       connections.length > 0
         ? connections.map((c) => `${c.provider}: ${c.status}`).join(', ')
-        : 'No external sources connected yet. Intervals.icu is ready to connect in Settings; 30/15 Coach workouts sync automatically.',
-    structuredContent: { connections, built_in_sources: ['thirty_fifteen', 'manual', 'email_reply'] },
+        : 'No background syncs connected. Your chat app can pull recent rides from Strava, Garmin Connect, or Intervals.icu directly into Pedal Crew (no passwords or API keys needed), and 30/15 Coach workouts sync automatically.',
+    structuredContent: {
+      connections,
+      built_in_sources: ['thirty_fifteen', 'manual', 'email_reply'],
+      auth_mode: 'chat_app_pull',
+      oauth_background_sync: 'planned',
+    },
   };
 }
 

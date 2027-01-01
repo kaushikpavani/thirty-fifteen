@@ -193,4 +193,5 @@ export type NextAction =
       type: 'open_settings' | 'open_insights';
       url: string;
       label: string;
-    };
+    }
+  | { type: 'chat_app_pull_rides'; provider: string; target_tool: 'log_activity'; batch_supported: boolean; deduped: boolean; label: string };
