@@ -8,18 +8,8 @@ import { StoryboardShowcase } from './_components/StoryboardShowcase';
 
 function BrandMark() {
   return (
-    <svg width="28" height="28" viewBox="0 0 64 64" fill="none" aria-hidden="true">
-      <rect width="64" height="64" rx="16" fill="#0d1520" stroke="rgba(0,241,159,0.45)" strokeWidth="2.5" />
-      <circle cx="32" cy="32" r="19" stroke="#00F19F" strokeWidth="4" />
-      <circle cx="32" cy="32" r="4.5" fill="#00F19F" />
-      <path
-        d="M32 13V27.5M32 36.5V51M13 32H27.5M36.5 32H51M18.6 18.6L28.8 28.8M35.2 35.2L45.4 45.4M45.4 18.6L35.2 28.8M28.8 35.2L18.6 45.4"
-        stroke="#00F19F"
-        strokeWidth="2.4"
-        strokeLinecap="round"
-        opacity="0.72"
-      />
-    </svg>
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src="/logo.png" width={32} height={32} alt="" aria-hidden="true" style={{ display: 'block' }} />
   );
 }
 
@@ -56,13 +46,13 @@ export default function HomePage() {
           <div className="container hero-content">
             <span className="eyebrow-pill">
               <span className="eyebrow-dot" aria-hidden="true" />
-              FREE CYCLING COACH · CLAUDE · CHATGPT · GROK BOT
+              FREE CYCLING COACH · WORKS IN YOUR CHAT APP
             </span>
 
             <h1 className="hero-title">Your cycling coach inside chat.</h1>
 
             <p className="hero-sub">
-              Daily briefs, adaptive weekly plans, local rides, and plain-English answers — built for every rider from first century to crit season, with or without a power meter.
+              Train for your first century, your next race, or simply feeling stronger on the bike. Pedal Crew plans your week, checks in every morning, and adjusts when life gets in the way — all inside the chat app you already use.
             </p>
 
             <div className="hero-actions">
@@ -81,12 +71,8 @@ export default function HomePage() {
                 <span className="telemetry-label">From first connect to Week 1 plan</span>
               </div>
               <div className="telemetry-item">
-                <span className="telemetry-value">No power meter?</span>
-                <span className="telemetry-label">Works with RPE, HR, or full watts</span>
-              </div>
-              <div className="telemetry-item">
-                <span className="telemetry-value">15 tools · 11 cards</span>
-                <span className="telemetry-label">Visual charts rendered right in chat</span>
+                <span className="telemetry-value">Adapts to you</span>
+                <span className="telemetry-label">Missed rides, busy weeks, and travel reshuffle the plan</span>
               </div>
               <div className="telemetry-item">
                 <span className="telemetry-value">Free for good</span>
@@ -175,10 +161,10 @@ export default function HomePage() {
                   />
                   <div className="photo-card-scrim" aria-hidden="true" />
                   <div className="photo-card-body">
-                    <span className="photo-card-tag">ANY GEAR · ANY SENSOR</span>
-                    <h3 className="photo-card-title">Works with or without a power meter</h3>
+                    <span className="photo-card-tag">PLAIN-ENGLISH ANSWERS</span>
+                    <h3 className="photo-card-title">Ask anything about your riding</h3>
                     <p className="photo-card-copy">
-                      Ask &ldquo;How many days did I hit 250 W?&rdquo; or &ldquo;What&apos;s my weekly ride length?&rdquo; Full watt analytics when you have them, honest HR and effort coaching when you don&apos;t.
+                      Ask &ldquo;Am I on track for my century?&rdquo; or &ldquo;What&apos;s my weekly ride length?&rdquo; and get a clear answer from your own rides, with charts right in chat.
                     </p>
                   </div>
                 </article>
@@ -287,6 +273,21 @@ export default function HomePage() {
           </div>
         </section>
 
+        {/* Your ride accounts stay with your assistant */}
+        <section id="your-accounts" className="section section-alt">
+          <div className="container">
+            <Reveal>
+              <div className="section-header">
+                <span className="eyebrow">YOUR RIDE ACCOUNTS</span>
+                <h2 className="section-title">Your Strava and Garmin logins stay with your assistant.</h2>
+                <p className="section-lead">
+                  Pedal Crew never asks for your Strava, Garmin, or other ride-account passwords. If you want rides brought in from those services, your own chat assistant handles that login on its side. Pedal Crew only sees the ride details you or your assistant choose to share, and you can sign in to Pedal Crew itself with Google or Apple.
+                </p>
+              </div>
+            </Reveal>
+          </div>
+        </section>
+
         {/* 6. Super Easy 3-Step Connect Section */}
         <section id="connect" className="section">
           <div className="container">
@@ -295,7 +296,7 @@ export default function HomePage() {
                 <span className="eyebrow">CONNECT IN 60 SECONDS</span>
                 <h2 className="section-title">Three steps to your first week.</h2>
                 <p className="section-lead">
-                  Copy the server URL, sign in with Google, and say &ldquo;Set me up as a rider&rdquo; in Claude, ChatGPT, or Grok Bot.
+                  Copy the server URL, sign in with Google or Apple, and say &ldquo;Set me up as a rider&rdquo; in a hosted chat app that lets you add custom connectors, such as Claude, ChatGPT, Grok, Le Chat, or Perplexity.
                 </p>
               </div>
             </Reveal>
@@ -307,36 +308,14 @@ export default function HomePage() {
         </section>
       </main>
 
-      {/* Minimal Footer — support & privacy emails only */}
       <footer className="site-footer">
         <div className="container footer-inner">
-          <div>
-            <div className="brand-lockup" style={{ fontSize: 16, marginBottom: 6 }}>
-              <BrandMark />
-              <span>{BRAND.name}</span>
-            </div>
-            <p style={{ margin: 0, maxWidth: '46ch' }}>
-              Your cycling coach inside chat. Free for good, built for every rider.
-            </p>
-          </div>
-
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, textAlign: 'left' }}>
-            <div>
-              Support:{' '}
-              <a href={`mailto:${BRAND.supportEmail}`} style={{ color: '#e2e8f0' }}>
-                {BRAND.supportEmail}
-              </a>
-            </div>
-            <div>
-              Privacy:{' '}
-              <a href={`mailto:${BRAND.privacyEmail}`} style={{ color: '#e2e8f0' }}>
-                {BRAND.privacyEmail}
-              </a>
-            </div>
-            <div style={{ fontSize: 11.5, color: '#64748b', marginTop: 4 }}>
-              Editorial photos via Pexels (ubeyonroad &amp; Pexels contributors, Pexels License); custom cycling artwork created for Pedal Crew.
-            </div>
-          </div>
+          <p style={{ margin: 0 }}>
+            Feedback:{' '}
+            <a href="mailto:hello@heypedalcrew.com" style={{ color: '#e2e8f0' }}>
+              hello@heypedalcrew.com
+            </a>
+          </p>
         </div>
       </footer>
     </div>

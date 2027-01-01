@@ -32,11 +32,11 @@ export const metadata: Metadata = {
   metadataBase: new URL(`https://${BRAND.domain}`),
   title: `${BRAND.name} — Your Cycling Coach Inside Chat`,
   description:
-    'Free cycling coach inside Claude, ChatGPT, and Grok Bot. Daily briefs, adaptive weekly plans, local rides, and plain-English answers — with or without a power meter.',
+    'Free cycling coach inside the hosted chat apps you already use. Train for your goals with daily check-ins, weekly plans that adapt, and plain-English answers.',
   openGraph: {
     title: `${BRAND.name} — Your Cycling Coach Inside Chat`,
     description:
-      'Daily briefs, adaptive weekly plans, local rides, and charts inside your chat app. Free for good, works with or without a power meter.',
+      'Daily check-ins, weekly plans that adapt, and charts inside your chat app. Free for good.',
     url: `https://${BRAND.domain}`,
     siteName: BRAND.name,
     type: 'website',
@@ -45,7 +45,7 @@ export const metadata: Metadata = {
     card: 'summary_large_image',
     title: `${BRAND.name} — Your Cycling Coach Inside Chat`,
     description:
-      'Free cycling coach inside Claude, ChatGPT, and Grok Bot. Works with or without a power meter.',
+      'Free cycling coach inside the hosted chat apps you already use.',
   },
 };
 

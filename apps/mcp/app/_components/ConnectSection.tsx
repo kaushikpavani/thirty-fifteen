@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 
-type PlatformId = 'claude' | 'chatgpt' | 'grok';
+type PlatformId = 'claude' | 'chatgpt' | 'grok' | 'lechat' | 'perplexity';
 
 const MCP_URL = 'https://heypedalcrew.com/api/mcp';
 
@@ -13,10 +13,10 @@ const PLATFORMS: { id: PlatformId; name: string; steps: string[]; note: string }
     steps: [
       'Open Claude → Settings → Connectors → Add custom connector.',
       'Paste https://heypedalcrew.com/api/mcp and click Add.',
-      'Click Connect, sign in with Google on heypedalcrew.com, and approve.',
+      'Click Connect, sign in with Google or Apple on heypedalcrew.com, and approve.',
       'Start a new chat and say: “Set me up as a rider.”',
     ],
-    note: 'Supports OAuth 2.1 Dynamic Client Registration and inline visual cards.',
+    note: 'Works on the Claude website, desktop, and mobile apps. Free plans can add one custom connector.',
   },
   {
     id: 'chatgpt',
@@ -24,7 +24,7 @@ const PLATFORMS: { id: PlatformId; name: string; steps: string[]; note: string }
     steps: [
       'Open ChatGPT settings where custom MCP apps or connectors are enabled for your account.',
       'Add https://heypedalcrew.com/api/mcp as the server URL.',
-      'Complete the Google sign-in and approval prompt on heypedalcrew.com.',
+      'Complete the Google or Apple sign-in and approval prompt on heypedalcrew.com.',
       'Ask: “Set me up as a rider” to build your first week.',
     ],
     note: 'Custom MCP connector availability in ChatGPT depends on your plan and app version.',
@@ -34,10 +34,32 @@ const PLATFORMS: { id: PlatformId; name: string; steps: string[]; note: string }
     name: 'Grok Bot',
     steps: [
       'Add a custom MCP connector pointing to https://heypedalcrew.com/api/mcp.',
-      'Approve the OAuth sign-in screen with Google on heypedalcrew.com.',
+      'Approve the sign-in screen with Google or Apple on heypedalcrew.com.',
       'Say “Set me up as a rider” — you can also schedule your 7 AM morning brief.',
     ],
     note: 'Works with automated daily brief check-ins and plain-English ride logging.',
+  },
+  {
+    id: 'lechat',
+    name: 'Le Chat',
+    steps: [
+      'In Mistral Le Chat, open the Connectors directory and choose to add a custom MCP connector.',
+      'Paste https://heypedalcrew.com/api/mcp as the server URL.',
+      'Sign in with Google or Apple on heypedalcrew.com and approve.',
+      'Start a chat and say: “Set me up as a rider.”',
+    ],
+    note: 'Mistral offers custom MCP connectors on Le Chat, including the free plan.',
+  },
+  {
+    id: 'perplexity',
+    name: 'Perplexity',
+    steps: [
+      'In Perplexity, open Plugins (connectors) and choose Add custom connector.',
+      'Paste https://heypedalcrew.com/api/mcp as the server URL and choose OAuth sign-in.',
+      'Sign in with Google or Apple on heypedalcrew.com and approve.',
+      'Ask: “Set me up as a rider.”',
+    ],
+    note: 'Custom connectors are available on Perplexity plans that allow them; on team accounts an admin may need to enable them.',
   },
 ];
 
@@ -61,7 +83,7 @@ export function ConnectSection() {
       <div className="url-copy-box">
         <div>
           <div className="font-mono" style={{ fontSize: 11, color: '#00f19f', letterSpacing: '0.1em', marginBottom: 4 }}>
-            MCP SERVER URL
+            SERVER URL
           </div>
           <code className="url-copy-code">{MCP_URL}</code>
         </div>
@@ -80,7 +102,7 @@ export function ConnectSection() {
         </div>
         <div className="step-card">
           <div className="step-badge">02</div>
-          <h3 className="font-display" style={{ fontSize: 20, margin: '0 0 8px' }}>Sign in with Google</h3>
+          <h3 className="font-display" style={{ fontSize: 20, margin: '0 0 8px' }}>Sign in with Google or Apple</h3>
           <p style={{ color: '#94a3b8', fontSize: 14.5, margin: 0, lineHeight: 1.55 }}>
             Approve access on <code style={{ color: '#e2e8f0' }}>heypedalcrew.com</code> with one tap. We never ask for third-party cycling passwords.
           </p>
@@ -94,12 +116,16 @@ export function ConnectSection() {
         </div>
       </div>
 
+      <p style={{ margin: '0 0 14px', color: '#94a3b8', fontSize: 14.5, lineHeight: 1.6 }}>
+        Pedal Crew runs inside hosted chat apps that let you add your own connectors. It is not a developer tool you install. Pick your chat app for the steps.
+      </p>
+
       <div className="platform-box">
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 14, marginBottom: 18 }}>
           <span className="font-mono" style={{ fontSize: 11.5, color: '#94a3b8', letterSpacing: '0.1em' }}>
             QUICK SETUP BY CHAT APP
           </span>
-          <div style={{ display: 'flex', gap: 8 }} role="tablist" aria-label="Chat app instructions">
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }} role="tablist" aria-label="Chat app instructions">
             {PLATFORMS.map((p) => (
               <button
                 key={p.id}
