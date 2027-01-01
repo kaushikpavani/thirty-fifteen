@@ -3,6 +3,7 @@ import { BRAND } from '@pedalcrew/coach-core';
 import { ConnectSection } from './_components/ConnectSection';
 import { HeroBackground } from './_components/HeroBackground';
 import { JourneyIllustration } from './_components/JourneyIllustration';
+import { MobileSectionNav } from './_components/MobileSectionNav';
 import { Reveal } from './_components/Reveal';
 import { StoryboardShowcase } from './_components/StoryboardShowcase';
 
@@ -35,6 +36,7 @@ export default function HomePage() {
             Connect Free
           </a>
         </div>
+        <MobileSectionNav />
       </header>
 
       <main>
