@@ -41,7 +41,7 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
   // 1. get_today_brief
   server.tool(
     'get_today_brief',
-    'Get today’s planned cycling session, day-type fueling & sleep cue, yesterday’s summary, and active goals. Stamps last_brief_viewed_at to suppress morning email fallback.',
+    'Get today’s planned cycling session, day-type fueling & sleep cue, yesterday’s summary, and active goals. Stamps last_brief_viewed_at to suppress morning email fallback. Returns a card in hosts that support MCP Apps; its text is then one short next-step line, so do not repeat the card contents in your reply.',
     { date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() },
     { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     async (args) => formatToolResult(await runGetTodayBrief(getStore(), args))
@@ -50,7 +50,7 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
   // 2. get_progress
   server.tool(
     'get_progress',
-    'Get active goal progress, training load & readiness summary (always reporting load_method and sensor coverage), goal conflicts, or latest activity detail.',
+    'Get active goal progress, training load & readiness summary (always reporting load_method and sensor coverage), goal conflicts, or latest activity detail. Returns a card in hosts that support MCP Apps; its text is then one short next-step line, so do not repeat the card contents in your reply.',
     {
       scope: z.enum(['goals', 'readiness', 'conflicts', 'latest_activity']).optional(),
       window_days: z.number().int().min(7).max(365).optional(),
@@ -62,7 +62,7 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
   // 3. query_data
   server.tool(
     'query_data',
-    'Run any structured analytic query over activities, power curves, measurements, goals, events, or daily training load with coverage reporting, empty-bucket zero-filling, period comparisons, and graceful no-power fallbacks.',
+    'Run any structured analytic query over activities, power curves, measurements, goals, events, or daily training load with coverage reporting, empty-bucket zero-filling, period comparisons, and graceful no-power fallbacks. Returns a card in hosts that support MCP Apps; its text is then one short next-step line, so do not repeat the card contents in your reply.',
     QueryDataInputSchema.shape,
     { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     async (args) => formatToolResult(await runQueryData(getStore(), args))
@@ -71,7 +71,7 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
   // 4. get_plan
   server.tool(
     'get_plan',
-    'Get the 7-day cycling training plan adapted to the rider’s philosophy, involvement, and scheduled events, with daily fueling types.',
+    'Get the 7-day cycling training plan adapted to the rider’s philosophy, involvement, and scheduled events, with daily fueling types. Returns a card in hosts that support MCP Apps; its text is then one short next-step line, so do not repeat the card contents in your reply.',
     { week: z.string().optional() },
     { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     async (args) => formatToolResult(await runGetPlan(getStore(), args))
@@ -80,7 +80,7 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
   // 5. set_profile
   server.tool(
     'set_profile',
-    'Save or update the rider’s profile (city, timezone, units, segment, training philosophy, involvement, FTP/HR thresholds, weight, weekly hours, gear, clubs).',
+    'Save or update the rider’s profile (city, timezone, units, segment, training philosophy, involvement, FTP/HR thresholds, weight, weekly hours, gear, clubs). Returns a card in hosts that support MCP Apps; its text is then one short next-step line, so do not repeat the card contents in your reply.',
     {
       display_name: z.string().max(80).optional(),
       city: z.string().max(100).optional(),
@@ -107,7 +107,7 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
   // 6. add_event
   server.tool(
     'add_event',
-    'Add, update, or cancel a planned ride/event (club ride, century, race). Automatically adjusts lead-in days, schedules a day-before brief, and returns next_actions for registration handoff.',
+    'Add, update, or cancel a planned ride/event (club ride, century, race). Automatically adjusts lead-in days, schedules a day-before brief, and returns next_actions for registration handoff. Returns a card in hosts that support MCP Apps; its text is then one short next-step line, so do not repeat the card contents in your reply.',
     {
       action: z.enum(['add', 'update', 'cancel']).optional(),
       event_id: z.string().optional(),
@@ -129,7 +129,7 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
   // 7. set_goal
   server.tool(
     'set_goal',
-    'Create, update, pause, or archive a cycling or health goal (event, FTP, weight, strength, weekly hours, long rides) and check for multi-goal conflicts.',
+    'Create, update, pause, or archive a cycling or health goal (event, FTP, weight, strength, weekly hours, long rides) and check for multi-goal conflicts. Returns a card in hosts that support MCP Apps; its text is then one short next-step line, so do not repeat the card contents in your reply.',
     {
       goal_id: z.string().optional(),
       action: z.enum(['upsert', 'pause', 'archive']).optional(),
@@ -150,7 +150,7 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
   // 8. adjust_plan
   server.tool(
     'adjust_plan',
-    'Adjust a training week for travel, weather, fatigue, illness, or schedule changes. Respects human-coach lock in Co-Pilot mode.',
+    'Adjust a training week for travel, weather, fatigue, illness, or schedule changes. Respects human-coach lock in Co-Pilot mode. Returns a card in hosts that support MCP Apps; its text is then one short next-step line, so do not repeat the card contents in your reply.',
     {
       week: z.string().optional(),
       reason: z.enum(['travel', 'weather', 'fatigue', 'illness', 'schedule']),
@@ -170,7 +170,7 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
   // 9. log_activity
   server.tool(
     'log_activity',
-    'Log a ride in plain language with or without sensors. Computes channel flags and fallback load (TSS, hrTSS, TRIMP, or session RPE) without fabricating missing power.',
+    'Log a ride in plain language with or without sensors. Computes channel flags and fallback load (TSS, hrTSS, TRIMP, or session RPE) without fabricating missing power. Returns a card in hosts that support MCP Apps; its text is then one short next-step line, so do not repeat the card contents in your reply.',
     {
       started_at: z.string().optional(),
       local_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
@@ -195,7 +195,7 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
   // 10. log_measurement
   server.tool(
     'log_measurement',
-    'Log weight, sleep hours, resting HR, HRV, soreness, or a free-text catch-up note.',
+    'Log weight, sleep hours, resting HR, HRV, soreness, or a free-text catch-up note. Returns a card in hosts that support MCP Apps; its text is then one short next-step line, so do not repeat the card contents in your reply.',
     {
       type_code: z.string().min(1).max(64),
       value: z.number().optional(),
@@ -211,7 +211,7 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
   // 11. set_preferences
   server.tool(
     'set_preferences',
-    'Update coaching involvement, philosophy, daily brief time, timezone, email fallback/weekly settings, or pause emails until a date.',
+    'Update coaching involvement, philosophy, daily brief time, timezone, email fallback/weekly settings, or pause emails until a date. Returns a card in hosts that support MCP Apps; its text is then one short next-step line, so do not repeat the card contents in your reply.',
     {
       involvement: z.enum(['week_by_week', 'gentle_pings', 'weekends_only']).optional(),
       philosophy: z.enum(['polarized', 'pyramidal', 'sweet_spot', 'time_crunched', 'co_pilot']).optional(),
@@ -230,7 +230,7 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
   // 12. connect_source
   server.tool(
     'connect_source',
-    'Check status, start setup, or disconnect an automatic data source (Intervals.icu in v1; Garmin/Withings/WHOOP/Oura roadmap). Strava API is not used; use export_activity_file for Strava handoff.',
+    'Check status, start setup, or disconnect an automatic data source (Intervals.icu in v1; Garmin/Withings/WHOOP/Oura roadmap). Strava API is not used; use export_activity_file for Strava handoff. Returns a card in hosts that support MCP Apps; its text is then one short next-step line, so do not repeat the card contents in your reply.',
     {
       provider: z.enum(['intervals_icu', 'garmin', 'withings', 'whoop', 'oura']),
       action: z.enum(['status', 'start', 'revoke']),
@@ -242,7 +242,7 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
   // 13. export_activity_file
   server.tool(
     'export_activity_file',
-    'Generate a valid binary .fit file for an activity, returning a 1-hour signed download URL and next_actions for uploading to Strava.',
+    'Generate a valid binary .fit file for an activity, returning a 1-hour signed download URL and next_actions for uploading to Strava. Returns a card in hosts that support MCP Apps; its text is then one short next-step line, so do not repeat the card contents in your reply.',
     {
       activity_id: z.string().min(1),
       format: z.enum(['fit']).optional(),
@@ -256,7 +256,7 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
   // 14. export_my_data
   server.tool(
     'export_my_data',
-    'Generate an owner-only 24-hour signed ZIP archive containing JSON and CSV exports of all your Pedal Crew data.',
+    'Generate an owner-only 24-hour signed ZIP archive containing JSON and CSV exports of all your Pedal Crew data. Returns a card in hosts that support MCP Apps; its text is then one short next-step line, so do not repeat the card contents in your reply.',
     { format: z.enum(['zip']).optional() },
     { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     async () => formatToolResult(await runExportMyData(getStore()))
@@ -265,12 +265,16 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
   // 15. delete_my_data
   server.tool(
     'delete_my_data',
-    'Two-step account deletion. Call with confirm: false first to preview what will be deleted and offer export_my_data; confirm: true permanently deletes cloud data and auth login.',
+    'Two-step account deletion. Call with confirm: false first to preview what will be deleted and offer export_my_data; confirm: true permanently deletes cloud data and auth login. Returns a card in hosts that support MCP Apps; its text is then one short next-step line, so do not repeat the card contents in your reply.',
     { confirm: z.boolean() },
     { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
     async (args) => formatToolResult(await runDeleteMyData(getStore(), args))
   );
 }
+
+const PEDAL_CREW_INSTRUCTIONS =
+  'Pedal Crew is a chat-native cycling coach. Never fabricate power/FTP for riders without a power meter; always honor coverage and no_data hints from query_data. Use next_actions for outside-site handoffs like Strava uploads or club ride registration. ' +
+  'Cards: many tools return an interactive card (MCP App view) that already shows the data, and sometimes buttons. When a tool result includes a card, its text content is only one short next-step line. Do not repeat the card contents in your reply: no bullet lists, tables, or restating of the profile, goals, plan, rides, or numbers shown on the card. Reply with at most that one short line, such as "Looks right, or tell me what to change." The underlying data is in structuredContent if you need it for a later step. If no card is shown to the rider, use structuredContent.fallback_text (the full plain-text answer) to answer. Keep every step of a multi-step flow, such as onboarding, in this same short style.';
 
 const rawMcpHandler = createMcpHandler(
   (server) => {
@@ -280,8 +284,7 @@ const rawMcpHandler = createMcpHandler(
   },
   {
     serverInfo: { name: BRAND.mcpServerName, version: BRAND.mcpServerVersion },
-    instructions:
-      'Pedal Crew is a chat-native cycling coach. Never fabricate power/FTP for riders without a power meter; always honor coverage and no_data hints from query_data. Use next_actions for outside-site handoffs like Strava uploads or club ride registration.',
+    instructions: PEDAL_CREW_INSTRUCTIONS,
   },
   {
     basePath: '/api',
@@ -315,6 +318,7 @@ export const pedalCrewMcpHandler = withMcpAuth(
       },
       {
         serverInfo: { name: BRAND.mcpServerName, version: BRAND.mcpServerVersion },
+        instructions: PEDAL_CREW_INSTRUCTIONS,
       },
       {
         basePath: '/api',

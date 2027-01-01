@@ -25,6 +25,11 @@ export interface ToolOutput<T = Record<string, unknown>> {
   structuredContent: T;
   view?: McpViewSlug;
   next_actions?: NextAction[];
+  /**
+   * One short next-step line returned as the text content when this result carries a view/card.
+   * `text` stays the full plain-text answer and is used when there is no view.
+   */
+  cardText?: string;
 }
 
 function todayIsoInTz(tz: string): string {
@@ -37,14 +42,31 @@ function todayIsoInTz(tz: string): string {
   }
 }
 
+/** Default next-step line for a card when a tool does not set its own `cardText`. */
+export const DEFAULT_CARD_TEXT = 'Shown on the card above. Looks right, or tell me what to change.';
+
+/**
+ * Shapes a tool result for MCP.
+ *
+ * When the result carries a view, the text content is only a short next-step line, so hosts that
+ * render the card (and models that echo tool text) do not show the same data twice. The full
+ * plain-text answer is kept in structuredContent.fallback_text, and the data itself stays in
+ * structuredContent, so text-only hosts and the model can still use it.
+ *
+ * Note on UI detection: MCP Apps support is advertised by the host in the `initialize` request
+ * (capabilities.extensions["io.modelcontextprotocol/ui"]). This server runs on mcp-handler's
+ * stateless Streamable HTTP transport, which builds a new server per POST, so a tools/call never
+ * sees the initialize capabilities. The short line is therefore always sent with card results.
+ */
 export function formatToolResult(out: ToolOutput) {
+  const viewDef = out.view ? MCP_APP_VIEWS[out.view] : undefined;
   const payload = {
     ...out.structuredContent,
     ...(out.next_actions && out.next_actions.length > 0 ? { next_actions: out.next_actions } : {}),
+    ...(viewDef ? { fallback_text: out.text } : {}),
   };
-  const viewDef = out.view ? MCP_APP_VIEWS[out.view] : undefined;
   return {
-    content: [{ type: 'text' as const, text: out.text }],
+    content: [{ type: 'text' as const, text: viewDef ? (out.cardText ?? DEFAULT_CARD_TEXT) : out.text }],
     structuredContent: payload,
     ...(viewDef ? { _meta: { ui: { resourceUri: viewDef.uri } } } : {}),
   };
@@ -93,6 +115,7 @@ export async function runGetTodayBrief(store: PedalCrewStore, input: { date?: st
 
   return {
     view: 'today-brief',
+    cardText: 'Here is today’s brief. Tell me if anything changed, like how you feel or your plans.',
     text,
     structuredContent: {
       date: today,
@@ -133,6 +156,10 @@ export async function runGetProgress(
         : 'No conflicts detected across your active goals.';
     return {
       view: 'goal-conflict',
+      cardText:
+        conflicts.length > 0
+          ? 'Your goals have a conflict, shown on the card. Want to adjust one of them?'
+          : 'No conflicts between your active goals. Want to review or change a goal?',
       text,
       structuredContent: { scope, conflicts, active_goals: goals.filter((g) => g.status === 'active') },
     };
@@ -145,6 +172,9 @@ export async function runGetProgress(
       : 'No activities logged yet.';
     return {
       view: 'activity-logged',
+      cardText: latest
+        ? 'Here is your latest ride. Want to add notes or log another?'
+        : 'No rides logged yet. Tell me about a recent ride and I’ll log it.',
       text,
       structuredContent: { scope, latest_activity: latest },
     };
@@ -161,6 +191,7 @@ export async function runGetProgress(
 
   return {
     view: conflicts.length > 0 && scope === 'goals' ? 'goal-dashboard' : 'goal-dashboard',
+    cardText: 'Here is your progress. Want to dig into a goal or a specific metric?',
     text,
     structuredContent: {
       scope,
@@ -226,6 +257,10 @@ export async function runQueryData(store: PedalCrewStore, input: QueryDataInput)
 
   return {
     view: input.group_by && input.group_by !== 'none' ? 'metric-trends' : undefined,
+    cardText:
+      result.status === 'no_data'
+        ? text
+        : 'Here is the trend chart. Want a different range, metric, or grouping?',
     text,
     structuredContent: result as unknown as Record<string, unknown>,
   };
@@ -254,6 +289,7 @@ export async function runGetPlan(store: PedalCrewStore, input: { week?: string }
   ];
   return {
     view: 'week-plan',
+    cardText: 'Here is your week. Want to move a day or change a workout?',
     text: lines.join('\n'),
     structuredContent: plan as unknown as Record<string, unknown>,
   };
@@ -274,6 +310,7 @@ export async function runSetProfile(
   });
   const out: ToolOutput = {
     view: 'onboarding-defaults',
+    cardText: 'Profile saved. Looks right, or tell me what to change.',
     text: `Profile saved for ${saved.city ?? 'your area'} (${saved.timezone}, ${saved.unit_system}, ${saved.philosophy} / ${saved.involvement}, target ${saved.weekly_hours_target ?? 6} h/wk).`,
     structuredContent: { profile: saved },
   };
@@ -312,6 +349,9 @@ export async function runAddEvent(
       : [];
     const out: ToolOutput = {
       view: 'week-plan',
+      cardText: cancelled
+        ? `Cancelled “${cancelled.title}”.${cancelled.source_url ? ' If you registered, want help cancelling the registration too?' : ''}`
+        : 'I couldn’t find that event. Which event did you mean?',
       text: cancelled
         ? `Cancelled "${cancelled.title}" (${cancelled.event_date}) on your plan.${cancelled.source_url ? ` Registration page: ${cancelled.source_url}` : ''}`
         : 'Event not found.',
@@ -350,6 +390,7 @@ export async function runAddEvent(
 
   const out: ToolOutput = {
     view: 'week-plan',
+    cardText: `Added “${saved.title}” to your plan.${saved.source_url ? ' Want help registering?' : ' Looks right, or tell me what to change.'}`,
     text: `Added "${saved.title}" on ${saved.event_date} (priority ${saved.priority}). Updated the week of ${weekStart} with a pre-event openers day and scheduled your day-before brief.${saved.source_url ? ` Registration link: ${saved.source_url}` : ''}`,
     structuredContent: { event: saved, plan: updatedPlan },
     next_actions: nextActions,
@@ -396,6 +437,10 @@ export async function runSetGoal(
   const conflicts = detectGoalConflicts(allGoals);
   const out: ToolOutput = {
     view: conflicts.length > 0 ? 'goal-conflict' : 'goal-dashboard',
+    cardText:
+      conflicts.length > 0
+        ? 'Goal saved, but it conflicts with another goal (see the card). Want to adjust either one?'
+        : 'Goal saved. Looks right, or tell me what to change.',
     text: `Saved goal "${saved.title}" (priority ${saved.priority}, status ${saved.status}).${conflicts.length > 0 ? ` Conflict note: ${conflicts[0].message} ${conflicts[0].recommendation}` : ''}`,
     structuredContent: { goal: saved, goals: allGoals, conflicts },
   };
@@ -424,6 +469,7 @@ export async function runAdjustPlan(
   if (plan.locked_by_human_coach) {
     return {
       view: 'week-plan',
+      cardText: 'This week is locked by your human coach, so I didn’t change it.',
       text: 'This week is locked by your human coach in Co-Pilot mode, so I did not modify the workouts. Share this note with your coach or unlock the week in settings.',
       structuredContent: { blocked: true, reason: 'locked_by_human_coach', plan },
     };
@@ -458,6 +504,7 @@ export async function runAdjustPlan(
 
   const out: ToolOutput = {
     view: 'week-plan',
+    cardText: 'Week updated. Looks right, or tell me what to change.',
     text: `Adjusted week of ${weekStart} for ${input.reason}: ${input.changes}`,
     structuredContent: { plan: updated },
   };
@@ -522,6 +569,7 @@ export async function runLogActivity(
   const saved = await store.insertActivity(normalized.activity, normalized.power_curve);
   const out: ToolOutput = {
     view: 'activity-logged',
+    cardText: 'Ride logged. Looks right, or tell me what to change.',
     text: `Logged "${saved.title}" (${saved.local_date}): ${formatDurationHuman(saved.duration_s)}${saved.distance_m ? `, ${formatDistance(saved.distance_m, profile.unit_system)}` : ''}, load: ${saved.primary_load ?? 'n/a'} (${loadMethodLabel(saved.load_method)}).`,
     structuredContent: { activity: saved },
   };
@@ -570,6 +618,7 @@ export async function runLogMeasurement(
 
   const out: ToolOutput = {
     view: 'activity-logged',
+    cardText: 'Logged. Looks right, or tell me what to change.',
     text: `Logged ${saved.type_code} on ${saved.local_date}${saved.value != null ? `: ${saved.value} ${saved.unit ?? ''}` : ''}${saved.text_value ? ` — ${saved.text_value}` : ''}.`,
     structuredContent: { measurement: saved },
   };
@@ -613,6 +662,7 @@ export async function runSetPreferences(
 
   const out: ToolOutput = {
     view: 'preferences-saved',
+    cardText: 'Preferences saved. Looks right, or tell me what to change.',
     text: `Preferences updated: brief at ${prefs.brief_time_local}, email fallback ${prefs.email_fallback_enabled ? 'on' : 'off'}, weekly email ${prefs.weekly_email_enabled ? 'on' : 'off'}${prefs.paused_until ? `, paused until ${prefs.paused_until}` : ''}.`,
     structuredContent: { preferences: prefs },
   };
@@ -630,6 +680,7 @@ export async function runConnectSource(
     const row = await store.upsertConnection(input.provider, 'revoked');
     return {
       view: 'sources-status',
+      cardText: `Disconnected ${input.provider}.`,
       text: `Disconnected ${input.provider}.`,
       structuredContent: { connection: row },
     };
@@ -642,6 +693,10 @@ export async function runConnectSource(
         : `${input.provider} direct sync is on the roadmap (Garmin partner review in progress). Meanwhile, sync through Intervals.icu or log rides directly in chat.`;
     return {
       view: 'sources-status',
+      cardText:
+        input.provider === 'intervals_icu'
+          ? `Open Settings to connect Intervals.icu: ${setupUrl}`
+          : `${input.provider} direct sync isn’t available yet. You can sync through Intervals.icu or log rides here in chat.`,
       text: `${note} Setup link: ${setupUrl}`,
       structuredContent: { provider: input.provider, setup_url: setupUrl, available_now: input.provider === 'intervals_icu' },
       next_actions: [{ type: 'open_settings', url: setupUrl, label: `Connect ${input.provider} in Settings` }],
@@ -651,6 +706,7 @@ export async function runConnectSource(
   const connections = await store.listConnections();
   return {
     view: 'sources-status',
+    cardText: 'Here are your connected sources. Want to connect or disconnect one?',
     text:
       connections.length > 0
         ? connections.map((c) => `${c.provider}: ${c.status}`).join(', ')
@@ -668,6 +724,7 @@ export async function runExportActivityFile(
   if (!act) {
     return {
       view: 'activity-logged',
+      cardText: 'I couldn’t find that ride. Which ride should I export?',
       text: `Activity ${input.activity_id} not found.`,
       structuredContent: { found: false },
     };
@@ -703,6 +760,7 @@ export async function runExportActivityFile(
 
   return {
     view: 'activity-logged',
+    cardText: `Your .fit file is ready (link valid 1 hour): ${fitUrl}. Want help uploading it to Strava?`,
     text: `Generated a valid .fit file (${fitBytes.length} bytes, link valid 1 hour): ${fitUrl}\nTo upload to Strava, open https://www.strava.com/upload/select (or ask your hosted assistant to upload it for you).`,
     structuredContent: {
       activity_id: act.id,
@@ -742,6 +800,7 @@ export async function runExportMyData(store: PedalCrewStore): Promise<ToolOutput
 
   return {
     view: 'export-ready',
+    cardText: `Your data archive is ready (link valid 24 hours): ${downloadUrl}`,
     text: `Your Pedal Crew data archive is ready (${zipBytes.length} bytes, valid for 24 hours): ${downloadUrl}`,
     structuredContent: {
       format: 'zip',
@@ -768,6 +827,8 @@ export async function runDeleteMyData(store: PedalCrewStore, input: { confirm: b
     ]);
     return {
       view: 'delete-warning',
+      cardText:
+        'This permanently deletes your cloud Pedal Crew and 30/15 account. Export a copy first if you want one. Should I delete it?',
       text: `This will permanently delete your cloud Pedal Crew & 30/15 account (${activities.length} activities, ${goals.length} goals, ${events.length} events, preferences, and auth login). Run export_my_data first if you want a copy, then call delete_my_data with confirm: true. Phone-only 30/15 rides stay on your device unless you erase the phone app.`,
       structuredContent: {
         confirm_required: true,
@@ -780,6 +841,7 @@ export async function runDeleteMyData(store: PedalCrewStore, input: { confirm: b
   const res = await store.deleteAccount();
   return {
     view: 'deleted',
+    cardText: 'Your cloud Pedal Crew and 30/15 account data is deleted. Rides saved only on your phone stay there until you erase them in the phone app.',
     text: res.phone_note,
     structuredContent: res,
   };

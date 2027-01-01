@@ -109,7 +109,8 @@ function escapeHtml(text: string): string {
 
 /**
  * Renders a lightweight, self-contained HTML/SVG MCP App resource for any of the 11+ Pedal Crew views.
- * Hosts that ignore ui:// metadata simply render the companion plain-text tool result.
+ * Hosts that ignore ui:// metadata get the tool result's text plus structuredContent.fallback_text,
+ * which holds the full plain-text answer (card results keep their text content to one short next-step line).
  */
 export function renderMcpViewHtml(slug: McpViewSlug): string {
   const def = MCP_APP_VIEWS[slug];
@@ -143,8 +144,13 @@ export function renderMcpViewHtml(slug: McpViewSlug): string {
   </div>
   <script>
     window.addEventListener('message', (ev) => {
-      const payload = ev.data?.params?.structuredContent || ev.data?.structuredContent || ev.data;
+      let payload = ev.data?.params?.structuredContent || ev.data?.structuredContent || ev.data;
       if (!payload || typeof payload !== 'object') return;
+      // fallback_text is the plain-text answer for text-only hosts and the model; the card already shows the data.
+      if ('fallback_text' in payload) {
+        payload = Object.assign({}, payload);
+        delete payload.fallback_text;
+      }
       const pill = document.getElementById('coverage-pill');
       if (payload.coverage && typeof payload.coverage.coverage_pct === 'number') {
         pill.textContent = payload.coverage.records_with_metric + '/' + payload.coverage.matched_records + ' rides (' + payload.coverage.coverage_pct + '%)';

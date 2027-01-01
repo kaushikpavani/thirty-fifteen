@@ -60,7 +60,8 @@ describe('End-to-end MCP server over JSON-RPC (all 15 tools + 11+ ui:// views)',
         client_id: 'onboard-1',
       },
     });
-    expect((prof.content as Array<{ text: string }>)[0].text).toContain('Redmond, WA');
+    expect((prof.content as Array<{ text: string }>)[0].text).toBe('Profile saved. Looks right, or tell me what to change.');
+    expect((prof.structuredContent as { fallback_text: string }).fallback_text).toContain('Redmond, WA');
 
     // 2. set_goal (two competing goals -> conflict check)
     await client.callTool({
@@ -71,14 +72,18 @@ describe('End-to-end MCP server over JSON-RPC (all 15 tools + 11+ ui:// views)',
       name: 'set_goal',
       arguments: { title: 'Reach 260W FTP', measure: 'ftp_w', baseline: 240, target: 260, priority: 2 },
     });
-    expect((goal2.content as Array<{ text: string }>)[0].text).toContain('Conflict note');
+    expect((goal2.content as Array<{ text: string }>)[0].text).toBe(
+      'Goal saved, but it conflicts with another goal (see the card). Want to adjust either one?'
+    );
+    expect((goal2.structuredContent as { fallback_text: string }).fallback_text).toContain('Conflict note');
 
     // 3. set_preferences
     const prefs = await client.callTool({
       name: 'set_preferences',
       arguments: { brief_time_local: '07:00', email_fallback_enabled: true, weekly_email_enabled: true },
     });
-    expect((prefs.content as Array<{ text: string }>)[0].text).toContain('07:00');
+    expect((prefs.content as Array<{ text: string }>)[0].text).toBe('Preferences saved. Looks right, or tell me what to change.');
+    expect((prefs.structuredContent as { fallback_text: string }).fallback_text).toContain('07:00');
 
     // 4. log_activity (no-power ride + idempotency check)
     const log1 = await client.callTool({
@@ -114,15 +119,22 @@ describe('End-to-end MCP server over JSON-RPC (all 15 tools + 11+ ui:// views)',
       name: 'log_measurement',
       arguments: { type_code: 'weight_kg', value: 172, unit: 'lb', local_date: '2026-12-30' },
     });
-    expect((meas.content as Array<{ text: string }>)[0].text).toContain('weight_kg');
+    expect((meas.content as Array<{ text: string }>)[0].text).toBe('Logged. Looks right, or tell me what to change.');
+    expect((meas.structuredContent as { fallback_text: string }).fallback_text).toContain('weight_kg');
 
     // 6. get_today_brief
     const brief = await client.callTool({ name: 'get_today_brief', arguments: { date: '2026-12-31' } });
-    expect((brief.content as Array<{ text: string }>)[0].text).toContain('Eastside Loop');
+    expect((brief.content as Array<{ text: string }>)[0].text).toBe(
+      'Here is today’s brief. Tell me if anything changed, like how you feel or your plans.'
+    );
+    expect((brief.structuredContent as { fallback_text: string }).fallback_text).toContain('Eastside Loop');
 
     // 7. get_progress
     const prog = await client.callTool({ name: 'get_progress', arguments: { scope: 'goals' } });
-    expect((prog.content as Array<{ text: string }>)[0].text).toContain('1 rides');
+    expect((prog.content as Array<{ text: string }>)[0].text).toBe(
+      'Here is your progress. Want to dig into a goal or a specific metric?'
+    );
+    expect((prog.structuredContent as { fallback_text: string }).fallback_text).toContain('1 rides');
 
     // 8. query_data — no-power rider asks for peak 250W -> no_power_data + friendly suggestion
     const qNoPower = await client.callTool({
@@ -140,7 +152,8 @@ describe('End-to-end MCP server over JSON-RPC (all 15 tools + 11+ ui:// views)',
 
     // 9. get_plan, add_event (with next_actions registration handoff), adjust_plan
     const plan = await client.callTool({ name: 'get_plan', arguments: { week: '2026-05-04' } });
-    expect((plan.content as Array<{ text: string }>)[0].text).toContain('Week of 2026-05-04');
+    expect((plan.content as Array<{ text: string }>)[0].text).toBe('Here is your week. Want to move a day or change a workout?');
+    expect((plan.structuredContent as { fallback_text: string }).fallback_text).toContain('Week of 2026-05-04');
 
     const ev = await client.callTool({
       name: 'add_event',
@@ -161,7 +174,8 @@ describe('End-to-end MCP server over JSON-RPC (all 15 tools + 11+ ui:// views)',
       name: 'adjust_plan',
       arguments: { week: '2026-05-04', reason: 'weather', changes: 'Swap Tuesday and Wednesday due to rain' },
     });
-    expect((adj.content as Array<{ text: string }>)[0].text).toContain('weather');
+    expect((adj.content as Array<{ text: string }>)[0].text).toBe('Week updated. Looks right, or tell me what to change.');
+    expect((adj.structuredContent as { fallback_text: string }).fallback_text).toContain('weather');
 
     // 10. connect_source
     const conn = await client.callTool({
@@ -169,6 +183,7 @@ describe('End-to-end MCP server over JSON-RPC (all 15 tools + 11+ ui:// views)',
       arguments: { provider: 'intervals_icu', action: 'start' },
     });
     expect((conn.content as Array<{ text: string }>)[0].text).toContain('Intervals.icu');
+    expect((conn.content as Array<{ text: string }>)[0].text).not.toContain('encrypted at rest');
 
     // 11. export_activity_file (Action Handoff for Strava)
     const fit = await client.callTool({ name: 'export_activity_file', arguments: { activity_id: actId } });
@@ -179,13 +194,82 @@ describe('End-to-end MCP server over JSON-RPC (all 15 tools + 11+ ui:// views)',
 
     // 12. export_my_data
     const exp = await client.callTool({ name: 'export_my_data', arguments: { format: 'zip' } });
-    expect((exp.content as Array<{ text: string }>)[0].text).toContain('.zip');
+    expect((exp.content as Array<{ text: string }>)[0].text).toContain('Your data archive is ready');
+    expect((exp.structuredContent as { fallback_text: string }).fallback_text).toContain('.zip');
 
     // 13. delete_my_data (two-step)
     const delWarn = await client.callTool({ name: 'delete_my_data', arguments: { confirm: false } });
     expect((delWarn.structuredContent as { confirm_required: boolean }).confirm_required).toBe(true);
     const delDone = await client.callTool({ name: 'delete_my_data', arguments: { confirm: true } });
     expect((delDone.structuredContent as { deleted: boolean }).deleted).toBe(true);
-    expect((delDone.content as Array<{ text: string }>)[0].text).toContain('Erase this phone');
+    expect((delDone.content as Array<{ text: string }>)[0].text).toContain('account data is deleted');
+    expect((delDone.structuredContent as { fallback_text: string }).fallback_text).toContain('Erase this phone');
+  });
+});
+
+describe('Card results do not repeat card data in text content', () => {
+  const textOf = (r: unknown) => ((r as { content?: Array<{ text: string }> }).content ?? [])[0]?.text ?? "";
+
+  it('returns one short next-step line for every tool that returns a view, and keeps the full text in fallback_text', async () => {
+    const { client } = await createConnectedTestMcp();
+    const calls: Array<{ name: string; arguments: Record<string, unknown> }> = [
+      { name: 'set_profile', arguments: { city: 'Redmond, WA', timezone: 'America/Los_Angeles', client_id: 'c-prof' } },
+      { name: 'set_goal', arguments: { title: 'First 100 miles', measure: 'distance_m', target: 160934 } },
+      { name: 'set_preferences', arguments: { brief_time_local: '06:30' } },
+      { name: 'get_today_brief', arguments: {} },
+      { name: 'get_progress', arguments: { scope: 'goals' } },
+      { name: 'get_progress', arguments: { scope: 'conflicts' } },
+      { name: 'get_progress', arguments: { scope: 'latest_activity' } },
+      { name: 'get_plan', arguments: {} },
+      { name: 'adjust_plan', arguments: { reason: 'travel', changes: 'Skip Thursday' } },
+      { name: 'connect_source', arguments: { provider: 'intervals_icu', action: 'status' } },
+      { name: 'delete_my_data', arguments: { confirm: false } },
+    ];
+    for (const call of calls) {
+      const res = await client.callTool(call);
+      expect(res._meta, call.name).toMatchObject({ ui: { resourceUri: expect.stringMatching(/^ui:\/\/pedalcrew\//) } });
+      const text = textOf(res);
+      const fallback = (res.structuredContent as { fallback_text?: string }).fallback_text;
+      expect(fallback, call.name).toBeTruthy();
+      expect(text, call.name).not.toBe(fallback);
+      expect(text.split('\n'), call.name).toHaveLength(1);
+      expect(text.length, call.name).toBeLessThanOrEqual(140);
+      expect(text, call.name).not.toMatch(/^- /m);
+    }
+  });
+
+  it('keeps the full text for query_data results that have no chart view', async () => {
+    const { client } = await createConnectedTestMcp();
+    await client.callTool({
+      name: 'log_activity',
+      arguments: { title: 'Lunch Ride', local_date: '2026-12-30', duration_min: 60, client_id: 'q-1' },
+    });
+    const plain = await client.callTool({
+      name: 'query_data',
+      arguments: { entity: 'activities', metrics: [{ field: 'duration_s', agg: 'sum' }] },
+    });
+    expect(plain._meta).toBeUndefined();
+    expect((plain.structuredContent as { fallback_text?: string }).fallback_text).toBeUndefined();
+    expect(textOf(plain)).toContain('status:');
+
+    const chart = await client.callTool({
+      name: 'query_data',
+      arguments: {
+        entity: 'activities',
+        metrics: [{ field: 'duration_s', agg: 'sum' }],
+        group_by: 'week',
+      },
+    });
+    expect(chart._meta).toMatchObject({ ui: { resourceUri: 'ui://pedalcrew/metric-trends' } });
+    expect(textOf(chart)).toBe('Here is the trend chart. Want a different range, metric, or grouping?');
+    expect((chart.structuredContent as { fallback_text: string }).fallback_text).toContain('Buckets:');
+  });
+
+  it('tells the model not to repeat card contents', async () => {
+    const { client } = await createConnectedTestMcp();
+    const tools = await client.listTools();
+    for (const t of tools.tools) {
+      expect(t.description, t.name).toContain('do not repeat the card contents');
+    }
   });
 });
