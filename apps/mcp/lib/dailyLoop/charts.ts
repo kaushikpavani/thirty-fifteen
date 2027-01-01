@@ -99,7 +99,7 @@ export async function renderChartPng(payload: ChartTokenPayload): Promise<{ byte
   const svg = buildTrendChartSvg(payload);
   try {
     const { Resvg } = await import('@resvg/resvg-js');
-    const resvg = new Resvg(svg, { fitTo: { mode: 'width', value: 1280 } });
+    const resvg = new Resvg(svg, { fitTo: { mode: 'width', value: 1280 }, font: { loadSystemFonts: false } });
     const pngData = resvg.render();
     return { bytes: pngData.asPng(), contentType: 'image/png' };
   } catch {
