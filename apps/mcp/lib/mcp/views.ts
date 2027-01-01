@@ -1,6 +1,10 @@
 import { BRAND } from '@pedalcrew/coach-core';
+import { PEDAL_CREW_LOGO_DATA_URI } from './logoDataUri';
 
 export const MCP_VIEW_SLUGS = [
+  'welcome',
+  'onboarding-questions',
+  'onboarding-done',
   'today-brief',
   'onboarding-defaults',
   'week-plan',
@@ -10,6 +14,7 @@ export const MCP_VIEW_SLUGS = [
   'goal-conflict',
   'sources-status',
   'preferences-saved',
+  'local-rides',
   'export-ready',
   'delete-warning',
   'deleted',
@@ -25,6 +30,24 @@ export interface McpViewDefinition {
 }
 
 export const MCP_APP_VIEWS: Record<McpViewSlug, McpViewDefinition> = {
+  welcome: {
+    slug: 'welcome',
+    uri: `${BRAND.uiScheme}/welcome`,
+    title: 'Welcome to Pedal Crew',
+    description: 'Warm welcome card showing how Pedal Crew helps you reach your cycling goals.',
+  },
+  'onboarding-questions': {
+    slug: 'onboarding-questions',
+    uri: `${BRAND.uiScheme}/onboarding-questions`,
+    title: 'Quick Setup',
+    description: 'Optional starter questions with sensible defaults and one-line reasons.',
+  },
+  'onboarding-done': {
+    slug: 'onboarding-done',
+    uri: `${BRAND.uiScheme}/onboarding-done`,
+    title: 'You’re All Set',
+    description: 'Setup complete confirmation with quick-start actions.',
+  },
   'today-brief': {
     slug: 'today-brief',
     uri: `${BRAND.uiScheme}/today-brief`,
@@ -58,7 +81,7 @@ export const MCP_APP_VIEWS: Record<McpViewSlug, McpViewDefinition> = {
   'activity-logged': {
     slug: 'activity-logged',
     uri: `${BRAND.uiScheme}/activity-logged`,
-    title: 'Activity / Check-in Logged',
+    title: 'Activity & Check-in',
     description: 'Confirmation card for logged ride, measurement, or FIT export handoff.',
   },
   'goal-conflict': {
@@ -71,13 +94,19 @@ export const MCP_APP_VIEWS: Record<McpViewSlug, McpViewDefinition> = {
     slug: 'sources-status',
     uri: `${BRAND.uiScheme}/sources-status`,
     title: 'Connected Sources',
-    description: 'Status for Intervals.icu, 30/15 Coach, and upcoming device integrations.',
+    description: 'Status for Intervals.icu, 30/15 Coach, and chat-app ride accounts.',
   },
   'preferences-saved': {
     slug: 'preferences-saved',
     uri: `${BRAND.uiScheme}/preferences-saved`,
     title: 'Preferences Saved',
     description: 'Updated coaching cadence, email schedule, and pause settings.',
+  },
+  'local-rides': {
+    slug: 'local-rides',
+    uri: `${BRAND.uiScheme}/local-rides`,
+    title: 'Local Group Rides',
+    description: 'City context and upcoming local rides near you.',
   },
   'export-ready': {
     slug: 'export-ready',
@@ -107,8 +136,1335 @@ function escapeHtml(text: string): string {
     .replace(/"/g, '&quot;');
 }
 
+const SHARED_CSS = `
+  :root {
+    --bg: #070a0f;
+    --card-bg: linear-gradient(160deg, rgba(19, 28, 40, 0.96) 0%, rgba(11, 16, 24, 0.98) 100%);
+    --tile-bg: rgba(255, 255, 255, 0.038);
+    --tile-hover: rgba(255, 255, 255, 0.065);
+    --border: rgba(255, 255, 255, 0.095);
+    --border-strong: rgba(255, 255, 255, 0.17);
+    --fg: #f8fafc;
+    --fg-2: #cbd5e1;
+    --muted: #94a3b8;
+    --accent: #00f19f;
+    --accent-ink: #04120c;
+    --accent-soft: rgba(0, 241, 159, 0.12);
+    --accent-border: rgba(0, 241, 159, 0.30);
+    --gold: #f5c451;
+    --gold-soft: rgba(245, 196, 81, 0.13);
+    --gold-border: rgba(245, 196, 81, 0.32);
+    --blue: #60a5fa;
+    --blue-soft: rgba(96, 165, 250, 0.13);
+    --danger: #f87171;
+    --danger-soft: rgba(248, 113, 113, 0.13);
+    --danger-border: rgba(248, 113, 113, 0.34);
+    --shadow: 0 10px 30px rgba(0, 0, 0, 0.36);
+    --inset: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  }
+  @media (prefers-color-scheme: light) {
+    :root:not([data-theme="dark"]) {
+      --bg: #f4f7f9;
+      --card-bg: #ffffff;
+      --tile-bg: #f8fafc;
+      --tile-hover: #f1f5f9;
+      --border: rgba(15, 23, 42, 0.10);
+      --border-strong: rgba(15, 23, 42, 0.18);
+      --fg: #0f172a;
+      --fg-2: #334155;
+      --muted: #64748b;
+      --accent: #059669;
+      --accent-ink: #ffffff;
+      --accent-soft: #ecfdf5;
+      --accent-border: rgba(5, 150, 105, 0.30);
+      --gold: #b45309;
+      --gold-soft: #fef3c7;
+      --gold-border: rgba(180, 83, 9, 0.28);
+      --blue: #2563eb;
+      --blue-soft: #eff6ff;
+      --danger: #dc2626;
+      --danger-soft: #fef2f2;
+      --danger-border: rgba(220, 38, 38, 0.28);
+      --shadow: 0 4px 18px rgba(15, 23, 42, 0.07);
+      --inset: inset 0 1px 0 rgba(255, 255, 255, 0.8);
+    }
+  }
+  :root[data-theme="light"] {
+    --bg: #f4f7f9;
+    --card-bg: #ffffff;
+    --tile-bg: #f8fafc;
+    --tile-hover: #f1f5f9;
+    --border: rgba(15, 23, 42, 0.10);
+    --border-strong: rgba(15, 23, 42, 0.18);
+    --fg: #0f172a;
+    --fg-2: #334155;
+    --muted: #64748b;
+    --accent: #059669;
+    --accent-ink: #ffffff;
+    --accent-soft: #ecfdf5;
+    --accent-border: rgba(5, 150, 105, 0.30);
+    --gold: #b45309;
+    --gold-soft: #fef3c7;
+    --gold-border: rgba(180, 83, 9, 0.28);
+    --blue: #2563eb;
+    --blue-soft: #eff6ff;
+    --danger: #dc2626;
+    --danger-soft: #fef2f2;
+    --danger-border: rgba(220, 38, 38, 0.28);
+    --shadow: 0 4px 18px rgba(15, 23, 42, 0.07);
+    --inset: inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--fg);
+    font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  body { padding: 12px; }
+  .shell {
+    max-width: 680px;
+    margin: 0 auto;
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    padding: 18px;
+    box-shadow: var(--shadow), var(--inset);
+  }
+  .hdr {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .brand-lockup {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+  }
+  .brand-logo {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    object-fit: contain;
+    flex-shrink: 0;
+  }
+  .brand-name {
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    color: var(--fg);
+  }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: var(--tile-bg);
+    color: var(--muted);
+    border: 1px solid var(--border);
+    white-space: nowrap;
+  }
+  .pill.accent {
+    background: var(--accent-soft);
+    color: var(--accent);
+    border-color: var(--accent-border);
+  }
+  .pill.gold {
+    background: var(--gold-soft);
+    color: var(--gold);
+    border-color: var(--gold-border);
+  }
+  .pill.danger {
+    background: var(--danger-soft);
+    color: var(--danger);
+    border-color: var(--danger-border);
+  }
+  .kicker {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.10em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin: 0 0 4px;
+  }
+  h1 {
+    margin: 0 0 6px;
+    font-size: 20px;
+    line-height: 1.24;
+    letter-spacing: -0.02em;
+    font-weight: 700;
+  }
+  h2 {
+    margin: 0 0 8px;
+    font-size: 14px;
+    line-height: 1.3;
+    font-weight: 700;
+    color: var(--fg);
+  }
+  p { margin: 0; }
+  .lead {
+    color: var(--fg-2);
+    font-size: 13.5px;
+    line-height: 1.5;
+    margin-bottom: 14px;
+  }
+  .muted { color: var(--muted); font-size: 12.5px; line-height: 1.45; }
+  .stack { display: grid; gap: 12px; min-width: 0; }
+  .stack > *, .day-list > * { min-width: 0; }
+  .grid-2 { display: grid; gap: 10px; grid-template-columns: 1fr; }
+  .stats-grid { display: grid; gap: 8px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  @media (min-width: 520px) {
+    .grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .stats-grid.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .stats-grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  }
+  .tile {
+    background: var(--tile-bg);
+    border: 1px solid var(--border);
+    border-radius: 13px;
+    padding: 12px 13px;
+  }
+  .tile.accent {
+    background: var(--accent-soft);
+    border-color: var(--accent-border);
+  }
+  .tile.gold {
+    background: var(--gold-soft);
+    border-color: var(--gold-border);
+  }
+  .tile.danger {
+    background: var(--danger-soft);
+    border-color: var(--danger-border);
+  }
+  .stat-label {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+    margin-bottom: 3px;
+  }
+  .stat-val {
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--fg);
+  }
+  .stat-sub {
+    font-size: 11.5px;
+    color: var(--muted);
+    margin-top: 2px;
+  }
+  .cap-tile {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    background: var(--tile-bg);
+    border: 1px solid var(--border);
+    border-radius: 13px;
+    padding: 11px 12px;
+  }
+  .cap-icon {
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .cap-title {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--fg);
+    margin-bottom: 2px;
+  }
+  .cap-desc {
+    font-size: 12px;
+    color: var(--muted);
+    line-height: 1.4;
+  }
+  .q-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 9px;
+  }
+  .q-row {
+    background: var(--tile-bg);
+    border: 1px solid var(--border);
+    border-radius: 13px;
+    padding: 11px 13px;
+    display: grid;
+    gap: 4px;
+  }
+  .q-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .q-label {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--muted);
+  }
+  .q-val {
+    font-size: 14.5px;
+    font-weight: 700;
+    color: var(--fg);
+  }
+  .q-why {
+    font-size: 12px;
+    color: var(--muted);
+    line-height: 1.4;
+  }
+  .step-bar {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 12px;
+  }
+  .step-seg {
+    height: 4px;
+    flex: 1;
+    border-radius: 999px;
+    background: var(--border);
+  }
+  .step-seg.active { background: var(--accent); }
+  .progress-track {
+    height: 7px;
+    border-radius: 999px;
+    background: var(--border);
+    overflow: hidden;
+    margin-top: 7px;
+  }
+  .progress-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: var(--accent);
+  }
+  .day-list {
+    display: grid;
+    gap: 7px;
+  }
+  .day-row {
+    min-width: 0;
+    max-width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: var(--tile-bg);
+    border: 1px solid var(--border);
+  }
+  .day-row.today {
+    border-color: var(--accent-border);
+    background: var(--accent-soft);
+  }
+  .day-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+  .day-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    background: var(--muted);
+  }
+  .day-dot.hard, .day-dot.event { background: var(--gold); }
+  .day-dot.long, .day-dot.moderate { background: var(--accent); }
+  .day-dot.easy, .day-dot.strength { background: var(--blue); }
+  .day-date {
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--muted);
+    width: 50px;
+    flex-shrink: 0;
+  }
+  @media (max-width: 440px) {
+    .day-fuel { display: none; }
+  }
+  .day-title {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--fg);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .day-meta {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .chip-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+  }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 14px;
+  }
+  .btn {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 38px;
+    padding: 8px 16px;
+    border-radius: 999px;
+    font: 600 13px/1.2 inherit;
+    cursor: pointer;
+    border: 1px solid var(--border-strong);
+    background: var(--tile-bg);
+    color: var(--fg);
+    text-decoration: none;
+    transition: transform 0.14s ease, background 0.14s ease, opacity 0.14s ease;
+  }
+  .btn:hover:not(:disabled) {
+    background: var(--tile-hover);
+    transform: translateY(-1px);
+  }
+  .btn:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .btn:disabled { opacity: 0.55; cursor: default; transform: none; }
+  .btn.primary {
+    background: var(--accent);
+    color: var(--accent-ink);
+    border-color: transparent;
+    font-weight: 700;
+  }
+  .btn.primary:hover:not(:disabled) { filter: brightness(1.06); }
+  .btn.danger {
+    background: var(--danger);
+    color: #ffffff;
+    border-color: transparent;
+  }
+  .btn.ghost {
+    border-color: transparent;
+    background: transparent;
+    color: var(--muted);
+    padding: 8px 10px;
+  }
+  .btn.ghost:hover:not(:disabled) { color: var(--fg); background: var(--tile-bg); }
+  .kv-grid {
+    display: grid;
+    gap: 8px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .kv-item {
+    background: var(--tile-bg);
+    border: 1px solid var(--border);
+    border-radius: 11px;
+    padding: 9px 11px;
+  }
+  .kv-k { font-size: 11px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; }
+  .kv-v { font-size: 13.5px; color: var(--fg); font-weight: 600; margin-top: 2px; word-break: break-word; }
+  .chart-wrap {
+    background: var(--tile-bg);
+    border: 1px solid var(--border);
+    border-radius: 13px;
+    padding: 12px 10px 8px;
+  }
+  .chart-svg { width: 100%; height: auto; display: block; overflow: visible; }
+  .trust-foot {
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+    font-size: 11.5px;
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .empty-state {
+    padding: 18px 14px;
+    text-align: center;
+    border-radius: 13px;
+    background: var(--tile-bg);
+    border: 1px dashed var(--border-strong);
+    color: var(--muted);
+    font-size: 13px;
+  }
+`;
+
 /**
- * Renders a lightweight, self-contained HTML/SVG MCP App resource for any of the 11+ Pedal Crew views.
+ * Shared client-side SEP-1865 MCP Apps bridge + view renderers.
+ * Keeps every ui://pedalcrew/* resource self-contained, CSP-safe, and zero-dependency.
+ */
+const CLIENT_SCRIPT = `
+(function () {
+  const SLUG = document.body.dataset.view;
+  const contentEl = document.getElementById('content');
+  const pillEl = document.getElementById('status-pill');
+
+  let rpcId = 1;
+  let initialized = false;
+
+  function postToHost(msg) {
+    if (window.parent && window.parent !== window) {
+      window.parent.postMessage(msg, '*');
+    }
+  }
+
+  function applyTheme(theme) {
+    if (theme === 'light' || theme === 'dark') {
+      document.documentElement.dataset.theme = theme;
+    }
+  }
+
+  function notifySize() {
+    const h = Math.ceil(document.documentElement.scrollHeight);
+    const w = Math.ceil(document.documentElement.scrollWidth);
+    postToHost({
+      jsonrpc: '2.0',
+      method: 'ui/notifications/size-changed',
+      params: { width: w, height: h },
+    });
+  }
+
+  function sendUserMessage(text, btn) {
+    window.__LAST_SENT_MESSAGE__ = text;
+    if (btn) {
+      const orig = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = 'Sent ✓';
+      setTimeout(() => {
+        btn.disabled = false;
+        btn.textContent = orig;
+      }, 1800);
+    }
+    postToHost({
+      jsonrpc: '2.0',
+      id: ++rpcId,
+      method: 'ui/message',
+      params: {
+        role: 'user',
+        content: [{ type: 'text', text: String(text) }],
+      },
+    });
+  }
+
+  // DOM helpers
+  function h(tag, attrs, children) {
+    const el = document.createElement(tag);
+    if (attrs) {
+      for (const [k, v] of Object.entries(attrs)) {
+        if (v == null || v === false) continue;
+        if (k === 'class') el.className = v;
+        else if (k === 'onClick') el.addEventListener('click', v);
+        else if (k === 'html') el.innerHTML = v;
+        else el.setAttribute(k, String(v));
+      }
+    }
+    if (children != null) {
+      const list = Array.isArray(children) ? children : [children];
+      for (const c of list) {
+        if (c == null || c === false) continue;
+        el.appendChild(typeof c === 'string' || typeof c === 'number' ? document.createTextNode(String(c)) : c);
+      }
+    }
+    return el;
+  }
+
+  function actionBtn(label, message, variant) {
+    const cls = variant ? 'btn ' + variant : 'btn';
+    const b = h('button', {
+      type: 'button',
+      class: cls,
+      onClick: (ev) => sendUserMessage(message, ev.currentTarget),
+    }, label);
+    return b;
+  }
+
+  function setPill(text, tone) {
+    if (!pillEl) return;
+    pillEl.textContent = text;
+    pillEl.className = 'pill' + (tone ? ' ' + tone : '');
+  }
+
+  function fmtDuration(sec) {
+    if (sec == null || isNaN(sec)) return '—';
+    const mins = Math.round(sec / 60);
+    if (mins < 60) return mins + ' min';
+    const hrs = Math.floor(mins / 60);
+    const rem = mins % 60;
+    return rem ? hrs + 'h ' + rem + 'm' : hrs + 'h';
+  }
+
+  function fmtDistance(meters, unit) {
+    if (meters == null || isNaN(meters)) return '—';
+    if (unit === 'metric') return (meters / 1000).toFixed(1) + ' km';
+    return (meters / 1609.344).toFixed(1) + ' mi';
+  }
+
+  function fmtDateShort(iso) {
+    if (!iso || typeof iso !== 'string') return '';
+    const d = new Date(iso.length === 10 ? iso + 'T12:00:00Z' : iso);
+    if (isNaN(d.getTime())) return iso;
+    return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
+  }
+
+  function fmtLabel(str) {
+    if (!str) return '—';
+    return String(str).replace(/_/g, ' ').replace(/\\b\\w/g, (c) => c.toUpperCase());
+  }
+
+  function fmtMetricTitle(key) {
+    const k = String(key || '').toLowerCase();
+    if (k.startsWith('duration_s')) return k.endsWith('_avg') ? 'Average Ride Time' : 'Riding Time';
+    if (k.startsWith('distance_m')) return k.endsWith('_avg') ? 'Average Distance' : 'Total Distance';
+    if (k.startsWith('avg_power_w') || k.startsWith('np_w')) return 'Power Trend';
+    if (k.startsWith('avg_hr_bpm')) return 'Heart Rate Trend';
+    if (k.startsWith('tss') || k.startsWith('primary_load')) return 'Training Load';
+    if (k.startsWith('elevation_gain')) return 'Elevation Gain';
+    return fmtLabel(k.replace(/_(sum|avg|min|max|count)$/, ''));
+  }
+
+  function fmtMetricValue(key, val) {
+    if (val == null) return '—';
+    if (typeof val !== 'number') return String(val);
+    const k = String(key).toLowerCase();
+    if (k.includes('duration_s')) return fmtDuration(val);
+    if (k.includes('distance_m')) return (val / 1609.344).toFixed(1) + ' mi';
+    if (k.includes('power') || k.includes('ftp') || k.includes('watts')) return Math.round(val) + ' W';
+    if (k.includes('hr') || k.includes('bpm')) return Math.round(val) + ' bpm';
+    if (k.includes('pct')) return Math.round(val) + '%';
+    if (k.includes('tss') || k.includes('load')) return Math.round(val) + ' load';
+    return Number.isInteger(val) ? String(val) : val.toFixed(1);
+  }
+
+  // Inline SVG icons (16x16, stroke-based)
+  const ICONS = {
+    target: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/></svg>',
+    chat: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
+    pin: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>',
+    activity: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>',
+    check: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>',
+  };
+
+  // --- VIEW RENDERERS ---
+
+  function renderWelcome(p) {
+    setPill('Free for good', 'accent');
+    const name = p.display_name ? ', ' + p.display_name : '';
+    const capabilities = p.capabilities || [
+      {
+        icon: 'target',
+        title: 'Reach your goals',
+        desc: 'Raise FTP from 180 to 200 W, finish your first 60- or 100-mile ride, or peak for an event.',
+      },
+      {
+        icon: 'chat',
+        title: 'Plain-English answers',
+        desc: 'Ask anything about your rides, weekly volume, fueling, or how your training is trending.',
+      },
+      {
+        icon: 'pin',
+        title: 'Find local group rides',
+        desc: 'Discover rides near you, put them on your plan, and get a day-before brief.',
+      },
+      {
+        icon: 'activity',
+        title: 'Your stats, your accounts',
+        desc: 'Pull stats from Strava, Garmin, or Intervals.icu via your chat app — zero passwords held.',
+      },
+    ];
+
+    return h('div', { class: 'stack' }, [
+      h('div', null, [
+        h('p', { class: 'kicker' }, 'Your cycling coach inside chat'),
+        h('h1', null, 'Welcome to Pedal Crew' + name),
+        h('p', { class: 'lead' }, p.subtitle || 'I build adaptable weekly plans, answer questions about your riding, and help you hit your goals — right inside this chat.'),
+      ]),
+      h('div', { class: 'grid-2' }, capabilities.map((c) =>
+        h('div', { class: 'cap-tile' }, [
+          h('div', { class: 'cap-icon', html: ICONS[c.icon] || ICONS.target }),
+          h('div', null, [
+            h('div', { class: 'cap-title' }, c.title),
+            h('div', { class: 'cap-desc' }, c.desc),
+          ]),
+        ])
+      )),
+      h('div', { class: 'actions' }, [
+        actionBtn('Get started (30 sec)', 'Let’s get started with the quick setup questions.', 'primary'),
+        actionBtn('Skip setup for now', 'Skip setup for now and mark me all set.', 'ghost'),
+      ]),
+      h('div', { class: 'trust-foot' }, [
+        h('span', null, 'Every setup question is optional with sensible defaults.'),
+        h('span', null, 'Pedal Crew never holds your passwords.'),
+      ]),
+    ]);
+  }
+
+  function renderOnboardingQuestions(p) {
+    const stepNum = p.step_number || 1;
+    const totalSteps = p.total_steps || 2;
+    setPill('Step ' + stepNum + ' of ' + totalSteps, 'accent');
+    const questions = Array.isArray(p.questions) ? p.questions : [];
+    const primaryLabel = stepNum < totalSteps ? 'Looks right — continue' : 'Looks right — finish setup';
+    const primaryMsg = p.accept_message || (stepNum < totalSteps
+      ? 'Set 1 defaults look right — save them and show me Set 2.'
+      : 'Set 2 defaults look right — save them and finish setup.');
+    const skipMsg = p.skip_message || (stepNum < totalSteps
+      ? 'Skip Set 1 for now and show me Set 2.'
+      : 'Skip Set 2 and finish setup.');
+
+    return h('div', { class: 'stack' }, [
+      h('div', { class: 'step-bar', 'aria-label': 'Step ' + stepNum + ' of ' + totalSteps },
+        Array.from({ length: totalSteps }, (_, i) =>
+          h('div', { class: 'step-seg' + (i < stepNum ? ' active' : '') })
+        )
+      ),
+      h('div', null, [
+        h('p', { class: 'kicker' }, p.kicker || ('Quick setup · Set ' + stepNum + ' of ' + totalSteps)),
+        h('h1', null, p.title || (stepNum === 1 ? 'Your goal & weekly time' : 'Your riding style & data')),
+        h('p', { class: 'lead' }, p.subtitle || 'Every question is optional. Tap “Looks right” to keep these defaults, or tell me what to change in chat.'),
+      ]),
+      h('ul', { class: 'q-list' }, questions.map((q) =>
+        h('li', { class: 'q-row' }, [
+          h('div', { class: 'q-top' }, [
+            h('span', { class: 'q-label' }, q.label + (q.optional !== false ? ' · Optional' : '')),
+            h('span', { class: 'pill' }, q.chip || 'Default'),
+          ]),
+          h('div', { class: 'q-val' }, q.default_display || '—'),
+          q.why ? h('div', { class: 'q-why' }, 'Why we ask: ' + q.why) : null,
+        ])
+      )),
+      h('div', { class: 'actions' }, [
+        actionBtn(primaryLabel, primaryMsg, 'primary'),
+        actionBtn('Skip these', skipMsg, 'ghost'),
+      ]),
+    ]);
+  }
+
+  function renderOnboardingDone(p) {
+    setPill('Configured', 'accent');
+    const chips = Array.isArray(p.summary_chips) ? p.summary_chips : [];
+    return h('div', { class: 'stack' }, [
+      h('div', { class: 'tile accent', style: 'display:flex;align-items:flex-start;gap:12px;' }, [
+        h('div', { class: 'cap-icon', style: 'background:var(--accent);color:var(--accent-ink);', html: ICONS.check }),
+        h('div', null, [
+          h('h1', { style: 'margin-bottom:4px;font-size:19px;' }, p.title || 'You’re all set'),
+          h('p', { class: 'muted', style: 'color:var(--fg-2);' }, p.subtitle || 'Your coaching profile is ready. Ask me anything about your riding, or connect Strava, Garmin, or Intervals.icu through your chat app whenever you like.'),
+        ]),
+      ]),
+      chips.length > 0 ? h('div', { class: 'chip-row' }, chips.map((c) => h('span', { class: 'pill' }, c))) : null,
+      h('div', null, [
+        h('h2', null, 'Try asking or tap to start'),
+        h('div', { class: 'actions', style: 'margin-top:6px;' }, [
+          actionBtn('See today’s brief', 'Show me today’s cycling brief.', 'primary'),
+          actionBtn('This week’s plan', 'Show me this week’s training plan.'),
+          actionBtn('Find local rides', 'Find local group rides near me.'),
+          actionBtn('Connect a ride source', 'Show my connected ride sources.'),
+        ]),
+      ]),
+    ]);
+  }
+
+  function renderTodayBrief(p) {
+    setPill(fmtDateShort(p.date) || 'Today', 'accent');
+    const session = p.planned_session;
+    const fuel = p.fuel_cue || {};
+    const yday = Array.isArray(p.yesterday_activities) ? p.yesterday_activities : [];
+    const goals = Array.isArray(p.active_goals) ? p.active_goals : [];
+
+    return h('div', { class: 'stack' }, [
+      h('div', { class: 'tile accent' }, [
+        h('p', { class: 'kicker' }, 'Today’s session'),
+        h('h1', { style: 'margin-bottom:4px;' }, session ? session.workout_title : 'Easy Ride or Rest'),
+        h('div', { class: 'chip-row', style: 'margin-top:8px;' }, [
+          session ? h('span', { class: 'pill accent' }, (session.target_duration_min || 0) + ' min') : null,
+          session && session.workout_type ? h('span', { class: 'pill' }, fmtLabel(session.workout_type)) : null,
+          fuel.day_type ? h('span', { class: 'pill gold' }, 'Fuel: ' + fmtLabel(fuel.day_type)) : null,
+        ]),
+        session && session.description ? h('p', { class: 'muted', style: 'margin-top:8px;color:var(--fg-2);' }, session.description) : null,
+      ]),
+      h('div', { class: 'grid-2' }, [
+        h('div', { class: 'tile' }, [
+          h('div', { class: 'stat-label' }, 'Fuel & sleep cue'),
+          h('p', { style: 'font-size:13px;color:var(--fg);margin-top:4px;' }, fuel.summary || 'Hydrate well and fuel to the work.'),
+          fuel.sleep_cue ? h('p', { class: 'muted', style: 'margin-top:4px;' }, fuel.sleep_cue) : null,
+        ]),
+        h('div', { class: 'tile' }, [
+          h('div', { class: 'stat-label' }, 'Yesterday'),
+          yday.length > 0
+            ? h('div', { style: 'margin-top:4px;display:grid;gap:4px;' }, yday.map((a) =>
+                h('p', { style: 'font-size:13px;color:var(--fg);' },
+                  (a.title || 'Ride') + ' · ' + fmtDuration(a.duration_s) + (a.avg_power_w ? ' · ' + a.avg_power_w + ' W' : '')
+                )
+              ))
+            : h('p', { class: 'muted', style: 'margin-top:4px;' }, 'Rest day — no ride logged yesterday.'),
+        ]),
+      ]),
+      goals.length > 0 ? h('div', { class: 'tile' }, [
+        h('div', { class: 'stat-label' }, 'Active goals'),
+        h('div', { class: 'chip-row', style: 'margin-top:6px;' }, goals.map((g) =>
+          h('span', { class: 'pill' }, 'P' + (g.priority || 2) + ' · ' + g.title + (g.deadline ? ' (' + g.deadline + ')' : ''))
+        )),
+      ]) : null,
+      h('div', { class: 'actions' }, [
+        actionBtn('Log a ride', 'I want to log a ride.', 'primary'),
+        actionBtn('View 7-day plan', 'Show me my 7-day training plan.'),
+        actionBtn('Adjust today', 'I need to adjust today’s workout.'),
+      ]),
+    ]);
+  }
+
+  function renderWeekPlan(p) {
+    const plan = p.plan || p;
+    const days = Array.isArray(plan.days) ? plan.days : [];
+    const todayIso = new Date().toISOString().slice(0, 10);
+    setPill(plan.week_start ? 'Week of ' + plan.week_start : '7-day plan', p.blocked ? 'gold' : 'accent');
+
+    return h('div', { class: 'stack' }, [
+      p.blocked ? h('div', { class: 'tile gold' }, [
+        h('div', { class: 'stat-label' }, 'Locked by human coach'),
+        h('p', { style: 'font-size:13px;color:var(--fg);' }, 'This week is locked in Co-Pilot mode, so workouts were not modified.'),
+      ]) : null,
+      p.event ? h('div', { class: 'tile accent' }, [
+        h('div', { class: 'stat-label' }, p.cancelled ? 'Event cancelled' : 'Event on your plan'),
+        h('p', { style: 'font-size:13.5px;font-weight:700;color:var(--fg);' }, p.event.title + ' · ' + p.event.event_date + ' (Priority ' + (p.event.priority || 'B') + ')'),
+      ]) : null,
+      h('div', null, [
+        h('h1', null, '7-Day Training Plan'),
+        plan.summary ? h('p', { class: 'lead', style: 'margin-bottom:0;' }, plan.summary) : null,
+      ]),
+      days.length > 0 ? h('div', { class: 'day-list' }, days.map((d) =>
+        h('div', { class: 'day-row' + (d.local_date === todayIso ? ' today' : '') }, [
+          h('div', { class: 'day-left' }, [
+            h('span', { class: 'day-dot ' + (d.workout_type || 'easy') }),
+            h('span', { class: 'day-date' }, fmtDateShort(d.local_date).replace(/,.*/, '') + ' ' + (d.local_date || '').slice(8)),
+            h('span', { class: 'day-title' }, d.workout_title || 'Easy Ride'),
+          ]),
+          h('div', { class: 'day-meta' }, [
+            h('span', { class: 'pill' }, (d.target_duration_min || 0) + 'm'),
+            d.fuel_day_type ? h('span', { class: 'pill day-fuel' }, fmtLabel(d.fuel_day_type)) : null,
+          ]),
+        ])
+      )) : h('div', { class: 'empty-state' }, 'No workouts scheduled for this week yet.'),
+      h('div', { class: 'actions' }, [
+        actionBtn('Move a day', 'Help me move a workout to another day this week.'),
+        actionBtn('Make this week lighter', 'Adjust this week’s plan to be lighter due to fatigue.'),
+      ]),
+    ]);
+  }
+
+  function renderGoalDashboard(p) {
+    const cov = p.coverage;
+    if (cov && typeof cov.coverage_pct === 'number') {
+      setPill(cov.records_with_metric + '/' + cov.matched_records + ' rides (' + cov.coverage_pct + '%)', 'accent');
+    } else {
+      setPill('Goals', 'accent');
+    }
+    const goals = Array.isArray(p.goals) ? p.goals : (p.goal ? [p.goal] : []);
+    const conflicts = Array.isArray(p.conflicts) ? p.conflicts : [];
+    const hasStats = typeof p.ride_count === 'number';
+
+    return h('div', { class: 'stack' }, [
+      h('div', null, [
+        h('p', { class: 'kicker' }, p.window_days ? 'Last ' + p.window_days + ' days' : 'Goal progress'),
+        h('h1', null, p.goal ? 'Goal Saved' : 'Progress & Goals'),
+      ]),
+      hasStats ? h('div', { class: 'stats-grid four' }, [
+        h('div', { class: 'tile' }, [h('div', { class: 'stat-label' }, 'Rides'), h('div', { class: 'stat-val' }, String(p.ride_count))]),
+        h('div', { class: 'tile' }, [h('div', { class: 'stat-label' }, 'Time'), h('div', { class: 'stat-val' }, fmtDuration(p.total_duration_s))]),
+        h('div', { class: 'tile' }, [h('div', { class: 'stat-label' }, 'Distance'), h('div', { class: 'stat-val' }, fmtDistance(p.total_distance_m, 'imperial'))]),
+        h('div', { class: 'tile' }, [h('div', { class: 'stat-label' }, 'Load'), h('div', { class: 'stat-val', style: 'font-size:15px;' }, fmtLabel(p.load_method || 'none'))]),
+      ]) : null,
+      conflicts.length > 0 ? h('div', { class: 'tile gold' }, [
+        h('div', { class: 'stat-label' }, 'Goal conflict note'),
+        h('p', { style: 'font-size:13px;color:var(--fg);' }, conflicts[0].message),
+      ]) : null,
+      goals.length > 0 ? h('div', { class: 'stack' }, goals.map((g) => {
+        let pct = 35;
+        if (typeof g.baseline === 'number' && typeof g.target === 'number' && g.target !== g.baseline) {
+          pct = Math.max(8, Math.min(100, Math.round(((g.current != null ? g.current : g.baseline) - g.baseline) / (g.target - g.baseline) * 100)));
+        }
+        return h('div', { class: 'tile' }, [
+          h('div', { class: 'q-top' }, [
+            h('span', { style: 'font-weight:700;font-size:14.5px;color:var(--fg);' }, g.title),
+            h('span', { class: 'pill accent' }, 'P' + (g.priority || 2) + ' · ' + fmtLabel(g.status || 'active')),
+          ]),
+          h('div', { class: 'muted', style: 'margin-top:4px;' }, [
+            g.baseline != null && g.target != null ? (fmtMetricValue(g.measure, g.baseline) + ' → ' + fmtMetricValue(g.measure, g.target)) : (g.target != null ? 'Target: ' + fmtMetricValue(g.measure, g.target) : fmtLabel(g.measure)),
+            g.deadline ? ' · Target date ' + g.deadline : '',
+          ].join('')),
+          h('div', { class: 'progress-track' }, [h('div', { class: 'progress-fill', style: 'width:' + pct + '%' })]),
+        ]);
+      })) : h('div', { class: 'empty-state' }, 'No active goals yet. Set a target like your first 60-mile ride or an FTP goal.'),
+      h('div', { class: 'actions' }, [
+        actionBtn('Add or update a goal', 'Help me set or update a cycling goal.', 'primary'),
+        actionBtn('Show weekly trend', 'Show my weekly riding hours trend over the last 5 weeks.'),
+      ]),
+    ]);
+  }
+
+  function renderGoalConflict(p) {
+    const conflicts = Array.isArray(p.conflicts) ? p.conflicts : [];
+    setPill(conflicts.length > 0 ? conflicts.length + ' conflict' + (conflicts.length > 1 ? 's' : '') : 'Aligned', conflicts.length > 0 ? 'gold' : 'accent');
+    return h('div', { class: 'stack' }, [
+      h('div', null, [
+        h('p', { class: 'kicker' }, 'Multi-goal check'),
+        h('h1', null, conflicts.length > 0 ? 'Competing Goals Detected' : 'Your Goals Are Aligned'),
+      ]),
+      conflicts.length > 0
+        ? h('div', { class: 'stack' }, conflicts.map((c) =>
+            h('div', { class: 'tile gold' }, [
+              h('div', { class: 'q-top' }, [
+                h('span', { class: 'stat-label', style: 'color:var(--gold);margin:0;' }, fmtLabel(c.severity || 'warning')),
+              ]),
+              h('p', { style: 'font-size:13.5px;font-weight:600;color:var(--fg);margin-top:4px;' }, c.message),
+              c.recommendation ? h('p', { class: 'muted', style: 'margin-top:6px;color:var(--fg-2);' }, 'Coach tip: ' + c.recommendation) : null,
+            ])
+          ))
+        : h('div', { class: 'tile accent' }, [
+            h('p', { style: 'font-size:13.5px;color:var(--fg);' }, 'No conflicts across your active goals. Keep building steadily.'),
+          ]),
+      h('div', { class: 'actions' }, [
+        actionBtn('Adjust goal priority', 'Help me adjust priority on my active goals.', 'primary'),
+      ]),
+    ]);
+  }
+
+  function renderMetricTrends(p) {
+    const cov = p.coverage;
+    if (cov && typeof cov.coverage_pct === 'number') {
+      setPill(cov.records_with_metric + '/' + cov.matched_records + ' rides (' + cov.coverage_pct + '%)', cov.coverage_pct >= 80 ? 'accent' : 'gold');
+    } else {
+      setPill('Trends', 'accent');
+    }
+
+    if (p.status === 'no_data') {
+      return h('div', { class: 'stack' }, [
+        h('div', null, [
+          h('p', { class: 'kicker' }, 'Metric trends'),
+          h('h1', null, p.no_data_reason === 'no_power_data' ? 'No Power Data Yet' : 'No Matching Data Yet'),
+        ]),
+        h('div', { class: 'tile gold' }, [
+          h('p', { style: 'font-size:13.5px;color:var(--fg);' }, p.coach_hint || 'No rides matched this metric yet. We never estimate or invent watts without sensor data.'),
+        ]),
+        h('div', { class: 'actions' }, [
+          actionBtn('Show riding time instead', 'Show my weekly riding duration over the last 5 weeks instead.', 'primary'),
+        ]),
+      ]);
+    }
+
+    const series = Array.isArray(p.series) ? p.series : [];
+    const metricKeys = series.length > 0 ? Object.keys(series[0].values || {}) : Object.keys(p.summary || {});
+    const primaryKey = metricKeys[0] || 'value';
+    const rangeLabel = p.date_range_resolved ? (p.date_range_resolved.from + ' → ' + p.date_range_resolved.to) : 'Selected range';
+    const points = series.map((pt) => ({
+      bucket: pt.bucket,
+      val: typeof pt.values?.[primaryKey] === 'number' ? pt.values[primaryKey] : 0,
+      hasVal: pt.values?.[primaryKey] != null,
+    }));
+    const maxVal = Math.max(1, ...points.map((x) => x.val));
+
+    // Build crisp responsive SVG bar+line chart
+    const W = 580, H = 180, padL = 12, padR = 16, padT = 18, padB = 30;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+    const n = Math.max(1, points.length);
+    const step = plotW / n;
+    const barW = Math.max(8, Math.min(34, step * 0.56));
+
+    const svgParts = [
+      '<svg class="chart-svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Trend chart for ' + fmtLabel(primaryKey) + '">',
+      '<line x1="' + padL + '" y1="' + (padT + plotH) + '" x2="' + (W - padR) + '" y2="' + (padT + plotH) + '" stroke="currentColor" stroke-opacity="0.18" />',
+      '<line x1="' + padL + '" y1="' + (padT + plotH / 2) + '" x2="' + (W - padR) + '" y2="' + (padT + plotH / 2) + '" stroke="currentColor" stroke-opacity="0.08" stroke-dasharray="3 4" />',
+    ];
+
+    points.forEach((pt, i) => {
+      const cx = padL + step * i + step / 2;
+      const bh = pt.hasVal ? Math.max(3, (pt.val / maxVal) * plotH) : 2;
+      const y = padT + plotH - bh;
+      const fill = pt.hasVal ? 'var(--accent)' : 'var(--border)';
+      svgParts.push('<rect x="' + (cx - barW / 2).toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + bh.toFixed(1) + '" rx="5" fill="' + fill + '" fill-opacity="' + (pt.hasVal ? '0.88' : '0.45') + '" />');
+      if (pt.hasVal && points.length <= 10) {
+        svgParts.push('<text x="' + cx.toFixed(1) + '" y="' + (y - 5).toFixed(1) + '" text-anchor="middle" font-size="10" fill="var(--muted)" font-weight="600">' + fmtMetricValue(primaryKey, pt.val) + '</text>');
+      }
+      // Show first, last, and evenly spaced labels so last x-axis date stays fully visible
+      const showLabel = points.length <= 7 || i === 0 || i === points.length - 1 || i % Math.ceil(points.length / 5) === 0;
+      if (showLabel) {
+        const anchor = i === points.length - 1 ? 'end' : (i === 0 ? 'start' : 'middle');
+        const lx = i === points.length - 1 ? Math.min(W - padR, cx + barW / 2) : (i === 0 ? Math.max(padL, cx - barW / 2) : cx);
+        const lbl = String(pt.bucket).length === 10 ? String(pt.bucket).slice(5) : String(pt.bucket);
+        svgParts.push('<text x="' + lx.toFixed(1) + '" y="' + (H - 8) + '" text-anchor="' + anchor + '" font-size="10.5" fill="var(--muted)">' + lbl + '</text>');
+      }
+    });
+    svgParts.push('</svg>');
+
+    const stats = p.bucket_stats;
+    return h('div', { class: 'stack' }, [
+      h('div', null, [
+        h('p', { class: 'kicker' }, rangeLabel),
+        h('h1', null, fmtMetricTitle(primaryKey)),
+      ]),
+      h('div', { class: 'stats-grid three' }, [
+        h('div', { class: 'tile' }, [
+          h('div', { class: 'stat-label' }, 'Total / Summary'),
+          h('div', { class: 'stat-val' }, fmtMetricValue(primaryKey, p.summary?.[primaryKey])),
+        ]),
+        stats ? h('div', { class: 'tile' }, [
+          h('div', { class: 'stat-label' }, 'Avg per bucket'),
+          h('div', { class: 'stat-val' }, fmtMetricValue(primaryKey, stats.avg_per_bucket)),
+        ]) : null,
+        stats ? h('div', { class: 'tile' }, [
+          h('div', { class: 'stat-label' }, 'Trend'),
+          h('div', { class: 'stat-val' }, fmtLabel(stats.trend)),
+        ]) : null,
+      ]),
+      points.length > 0 ? h('div', { class: 'chart-wrap', html: svgParts.join('') }) : h('div', { class: 'empty-state' }, 'No buckets to chart yet.'),
+      p.coach_hint ? h('p', { class: 'muted' }, p.coach_hint) : null,
+      h('div', { class: 'actions' }, [
+        actionBtn('Last 12 weeks', 'Show this same trend over the last 12 weeks.'),
+        actionBtn('Compare to prior period', 'Compare this metric to the previous period.'),
+      ]),
+    ]);
+  }
+
+  function renderActivityLogged(p) {
+    if (p.fit_url) {
+      setPill('FIT ready · 1h', 'accent');
+      return h('div', { class: 'stack' }, [
+        h('div', null, [
+          h('p', { class: 'kicker' }, 'Activity export'),
+          h('h1', null, 'Your .FIT File Is Ready'),
+          h('p', { class: 'lead' }, 'Valid for 1 hour (' + Math.round((p.bytes || 0) / 1024 * 10) / 10 + ' KB). Upload directly to Strava or ask your chat app to upload it.'),
+        ]),
+        h('div', { class: 'actions' }, [
+          h('a', { class: 'btn primary', href: p.fit_url, target: '_blank', rel: 'noopener noreferrer' }, 'Download .FIT file'),
+          actionBtn('Help upload to Strava', 'Help me upload this .FIT file to Strava.'),
+        ]),
+      ]);
+    }
+    if (p.measurement) {
+      const m = p.measurement;
+      setPill(m.local_date || 'Logged', 'accent');
+      return h('div', { class: 'stack' }, [
+        h('div', null, [
+          h('p', { class: 'kicker' }, 'Check-in saved'),
+          h('h1', null, fmtLabel(m.type_code)),
+        ]),
+        h('div', { class: 'tile accent' }, [
+          h('div', { class: 'stat-val' }, m.value != null ? (m.value + ' ' + (m.unit || '')) : (m.text_value || 'Saved')),
+          m.text_value && m.value != null ? h('p', { class: 'muted', style: 'margin-top:4px;' }, m.text_value) : null,
+        ]),
+        h('div', { class: 'actions' }, [
+          actionBtn('Looks right', 'Looks right, thanks.', 'primary'),
+        ]),
+      ]);
+    }
+    const a = p.activity || p.latest_activity;
+    if (!a) {
+      setPill('No rides yet', 'gold');
+      return h('div', { class: 'stack' }, [
+        h('div', { class: 'empty-state' }, 'No rides logged yet. Tell me about a recent ride and I’ll log it for you.'),
+        h('div', { class: 'actions' }, [
+          actionBtn('Log a ride', 'Log a 45 minute easy ride today.', 'primary'),
+        ]),
+      ]);
+    }
+    setPill(a.local_date || 'Logged', 'accent');
+    return h('div', { class: 'stack' }, [
+      h('div', null, [
+        h('p', { class: 'kicker' }, p.latest_activity ? 'Latest ride' : 'Ride logged'),
+        h('h1', null, a.title || 'Logged Ride'),
+      ]),
+      h('div', { class: 'stats-grid four' }, [
+        h('div', { class: 'tile' }, [h('div', { class: 'stat-label' }, 'Duration'), h('div', { class: 'stat-val' }, fmtDuration(a.duration_s))]),
+        h('div', { class: 'tile' }, [h('div', { class: 'stat-label' }, 'Distance'), h('div', { class: 'stat-val' }, fmtDistance(a.distance_m, 'imperial'))]),
+        h('div', { class: 'tile' }, [h('div', { class: 'stat-label' }, a.avg_power_w ? 'Avg Power' : (a.avg_hr_bpm ? 'Avg HR' : 'Effort')), h('div', { class: 'stat-val' }, a.avg_power_w ? (a.avg_power_w + ' W') : (a.avg_hr_bpm ? (a.avg_hr_bpm + ' bpm') : (a.rpe ? 'RPE ' + a.rpe : '—')))]),
+        h('div', { class: 'tile' }, [h('div', { class: 'stat-label' }, 'Load'), h('div', { class: 'stat-val', style: 'font-size:15px;' }, a.primary_load != null ? (Math.round(a.primary_load) + ' ' + fmtLabel(a.load_method)) : fmtLabel(a.load_method || 'none'))]),
+      ]),
+      a.notes ? h('p', { class: 'muted' }, a.notes) : null,
+      h('div', { class: 'actions' }, [
+        actionBtn('Looks right', 'Looks right.', 'primary'),
+        actionBtn('Export .FIT', 'Export a .FIT file for this ride.'),
+      ]),
+    ]);
+  }
+
+  function renderProfileDefaults(p) {
+    const prof = p.profile || p;
+    setPill('Profile saved', 'accent');
+    const items = [
+      ['City', prof.city || 'Not set (asked only for local rides)'],
+      ['Units', fmtLabel(prof.unit_system || 'imperial')],
+      ['Experience', fmtLabel(prof.segment || 'enthusiast')],
+      ['Philosophy', fmtLabel(prof.philosophy || 'pyramidal')],
+      ['Weekly target', (prof.weekly_hours_target || 5) + ' hrs / week'],
+      ['Coaching cadence', fmtLabel(prof.involvement || 'week_by_week')],
+      prof.ftp_w ? ['FTP', prof.ftp_w + ' W'] : null,
+      prof.timezone ? ['Timezone', prof.timezone] : null,
+    ].filter(Boolean);
+
+    return h('div', { class: 'stack' }, [
+      h('div', null, [
+        h('p', { class: 'kicker' }, 'Rider profile'),
+        h('h1', null, prof.display_name ? prof.display_name + '’s Profile' : 'Profile Saved'),
+      ]),
+      h('div', { class: 'kv-grid' }, items.map(([k, v]) =>
+        h('div', { class: 'kv-item' }, [h('div', { class: 'kv-k' }, k), h('div', { class: 'kv-v' }, String(v))])
+      )),
+      h('div', { class: 'actions' }, [
+        actionBtn('Looks right', 'Looks right.', 'primary'),
+        actionBtn('View 7-day plan', 'Show me my 7-day training plan.'),
+      ]),
+    ]);
+  }
+
+  function renderSourcesStatus(p) {
+    setPill('Zero passwords held', 'accent');
+    const conns = Array.isArray(p.connections) ? p.connections : [];
+    return h('div', { class: 'stack' }, [
+      h('div', null, [
+        h('p', { class: 'kicker' }, 'Ride data sources'),
+        h('h1', null, 'Connected Sources'),
+        h('p', { class: 'lead' }, 'Sync automatically via Intervals.icu or 30/15 Coach, or let your chat app read Strava & Garmin directly. Pedal Crew never asks for your passwords.'),
+      ]),
+      p.setup_url ? h('div', { class: 'tile accent' }, [
+        h('div', { class: 'stat-label' }, fmtLabel(p.provider || 'Source')),
+        h('p', { style: 'font-size:13px;color:var(--fg);margin-bottom:10px;' }, p.available_now ? 'Ready to connect securely in Settings.' : 'Direct API sync is on the roadmap — sync via Intervals.icu or log rides in chat.'),
+        h('a', { class: 'btn primary', href: p.setup_url, target: '_blank', rel: 'noopener noreferrer' }, 'Open Settings'),
+      ]) : null,
+      conns.length > 0 ? h('div', { class: 'day-list' }, conns.map((c) =>
+        h('div', { class: 'day-row' }, [
+          h('span', { class: 'day-title' }, fmtLabel(c.provider)),
+          h('span', { class: 'pill ' + (c.status === 'connected' ? 'accent' : '') }, fmtLabel(c.status)),
+        ])
+      )) : h('div', { class: 'tile' }, [
+        h('div', { class: 'stat-label' }, 'Built-in & ready'),
+        h('div', { class: 'chip-row', style: 'margin-top:6px;' }, [
+          h('span', { class: 'pill accent' }, 'Chat logging · Active'),
+          h('span', { class: 'pill accent' }, '30/15 Coach · Auto-sync'),
+          h('span', { class: 'pill' }, 'Intervals.icu · Ready'),
+          h('span', { class: 'pill' }, 'Strava / Garmin · Via your chat app'),
+        ]),
+      ]),
+      h('div', { class: 'actions' }, [
+        actionBtn('Connect Intervals.icu', 'Give me the link to connect Intervals.icu.', 'primary'),
+      ]),
+    ]);
+  }
+
+  function renderPreferencesSaved(p) {
+    const prefs = p.preferences || p;
+    setPill('Saved', 'accent');
+    return h('div', { class: 'stack' }, [
+      h('div', null, [
+        h('p', { class: 'kicker' }, 'Coaching preferences'),
+        h('h1', null, 'Preferences Updated'),
+      ]),
+      h('div', { class: 'kv-grid' }, [
+        h('div', { class: 'kv-item' }, [h('div', { class: 'kv-k' }, 'Daily brief time'), h('div', { class: 'kv-v' }, prefs.brief_time_local || '07:00')]),
+        h('div', { class: 'kv-item' }, [h('div', { class: 'kv-k' }, 'Email fallback'), h('div', { class: 'kv-v' }, prefs.email_fallback_enabled ? 'On' : 'Off')]),
+        h('div', { class: 'kv-item' }, [h('div', { class: 'kv-k' }, 'Weekly email'), h('div', { class: 'kv-v' }, prefs.weekly_email_enabled ? 'On' : 'Off')]),
+        h('div', { class: 'kv-item' }, [h('div', { class: 'kv-k' }, 'Paused until'), h('div', { class: 'kv-v' }, prefs.paused_until || 'Active')]),
+      ]),
+      h('div', { class: 'actions' }, [
+        actionBtn('Looks right', 'Looks right.', 'primary'),
+      ]),
+    ]);
+  }
+
+  function renderLocalRides(p) {
+    if (p.needs_city) {
+      setPill('Optional · City needed', 'gold');
+      return h('div', { class: 'stack' }, [
+        h('div', null, [
+          h('p', { class: 'kicker' }, 'Local group rides'),
+          h('h1', null, 'Where do you ride?'),
+          h('p', { class: 'lead' }, p.why || 'Your city helps me find local group rides near you. I only ask when you want local rides, and you can change it anytime.'),
+        ]),
+        h('div', { class: 'tile' }, [
+          h('div', { class: 'stat-label' }, 'Tell me your city in chat'),
+          h('p', { class: 'muted', style: 'margin-top:4px;' }, 'For example: “Redmond, WA” or “Austin, TX”. I’ll save it so I don’t have to ask again.'),
+        ]),
+      ]);
+    }
+    setPill(p.city || 'Local rides', 'accent');
+    const events = Array.isArray(p.upcoming_events) ? p.upcoming_events : [];
+    const clubs = Array.isArray(p.my_clubs) ? p.my_clubs : [];
+    return h('div', { class: 'stack' }, [
+      h('div', null, [
+        h('p', { class: 'kicker' }, 'Local group rides'),
+        h('h1', null, 'Rides Near ' + (p.city || 'You')),
+        h('p', { class: 'lead' }, p.hint || 'I’ve saved your city. Pick any ride you find and I’ll put it on your plan with a day-before brief.'),
+      ]),
+      clubs.length > 0 ? h('div', { class: 'chip-row' }, clubs.map((c) => h('span', { class: 'pill' }, c))) : null,
+      events.length > 0 ? h('div', { class: 'day-list' }, events.map((e) =>
+        h('div', { class: 'day-row' }, [
+          h('span', { class: 'day-title' }, e.title),
+          h('span', { class: 'pill accent' }, e.event_date),
+        ])
+      )) : h('div', { class: 'empty-state' }, 'No local events on your plan yet.'),
+      h('div', { class: 'actions' }, [
+        actionBtn('Add an event to my plan', 'Help me add a local group ride to my training plan.', 'primary'),
+      ]),
+    ]);
+  }
+
+  function renderExportReady(p) {
+    setPill('Valid 24 hours', 'accent');
+    const c = p.counts || {};
+    return h('div', { class: 'stack' }, [
+      h('div', null, [
+        h('p', { class: 'kicker' }, 'Your data'),
+        h('h1', null, 'Data Archive Ready'),
+        h('p', { class: 'lead' }, 'Your personal ZIP export is ready (' + Math.round((p.bytes || 0) / 1024 * 10) / 10 + ' KB).'),
+      ]),
+      h('div', { class: 'stats-grid four' }, [
+        h('div', { class: 'tile' }, [h('div', { class: 'stat-label' }, 'Rides'), h('div', { class: 'stat-val' }, String(c.activities ?? 0))]),
+        h('div', { class: 'tile' }, [h('div', { class: 'stat-label' }, 'Logs'), h('div', { class: 'stat-val' }, String(c.measurements ?? 0))]),
+        h('div', { class: 'tile' }, [h('div', { class: 'stat-label' }, 'Goals'), h('div', { class: 'stat-val' }, String(c.goals ?? 0))]),
+        h('div', { class: 'tile' }, [h('div', { class: 'stat-label' }, 'Events'), h('div', { class: 'stat-val' }, String(c.events ?? 0))]),
+      ]),
+      p.download_url ? h('div', { class: 'actions' }, [
+        h('a', { class: 'btn primary', href: p.download_url, target: '_blank', rel: 'noopener noreferrer' }, 'Download ZIP archive'),
+      ]) : null,
+    ]);
+  }
+
+  function renderDeleteWarning(p) {
+    setPill('Step 1 of 2', 'danger');
+    const w = p.will_delete || {};
+    return h('div', { class: 'stack' }, [
+      h('div', { class: 'tile danger' }, [
+        h('p', { class: 'kicker', style: 'color:var(--danger);' }, 'Permanent action'),
+        h('h1', null, 'Delete Cloud Account?'),
+        h('p', { class: 'muted', style: 'color:var(--fg-2);margin-top:4px;' }, 'This permanently erases your Pedal Crew & 30/15 cloud data (' + (w.activities ?? 0) + ' rides, ' + (w.goals ?? 0) + ' goals, ' + (w.events ?? 0) + ' events, preferences, and login). Phone-only 30/15 rides stay on your device.'),
+      ]),
+      h('div', { class: 'actions' }, [
+        actionBtn('Export my data first', 'Export my data first before deleting.', 'primary'),
+        actionBtn('Yes, permanently delete', 'Yes, permanently delete my cloud account now.', 'danger'),
+      ]),
+    ]);
+  }
+
+  function renderDeleted(p) {
+    setPill('Deleted', 'danger');
+    return h('div', { class: 'stack' }, [
+      h('div', null, [
+        h('p', { class: 'kicker' }, 'Account removed'),
+        h('h1', null, 'Cloud Data Deleted'),
+        h('p', { class: 'lead' }, p.phone_note || 'All Pedal Crew and 30/15 cloud records have been permanently deleted. Phone-only rides stay on your device unless erased in the phone app.'),
+      ]),
+    ]);
+  }
+
+  const RENDERERS = {
+    welcome: renderWelcome,
+    'onboarding-questions': renderOnboardingQuestions,
+    'onboarding-done': renderOnboardingDone,
+    'today-brief': renderTodayBrief,
+    'week-plan': renderWeekPlan,
+    'goal-dashboard': renderGoalDashboard,
+    'goal-conflict': renderGoalConflict,
+    'metric-trends': renderMetricTrends,
+    'activity-logged': renderActivityLogged,
+    'onboarding-defaults': renderProfileDefaults,
+    'sources-status': renderSourcesStatus,
+    'preferences-saved': renderPreferencesSaved,
+    'local-rides': renderLocalRides,
+    'export-ready': renderExportReady,
+    'delete-warning': renderDeleteWarning,
+    deleted: renderDeleted,
+  };
+
+  function renderPayload(raw) {
+    if (!raw || typeof raw !== 'object') return;
+    const payload = Object.assign({}, raw);
+    delete payload.fallback_text;
+    const fn = RENDERERS[SLUG];
+    contentEl.innerHTML = '';
+    if (fn) {
+      contentEl.appendChild(fn(payload));
+    } else {
+      contentEl.appendChild(h('div', { class: 'empty-state' }, 'View ready.'));
+    }
+    requestAnimationFrame(notifySize);
+  }
+
+  window.addEventListener('message', (ev) => {
+    const data = ev.data;
+    if (!data || typeof data !== 'object') return;
+    // SEP-1865 initialize response
+    if (data.id === 1 && data.result && !initialized) {
+      initialized = true;
+      if (data.result.hostContext && data.result.hostContext.theme) {
+        applyTheme(data.result.hostContext.theme);
+      }
+      postToHost({ jsonrpc: '2.0', method: 'ui/notifications/initialized', params: {} });
+      notifySize();
+      return;
+    }
+    if (data.method === 'ui/notifications/host-context-changed' && data.params?.theme) {
+      applyTheme(data.params.theme);
+      return;
+    }
+    const payload =
+      (data.method === 'ui/notifications/tool-result' && (data.params?.structuredContent || data.params)) ||
+      data.params?.structuredContent ||
+      data.structuredContent ||
+      (data.jsonrpc ? null : data);
+    if (payload && typeof payload === 'object') {
+      renderPayload(payload);
+    }
+  });
+
+  if (typeof ResizeObserver !== 'undefined') {
+    new ResizeObserver(notifySize).observe(document.documentElement);
+  }
+
+  // Standalone / Playwright preview fixture hook
+  if (window.__PEDALCREW_PAYLOAD__) {
+    renderPayload(window.__PEDALCREW_PAYLOAD__);
+  } else {
+    postToHost({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'ui/initialize',
+      params: {
+        appInfo: { name: 'Pedal Crew', version: '0.1.0' },
+        appCapabilities: {},
+        protocolVersion: '2026-01-26',
+      },
+    });
+  }
+})();
+`;
+
+/**
+ * Renders a self-contained, responsive, light+dark MCP App HTML resource for any Pedal Crew view.
  * Hosts that ignore ui:// metadata get the tool result's text plus structuredContent.fallback_text,
  * which holds the full plain-text answer (card results keep their text content to one short next-step line).
  */
@@ -120,50 +1476,22 @@ export function renderMcpViewHtml(slug: McpViewSlug): string {
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <title>${escapeHtml(def.title)} — ${escapeHtml(BRAND.name)}</title>
-<style>
-  :root { --bg:#0b1117; --card:#131c26; --fg:#f0f4f8; --muted:#94a3b8; --accent:#22c55e; --warn:#f59e0b; --border:#243242; }
-  body { margin:0; padding:14px; font:14px/1.45 -apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--fg); }
-  .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:16px; max-width:640px; }
-  .hdr { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px; }
-  .brand { font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--accent); font-weight:700; }
-  .pill { font-size:11px; padding:2px 8px; border-radius:999px; background:#1e293b; color:var(--muted); border:1px solid var(--border); }
-  h1 { margin:0 0 8px; font-size:18px; }
-  .muted { color:var(--muted); font-size:13px; }
-  pre { background:#0b1117; border:1px solid var(--border); border-radius:8px; padding:10px; overflow:auto; font-size:12px; color:#cbd5e1; white-space:pre-wrap; }
-</style>
+<style>${SHARED_CSS}</style>
 </head>
-<body>
-  <div class="card" data-view="${escapeHtml(slug)}">
-    <div class="hdr">
-      <span class="brand">${escapeHtml(BRAND.name)}</span>
-      <span class="pill" id="coverage-pill">${escapeHtml(slug)}</span>
+<body data-view="${escapeHtml(slug)}">
+  <main class="shell" aria-label="${escapeHtml(def.title)}">
+    <header class="hdr">
+      <div class="brand-lockup">
+        <img class="brand-logo" src="${PEDAL_CREW_LOGO_DATA_URI}" alt="${escapeHtml(BRAND.name)} logo" width="28" height="28" />
+        <span class="brand-name">${escapeHtml(BRAND.name)}</span>
+      </div>
+      <span class="pill" id="status-pill">${escapeHtml(def.title)}</span>
+    </header>
+    <div id="content">
+      <div class="empty-state">Loading ${escapeHtml(def.title)}…</div>
     </div>
-    <h1>${escapeHtml(def.title)}</h1>
-    <p class="muted" id="subtitle">${escapeHtml(def.description)}</p>
-    <div id="content"></div>
-  </div>
-  <script>
-    window.addEventListener('message', (ev) => {
-      let payload = ev.data?.params?.structuredContent || ev.data?.structuredContent || ev.data;
-      if (!payload || typeof payload !== 'object') return;
-      // fallback_text is the plain-text answer for text-only hosts and the model; the card already shows the data.
-      if ('fallback_text' in payload) {
-        payload = Object.assign({}, payload);
-        delete payload.fallback_text;
-      }
-      const pill = document.getElementById('coverage-pill');
-      if (payload.coverage && typeof payload.coverage.coverage_pct === 'number') {
-        pill.textContent = payload.coverage.records_with_metric + '/' + payload.coverage.matched_records + ' rides (' + payload.coverage.coverage_pct + '%)';
-      } else if (payload.load_method) {
-        pill.textContent = 'Load: ' + payload.load_method;
-      }
-      const el = document.getElementById('content');
-      el.innerHTML = '';
-      const pre = document.createElement('pre');
-      pre.textContent = JSON.stringify(payload, null, 2);
-      el.appendChild(pre);
-    });
-  </script>
+  </main>
+  <script>${CLIENT_SCRIPT}</script>
 </body>
 </html>`;
 }

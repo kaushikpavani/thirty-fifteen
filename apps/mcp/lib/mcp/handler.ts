@@ -13,6 +13,8 @@ import {
   runDeleteMyData,
   runExportActivityFile,
   runExportMyData,
+  runFindLocalRides,
+  runGetOnboarding,
   runGetPlan,
   runGetProgress,
   runGetTodayBrief,
@@ -37,6 +39,29 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
       contents: [{ uri: def.uri, mimeType: 'text/html', text: renderMcpViewHtml(slug) }],
     }));
   }
+
+  // 0. get_onboarding
+  server.tool(
+    'get_onboarding',
+    'Show the Pedal Crew welcome card, optional starter question sets (1 of 2, 2 of 2) with prefilled defaults and why-text, or the “All set” confirmation card. Call with step="auto" first when a new rider connects. Returns a card in hosts that support MCP Apps; its text is then one short next-step line, so do not repeat the card contents in your reply.',
+    {
+      step: z.enum(['auto', 'welcome', 'questions_1', 'questions_2', 'done']).optional(),
+    },
+    { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    async (args) => formatToolResult(await runGetOnboarding(getStore(), args))
+  );
+
+  // 16. find_local_rides
+  server.tool(
+    'find_local_rides',
+    'Get local group-ride search context for the rider’s city, or lazily ask for their city (with the reason why) if not yet saved. Saves city to profile when provided. Returns a card in hosts that support MCP Apps; its text is then one short next-step line, so do not repeat the card contents.',
+    {
+      city: z.string().max(100).optional(),
+      ride_type: z.string().max(80).optional(),
+    },
+    { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    async (args) => formatToolResult(await runFindLocalRides(getStore(), args))
+  );
 
   // 1. get_today_brief
   server.tool(
@@ -98,6 +123,9 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
       availability: z.record(z.unknown()).optional(),
       gear: z.record(z.unknown()).optional(),
       my_clubs: z.array(z.string()).optional(),
+      onboarding_step: z.enum(['set_1', 'set_2', 'complete']).optional(),
+      goal_title: z.string().max(160).optional(),
+      goal_deadline: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
       client_id: z.string().max(120).optional(),
     },
     { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -274,7 +302,9 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
 
 const PEDAL_CREW_INSTRUCTIONS =
   'Pedal Crew is a chat-native cycling coach. Never fabricate power/FTP for riders without a power meter; always honor coverage and no_data hints from query_data. Use next_actions for outside-site handoffs like Strava uploads or club ride registration. ' +
-  'Cards: many tools return an interactive card (MCP App view) that already shows the data, and sometimes buttons. When a tool result includes a card, its text content is only one short next-step line. Do not repeat the card contents in your reply: no bullet lists, tables, or restating of the profile, goals, plan, rides, or numbers shown on the card. Reply with at most that one short line, such as "Looks right, or tell me what to change." The underlying data is in structuredContent if you need it for a later step. If no card is shown to the rider, use structuredContent.fallback_text (the full plain-text answer) to answer. Keep every step of a multi-step flow, such as onboarding, in this same short style.';
+  'Onboarding: when a new rider first connects or says hello, call get_onboarding({ step: "auto" }) to show the Welcome card first. After they tap Get started, call get_onboarding({ step: "questions_1" }). Every question is optional with sensible defaults. When they confirm or customize Set 1, call set_profile with onboarding_step: "set_1" (plus goal_title/goal_deadline/weekly_hours_target as needed), which returns Set 2. When they confirm or skip Set 2, call set_profile with onboarding_step: "complete" (or get_onboarding({ step: "done" })), which returns the "All set" card — never show the Welcome card a second time. ' +
+  'Lazy-ask for city: do not ask where the rider lives during onboarding. Only when they ask for local rides near them, call find_local_rides; if their city is missing, it asks once with the reason and saves it when they answer. ' +
+  'Cards: many tools return an interactive card (MCP App view) that already shows the data and buttons. When a tool result includes a card, its text content is only one short next-step line. Do not repeat the card contents in your reply: no bullet lists, tables, or restating of the profile, goals, plan, rides, questions, or numbers shown on the card. Reply with at most that one short line, such as "Looks right, or tell me what to change." The underlying data is in structuredContent if you need it for a later step. If no card is shown to the rider, use structuredContent.fallback_text to answer.';
 
 const rawMcpHandler = createMcpHandler(
   (server) => {

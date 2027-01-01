@@ -22,6 +22,7 @@ specs now include them.
 | [sensors.md](sensors.md) | Power + heart-rate connect / scan lists (iOS list cells) |
 | [sound.md](sound.md) | Built-in music, coach voices, count-in, ticks, haptics |
 | [voice-script.md](voice-script.md) | Every spoken line, for re-recording with a human voice |
+| [chat-cards.md](chat-cards.md) | Pedal Crew hosted-chat onboarding flow and MCP App card specs (`ui://pedalcrew/*`) |
 
 Design canvas (mockups, Sept 2026 redesign “Carbon & Ember”): see the shared Claude artifact
 “30/15 — Redesign”. Code in `src/theme/tokens.ts` is the living source for values.

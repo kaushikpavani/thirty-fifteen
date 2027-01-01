@@ -22,7 +22,7 @@ describe('End-to-end MCP server over JSON-RPC (all 15 tools + 11+ ui:// views)',
     const { client } = await createConnectedTestMcp();
 
     const toolsList = await client.listTools();
-    expect(toolsList.tools).toHaveLength(15);
+    expect(toolsList.tools).toHaveLength(17);
     const names = toolsList.tools.map((t) => t.name).sort();
     expect(names).toEqual([
       'add_event',
@@ -31,6 +31,8 @@ describe('End-to-end MCP server over JSON-RPC (all 15 tools + 11+ ui:// views)',
       'delete_my_data',
       'export_activity_file',
       'export_my_data',
+      'find_local_rides',
+      'get_onboarding',
       'get_plan',
       'get_progress',
       'get_today_brief',
@@ -272,4 +274,100 @@ describe('Card results do not repeat card data in text content', () => {
       expect(t.description, t.name).toContain('do not repeat the card contents');
     }
   });
+
+  it('runs the new-user onboarding sequence (welcome -> set 1 -> set 2 -> all set) without repeating welcome', async () => {
+    const { client } = await createConnectedTestMcp();
+
+    // Brand-new rider: get_onboarding(auto) and get_today_brief both show Welcome
+    const welcome = await client.callTool({ name: 'get_onboarding', arguments: { step: 'auto' } });
+    expect(welcome._meta).toMatchObject({ ui: { resourceUri: 'ui://pedalcrew/welcome' } });
+    expect(textOf(welcome).split('\n')).toHaveLength(1);
+
+    const firstBrief = await client.callTool({ name: 'get_today_brief', arguments: {} });
+    expect(firstBrief._meta).toMatchObject({ ui: { resourceUri: 'ui://pedalcrew/welcome' } });
+
+    // Set 1 of 2: all optional, defaults + why-text
+    const q1 = await client.callTool({ name: 'get_onboarding', arguments: { step: 'questions_1' } });
+    expect(q1._meta).toMatchObject({ ui: { resourceUri: 'ui://pedalcrew/onboarding-questions' } });
+    const q1Sc = q1.structuredContent as { step_number: number; questions: Array<{ optional: boolean; why: string; default_display: string }> };
+    expect(q1Sc.step_number).toBe(1);
+    expect(q1Sc.questions.length).toBe(3);
+    for (const q of q1Sc.questions) {
+      expect(q.optional).toBe(true);
+      expect(q.why.length).toBeGreaterThan(10);
+      expect(q.default_display.length).toBeGreaterThan(0);
+    }
+
+    // Confirm Set 1 -> returns Set 2
+    const q2 = await client.callTool({
+      name: 'set_profile',
+      arguments: {
+        onboarding_step: 'set_1',
+        weekly_hours_target: 6,
+        goal_title: 'Raise FTP from 180 to 200 W',
+        goal_deadline: '2027-04-01',
+        client_id: 'onb-1',
+      },
+    });
+    expect(q2._meta).toMatchObject({ ui: { resourceUri: 'ui://pedalcrew/onboarding-questions' } });
+    expect((q2.structuredContent as { step_number: number }).step_number).toBe(2);
+
+    // Confirm Set 2 -> returns All Set
+    const done = await client.callTool({
+      name: 'set_profile',
+      arguments: {
+        onboarding_step: 'complete',
+        segment: 'enthusiast',
+        philosophy: 'pyramidal',
+        unit_system: 'imperial',
+        client_id: 'onb-2',
+      },
+    });
+    expect(done._meta).toMatchObject({ ui: { resourceUri: 'ui://pedalcrew/onboarding-done' } });
+    expect((done.structuredContent as { onboarding_completed: boolean }).onboarding_completed).toBe(true);
+    expect(textOf(done).split('\n')).toHaveLength(1);
+
+    // Subsequent auto onboarding never repeats Welcome; get_today_brief shows today-brief
+    const afterAuto = await client.callTool({ name: 'get_onboarding', arguments: { step: 'auto' } });
+    expect(afterAuto._meta).toMatchObject({ ui: { resourceUri: 'ui://pedalcrew/onboarding-done' } });
+
+    const realBrief = await client.callTool({ name: 'get_today_brief', arguments: {} });
+    expect(realBrief._meta).toMatchObject({ ui: { resourceUri: 'ui://pedalcrew/today-brief' } });
+  });
+
+  it('lazily asks for city only when find_local_rides is called and saves it once provided', async () => {
+    const { client } = await createConnectedTestMcp();
+
+    const ask = await client.callTool({ name: 'find_local_rides', arguments: {} });
+    expect(ask._meta).toMatchObject({ ui: { resourceUri: 'ui://pedalcrew/local-rides' } });
+    const askSc = ask.structuredContent as { needs_city: boolean; why: string };
+    expect(askSc.needs_city).toBe(true);
+    expect(askSc.why.toLowerCase()).toContain('local');
+
+    const withCity = await client.callTool({ name: 'find_local_rides', arguments: { city: 'Redmond, WA' } });
+    const withSc = withCity.structuredContent as { needs_city: boolean; city: string; search_queries: string[] };
+    expect(withSc.needs_city).toBe(false);
+    expect(withSc.city).toBe('Redmond, WA');
+    expect(withSc.search_queries.length).toBeGreaterThan(0);
+
+    // Second call remembers city without re-asking
+    const remembered = await client.callTool({ name: 'find_local_rides', arguments: {} });
+    expect((remembered.structuredContent as { needs_city: boolean; city: string }).needs_city).toBe(false);
+    expect((remembered.structuredContent as { city: string }).city).toBe('Redmond, WA');
+  });
+
+  it('renders designed HTML (no raw JSON pre dumps) with logo and SEP-1865 bridge for every ui:// resource', async () => {
+    const { client } = await createConnectedTestMcp();
+    const list = await client.listResources();
+    expect(list.resources.length).toBeGreaterThanOrEqual(16);
+    for (const r of list.resources) {
+      const readRes = await client.readResource({ uri: r.uri });
+      const html = (readRes.contents[0] as { text: string }).text;
+      expect(html, r.uri).toContain('data:image/webp;base64,');
+      expect(html, r.uri).toContain('ui/message');
+      expect(html, r.uri).toContain('prefers-color-scheme: light');
+      expect(html, r.uri).not.toContain('JSON.stringify');
+    }
+  });
+
 });

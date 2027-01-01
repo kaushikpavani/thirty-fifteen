@@ -72,6 +72,245 @@ export function formatToolResult(out: ToolOutput) {
   };
 }
 
+
+function addDaysIso(isoDate: string, days: number): string {
+  const d = new Date(`${isoDate}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+export function buildOnboardingSet1(todayIso: string) {
+  const defaultDeadline = addDaysIso(todayIso, 84);
+  return {
+    step_number: 1,
+    total_steps: 2,
+    kicker: 'Quick setup · Set 1 of 2',
+    title: 'Your goal & weekly time',
+    subtitle: 'Every question is optional. Tap “Looks right” to keep these defaults, or tell me what to change.',
+    accept_message: 'Set 1 defaults look right — save them and show me Set 2.',
+    skip_message: 'Skip Set 1 for now and show me Set 2.',
+    questions: [
+      {
+        id: 'goal',
+        label: 'Main goal',
+        optional: true,
+        chip: 'Default',
+        default_value: 'Ride my first 60-mile ride',
+        default_display: 'Ride my first 60-mile ride',
+        why: 'Shapes your weekly workouts and tracks real progress toward something you care about.',
+      },
+      {
+        id: 'target_date',
+        label: 'Target date',
+        optional: true,
+        chip: 'Default',
+        default_value: defaultDeadline,
+        default_display: `${defaultDeadline} (~12 weeks out)`,
+        why: 'Paces the build and taper so you arrive ready without burning out.',
+      },
+      {
+        id: 'weekly_hours_target',
+        label: 'Weekly riding time',
+        optional: true,
+        chip: 'Default',
+        default_value: 5,
+        default_display: '5 hours / week',
+        why: 'Fits every workout into the hours you actually have.',
+      },
+    ],
+  };
+}
+
+export function buildOnboardingSet2(profile: {
+  segment?: string;
+  philosophy?: string;
+  unit_system?: string;
+}) {
+  const seg = profile.segment ?? 'enthusiast';
+  const phil = profile.philosophy ?? 'pyramidal';
+  const units = profile.unit_system ?? 'imperial';
+  const segLabel = seg.charAt(0).toUpperCase() + seg.slice(1);
+  const philLabel = phil === 'pyramidal' ? 'Balanced (Pyramidal)' : phil.replace(/_/g, ' ');
+  const unitLabel = units === 'metric' ? 'Metric (km)' : 'Imperial (mi)';
+  return {
+    step_number: 2,
+    total_steps: 2,
+    kicker: 'Quick setup · Set 2 of 2',
+    title: 'Your riding style & data',
+    subtitle: 'All optional. Tap “Looks right” to finish, or tell me what to adjust.',
+    accept_message: 'Set 2 defaults look right — save them and finish setup.',
+    skip_message: 'Skip Set 2 and finish setup.',
+    questions: [
+      {
+        id: 'experience_style',
+        label: 'Experience & style',
+        optional: true,
+        chip: 'Default',
+        default_value: { segment: seg, philosophy: phil, unit_system: units },
+        default_display: `${segLabel} · ${philLabel} · ${unitLabel}`,
+        why: 'Sets workout difficulty, coaching tone, and distance units from day one.',
+      },
+      {
+        id: 'data_sources',
+        label: 'Where your rides live',
+        optional: true,
+        chip: 'Default',
+        default_value: 'chat',
+        default_display: 'Log in chat for now (add Strava, Garmin, or Intervals.icu anytime)',
+        why: 'Lets me pull your ride history and stats — Pedal Crew never holds your passwords.',
+      },
+    ],
+  };
+}
+
+function buildAllSetOutput(
+  profile: {
+    display_name?: string | null;
+    unit_system: string;
+    segment: string;
+    philosophy: string;
+    weekly_hours_target?: number | null;
+    city?: string | null;
+  },
+  goals: Array<{ title: string; deadline?: string | null; status: string }>
+): ToolOutput {
+  const activeGoal = goals.find((g) => g.status === 'active');
+  const chips = [
+    activeGoal ? `Goal: ${activeGoal.title}` : 'Goal: Ready when you are',
+    `${profile.weekly_hours_target ?? 5} hrs/wk`,
+    profile.philosophy === 'pyramidal' ? 'Balanced plan' : profile.philosophy.replace(/_/g, ' '),
+    profile.unit_system === 'metric' ? 'Metric (km)' : 'Imperial (mi)',
+    ...(profile.city ? [profile.city] : []),
+  ];
+  const text = [
+    'You’re all set and configured on Pedal Crew.',
+    `Summary: ${chips.join(' · ')}.`,
+    'Ask me anything about your riding, or connect Strava, Garmin, or Intervals.icu through your chat app whenever you’re ready.',
+  ].join('\n');
+  return {
+    view: 'onboarding-done',
+    cardText: 'You’re all set. Ask me anything, or connect Strava, Garmin, or Intervals.icu whenever you’re ready.',
+    text,
+    structuredContent: {
+      title: 'You’re all set',
+      subtitle:
+        'Your coaching profile is ready. Ask me anything about your riding, or connect Strava, Garmin, or Intervals.icu through your chat app whenever you like.',
+      summary_chips: chips,
+      onboarding_completed: true,
+    },
+  };
+}
+
+// 0. get_onboarding
+export async function runGetOnboarding(
+  store: PedalCrewStore,
+  input: { step?: 'auto' | 'welcome' | 'questions_1' | 'questions_2' | 'done' }
+): Promise<ToolOutput> {
+  const [profile, goals] = await Promise.all([store.getProfile(), store.listGoals()]);
+  const today = todayIsoInTz(profile.timezone);
+  const step = input.step ?? 'auto';
+  const resolved = step === 'auto' ? (profile.onboarding_completed_at ? 'done' : 'welcome') : step;
+
+  if (resolved === 'welcome') {
+    const text = [
+      'Welcome to Pedal Crew — your cycling coach inside chat.',
+      'I can help you reach goals like raising FTP from 180 to 200 W or riding your first 60- or 100-mile ride, answer plain-English questions about your riding, find local group rides, and pull stats from Strava, Garmin, or Intervals.icu (without ever holding your passwords).',
+      'Ready for a 30-second optional setup with sensible defaults?',
+    ].join('\n');
+    return {
+      view: 'welcome',
+      cardText: 'Welcome to Pedal Crew! Tap “Get started” for a 30-second setup, or ask me anything.',
+      text,
+      structuredContent: {
+        display_name: profile.display_name ?? null,
+        onboarding_completed: Boolean(profile.onboarding_completed_at),
+      },
+    };
+  }
+
+  if (resolved === 'questions_1') {
+    const set1 = buildOnboardingSet1(today);
+    const text = [
+      'Quick setup (Set 1 of 2 — all optional):',
+      ...set1.questions.map((q) => `- ${q.label}: ${q.default_display} (Why: ${q.why})`),
+      'Say “Looks right” to keep these defaults, or tell me what to change.',
+    ].join('\n');
+    return {
+      view: 'onboarding-questions',
+      cardText: 'Set 1 of 2 (all optional). Tap “Looks right” to keep these defaults, or tell me what to change.',
+      text,
+      structuredContent: set1,
+    };
+  }
+
+  if (resolved === 'questions_2') {
+    const set2 = buildOnboardingSet2(profile);
+    const text = [
+      'Quick setup (Set 2 of 2 — all optional):',
+      ...set2.questions.map((q) => `- ${q.label}: ${q.default_display} (Why: ${q.why})`),
+      'Say “Looks right” to finish setup, or tell me what to change.',
+    ].join('\n');
+    return {
+      view: 'onboarding-questions',
+      cardText: 'Set 2 of 2 (all optional). Tap “Looks right” to finish, or tell me what to change.',
+      text,
+      structuredContent: set2,
+    };
+  }
+
+  const savedProfile = profile.onboarding_completed_at
+    ? profile
+    : await store.upsertProfile({ onboarding_completed_at: new Date().toISOString() });
+  return buildAllSetOutput(savedProfile, goals);
+}
+
+// 16. find_local_rides (lazy-ask for city)
+export async function runFindLocalRides(
+  store: PedalCrewStore,
+  input: { city?: string; ride_type?: string }
+): Promise<ToolOutput> {
+  let profile = await store.getProfile();
+  const providedCity = input.city?.trim();
+  if (providedCity && providedCity !== profile.city) {
+    profile = await store.upsertProfile({ city: providedCity });
+  }
+
+  if (!profile.city) {
+    const why = 'Your city helps me find local group rides near you. I only ask when you want local rides, and you can change it anytime.';
+    return {
+      view: 'local-rides',
+      cardText: 'Where do you live? Your city helps me find local group rides near you.',
+      text: `Where do you live? ${why}`,
+      structuredContent: {
+        needs_city: true,
+        why,
+      },
+    };
+  }
+
+  const events = await store.listEvents();
+  const today = todayIsoInTz(profile.timezone);
+  const upcoming = events.filter((e) => e.status === 'planned' && e.event_date >= today);
+  const rideType = input.ride_type?.trim() || 'group road bike rides';
+  const searchQueries = [
+    `${rideType} near ${profile.city}`,
+    `cycling club rides ${profile.city} this weekend`,
+  ];
+  return {
+    view: 'local-rides',
+    cardText: `City set to ${profile.city}. Pick any ride you find and I’ll put it on your plan.`,
+    text: `Local rides context for ${profile.city}. Search queries: ${searchQueries.join('; ')}. Upcoming planned events: ${upcoming.length}.`,
+    structuredContent: {
+      needs_city: false,
+      city: profile.city,
+      my_clubs: profile.my_clubs ?? [],
+      upcoming_events: upcoming,
+      search_queries: searchQueries,
+      hint: `I’ve saved ${profile.city}. Use web search to pick a ride and I’ll add it to your plan with a day-before brief.`,
+    },
+  };
+}
+
 // 1. get_today_brief
 export async function runGetTodayBrief(store: PedalCrewStore, input: { date?: string }): Promise<ToolOutput> {
   const [profile, activities, goals, events] = await Promise.all([
@@ -93,6 +332,9 @@ export async function runGetTodayBrief(store: PedalCrewStore, input: { date?: st
   const yesterdayIso = yesterdayDate.toISOString().slice(0, 10);
   const yesterdayActivities = activities.filter((a) => a.local_date === yesterdayIso);
   const activeGoals = goals.filter((g) => g.status === 'active');
+  if (!profile.onboarding_completed_at && activeGoals.length === 0 && activities.length === 0) {
+    return runGetOnboarding(store, { step: 'welcome' });
+  }
 
   const yesterdayText =
     yesterdayActivities.length > 0
@@ -298,22 +540,62 @@ export async function runGetPlan(store: PedalCrewStore, input: { week?: string }
 // 5. set_profile
 export async function runSetProfile(
   store: PedalCrewStore,
-  input: Record<string, unknown> & { client_id?: string }
+  input: Record<string, unknown> & {
+    client_id?: string;
+    onboarding_step?: 'set_1' | 'set_2' | 'complete';
+    goal_title?: string;
+    goal_deadline?: string;
+  }
 ): Promise<ToolOutput> {
   const cached = await store.getIdempotent<ToolOutput>('set_profile', input.client_id);
   if (cached) return cached;
 
-  const { client_id, ...patch } = input;
+  const { client_id, onboarding_step, goal_title, goal_deadline, ...patch } = input;
+  const shouldComplete = onboarding_step !== 'set_1';
   const saved = await store.upsertProfile({
     ...patch,
-    onboarding_completed_at: new Date().toISOString(),
+    ...(shouldComplete ? { onboarding_completed_at: new Date().toISOString() } : {}),
   });
-  const out: ToolOutput = {
-    view: 'onboarding-defaults',
-    cardText: 'Profile saved. Looks right, or tell me what to change.',
-    text: `Profile saved for ${saved.city ?? 'your area'} (${saved.timezone}, ${saved.unit_system}, ${saved.philosophy} / ${saved.involvement}, target ${saved.weekly_hours_target ?? 6} h/wk).`,
-    structuredContent: { profile: saved },
-  };
+
+  if (goal_title) {
+    await store.upsertGoal({
+      title: goal_title,
+      measure: 'event',
+      measure_params: {},
+      baseline: null,
+      target: null,
+      deadline: goal_deadline ?? null,
+      priority: 1,
+      why: null,
+      status: 'active',
+    });
+  }
+
+  let out: ToolOutput;
+  if (onboarding_step === 'set_1') {
+    const set2 = buildOnboardingSet2(saved);
+    const text = [
+      'Saved Set 1. Quick setup (Set 2 of 2 — all optional):',
+      ...set2.questions.map((q) => `- ${q.label}: ${q.default_display} (Why: ${q.why})`),
+      'Say “Looks right” to finish setup, or tell me what to change.',
+    ].join('\n');
+    out = {
+      view: 'onboarding-questions',
+      cardText: 'Saved. Here is Set 2 of 2 (optional) — tap “Looks right” to finish, or tell me what to change.',
+      text,
+      structuredContent: set2,
+    };
+  } else if (onboarding_step === 'set_2' || onboarding_step === 'complete') {
+    const goals = await store.listGoals();
+    out = buildAllSetOutput(saved, goals);
+  } else {
+    out = {
+      view: 'onboarding-defaults',
+      cardText: 'Profile saved. Looks right, or tell me what to change.',
+      text: `Profile saved for ${saved.city ?? 'your area'} (${saved.timezone}, ${saved.unit_system}, ${saved.philosophy} / ${saved.involvement}, target ${saved.weekly_hours_target ?? 6} h/wk).`,
+      structuredContent: { profile: saved },
+    };
+  }
   await store.saveIdempotent('set_profile', client_id, out);
   return out;
 }
