@@ -24,7 +24,7 @@ export async function POST(request: Request) {
     userId: user.userId,
     to: user.email,
     subject: `[${BRAND.name}] New chat connection authorized (${clientName})`,
-    text: `A new chat client (${clientName}) was just connected to your ${BRAND.name} account. If this wasn't you, revoke access immediately at ${appBaseUrl(request.url)}/settings.`,
+    text: `A new chat client (${clientName}) was just connected to your ${BRAND.name} account. If this wasn't you, remove ${BRAND.name} from the connectors (or plugins) page in that chat app's settings right away. That cuts off its access immediately.`,
     kind: 'security_notice',
     idempotencyKey: `conn-notice/${user.userId}/${clientName}/${new Date().toISOString().slice(0, 13)}`,
   });

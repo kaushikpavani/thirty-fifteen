@@ -111,7 +111,7 @@ export async function processInboundReply(
     await deps.sendReplyEmail({
       to: ownerEmail,
       subject: `[${BRAND.name}] Security notice: unverified email reply ignored`,
-      text: `Someone replied to your ${BRAND.name} coach thread from an address not listed on your account. Nothing was logged. If that was you from another inbox, add it as a verified alias in ${appBaseUrl()}/settings.`,
+      text: `Someone replied to your ${BRAND.name} coach thread from an address not listed on your account. Nothing was logged. If that was you from another inbox, ask your coach in chat to add it as a reply address.`,
       inReplyTo: email.messageId,
       idempotencyKey: `email-security/${email.emailId}`,
       kind: 'security_notice',
@@ -172,7 +172,7 @@ export async function processInboundReply(
     await deps.sendReplyEmail({
       to: ownerEmail,
       subject: reSubject,
-      text: `For your security, ${BRAND.name} cannot delete accounts, export full data archives, connect external sources, or change your account email via email replies. Please do that in chat or at ${appBaseUrl()}/settings.`,
+      text: `For your security, ${BRAND.name} cannot delete accounts, export full data archives, connect external sources, or change your account email via email replies. Please ask your coach in your chat app instead.`,
       inReplyTo: email.messageId,
       idempotencyKey: `email-reply/${email.emailId}`,
       kind: 'reply_confirmation',

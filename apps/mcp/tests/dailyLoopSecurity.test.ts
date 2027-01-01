@@ -116,7 +116,8 @@ describe('processInboundReply end-to-end security & logging', () => {
       deps
     );
     expect(forbRes.status).toBe('forbidden_refused');
-    expect(sentEmails[2].text).toContain('/settings');
+    expect(sentEmails[2].text).toContain('chat app');
+    expect(sentEmails[2].text).not.toContain('/settings');
   });
 });
 
