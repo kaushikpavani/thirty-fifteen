@@ -125,30 +125,77 @@ function addDaysIso(isoDate: string, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-export function buildOnboardingSet1(todayIso: string) {
+function summerDeadlineIso(todayIso: string): string {
+  const year = Number(todayIso.slice(0, 4)) || new Date().getUTCFullYear();
+  const month = Number(todayIso.slice(5, 7)) || 1;
+  const targetYear = month <= 6 ? year : year + 1;
+  return `${targetYear}-07-15`;
+}
+
+export function buildOnboardingSet1(
+  todayIso: string,
+  existing?: {
+    goal_title?: string | null;
+    goal_deadline?: string | null;
+    weekly_hours_target?: number | null;
+  }
+) {
   const defaultDeadline = addDaysIso(todayIso, 84);
+  const summerDeadline = summerDeadlineIso(todayIso);
+
+  const presetGoals = [
+    { label: 'Ride my first 60-mile ride', value: 'Ride my first 60-mile ride', short_label: '60-mile ride' },
+    { label: 'Finish a 100-mile century', value: 'Finish a 100-mile century', short_label: '100-mile century' },
+    { label: 'Raise my FTP / get faster', value: 'Raise my FTP / get faster', short_label: 'Raise FTP' },
+    { label: 'Train for a specific event', value: 'Train for a specific event', short_label: 'Specific event' },
+  ];
+  const existingGoal = existing?.goal_title?.trim() || '';
+  const matchedPresetGoal = presetGoals.find((g) => g.value.toLowerCase() === existingGoal.toLowerCase());
+  const defaultGoalValue = matchedPresetGoal
+    ? matchedPresetGoal.value
+    : existingGoal
+      ? 'Train for a specific event'
+      : 'Ride my first 60-mile ride';
+  const initialCustomGoal = existingGoal && !matchedPresetGoal ? existingGoal : '';
+
+  const existingHours = typeof existing?.weekly_hours_target === 'number' ? existing.weekly_hours_target : 5;
+  const defaultHoursValue =
+    existingHours <= 4 ? 3.5 : existingHours <= 6 ? 5 : existingHours <= 9 ? 7.5 : 10;
+
+  const existingDeadline = existing?.goal_deadline?.trim() || '';
+  const defaultTargetValue =
+    existingDeadline === summerDeadline
+      ? summerDeadline
+      : existingDeadline
+        ? defaultDeadline
+        : existing && existing.goal_title && !existingDeadline
+          ? ''
+          : defaultDeadline;
+
   return {
     step_number: 1,
     total_steps: 2,
     kicker: 'Quick setup · Set 1 of 2',
     title: 'Your goal & weekly time',
-    subtitle: 'Every question is optional. Tap any option, type your own goal (like an event with a date), or tap “Looks right” to keep the defaults.',
-    accept_message: 'Set 1 defaults look right — save them and show me Set 2.',
+    subtitle: 'Tap your answers and I’ll move you straight to Set 2 — or tap “Looks right” to keep these defaults.',
+    accept_message: 'Set 1: goal=60-mile ride, target=~12 weeks, hours=5 hrs/wk',
     skip_message: 'Skip Set 1 for now and show me Set 2.',
+    initial_custom_goal: initialCustomGoal,
     questions: [
       {
         id: 'goal',
         label: 'What’s your main cycling goal?',
         optional: true,
         chip: 'Default',
-        default_value: 'Ride my first 60-mile ride',
-        default_display: 'Ride my first 60-mile ride',
-        options: [
-          { label: 'Ride my first 60-mile ride', is_default: true, message: 'My goal is to ride my first 60-mile ride.' },
-          { label: 'Finish a 100-mile century', message: 'My goal is to finish a 100-mile century.' },
-          { label: 'Raise my FTP / get faster', message: 'My goal is to raise my FTP and get faster.' },
-          { label: 'Train for a specific event', message: 'I want to train for a specific cycling event.' },
-        ],
+        default_value: defaultGoalValue,
+        default_display: existingGoal || defaultGoalValue,
+        options: presetGoals.map((g) => ({
+          label: g.label,
+          value: g.value,
+          short_label: g.short_label,
+          is_default: g.value === defaultGoalValue,
+          message: `My goal is: ${g.label}.`,
+        })),
         why: 'Shapes your weekly workouts and tracks real progress toward something you care about.',
       },
       {
@@ -156,12 +203,30 @@ export function buildOnboardingSet1(todayIso: string) {
         label: 'When is your target date?',
         optional: true,
         chip: 'Default',
-        default_value: defaultDeadline,
-        default_display: `${defaultDeadline} (~12 weeks out)`,
+        default_value: defaultTargetValue,
+        default_display: defaultTargetValue === summerDeadline ? 'This summer' : defaultTargetValue ? `${defaultTargetValue} (~12 weeks out)` : 'No fixed date',
         options: [
-          { label: `In ~12 weeks (${defaultDeadline})`, is_default: true, message: `Target date: ${defaultDeadline} (about 12 weeks out).` },
-          { label: 'This summer', message: 'My target date is this summer.' },
-          { label: 'No fixed date', message: 'I have no fixed target date.' },
+          {
+            label: `In ~12 weeks (${defaultDeadline})`,
+            value: defaultDeadline,
+            short_label: `~12 weeks (${defaultDeadline})`,
+            is_default: defaultTargetValue === defaultDeadline,
+            message: `Target date: ${defaultDeadline} (about 12 weeks out).`,
+          },
+          {
+            label: 'This summer',
+            value: summerDeadline,
+            short_label: 'This summer',
+            is_default: defaultTargetValue === summerDeadline,
+            message: 'My target date is this summer.',
+          },
+          {
+            label: 'No fixed date',
+            value: '',
+            short_label: 'No fixed date',
+            is_default: defaultTargetValue === '',
+            message: 'I have no fixed target date.',
+          },
         ],
         why: 'Paces the build and taper so you arrive ready without burning out.',
       },
@@ -170,13 +235,13 @@ export function buildOnboardingSet1(todayIso: string) {
         label: 'How many hours a week can you ride?',
         optional: true,
         chip: 'Default',
-        default_value: 5,
-        default_display: '5 hours / week',
+        default_value: defaultHoursValue,
+        default_display: `${defaultHoursValue} hours / week`,
         options: [
-          { label: '3–4 hrs/wk', message: 'I can ride about 3 to 4 hours a week.' },
-          { label: '5 hrs/wk', is_default: true, message: 'I can ride about 5 hours a week.' },
-          { label: '7–8 hrs/wk', message: 'I can ride about 7 to 8 hours a week.' },
-          { label: '10+ hrs/wk', message: 'I can ride 10+ hours a week.' },
+          { label: '3–4 hrs/wk', value: 3.5, short_label: '3–4 hrs/wk', is_default: defaultHoursValue === 3.5, message: 'I can ride about 3 to 4 hours a week.' },
+          { label: '5 hrs/wk', value: 5, short_label: '5 hrs/wk', is_default: defaultHoursValue === 5, message: 'I can ride about 5 hours a week.' },
+          { label: '7–8 hrs/wk', value: 7.5, short_label: '7–8 hrs/wk', is_default: defaultHoursValue === 7.5, message: 'I can ride about 7 to 8 hours a week.' },
+          { label: '10+ hrs/wk', value: 10, short_label: '10+ hrs/wk', is_default: defaultHoursValue === 10, message: 'I can ride 10+ hours a week.' },
         ],
         why: 'Fits every workout into the hours you actually have.',
       },
@@ -184,12 +249,16 @@ export function buildOnboardingSet1(todayIso: string) {
   };
 }
 
-export function buildOnboardingSet2(profile: {
-  segment?: string;
-  unit_system?: string;
-  involvement?: string;
-  availability?: Record<string, unknown> | null;
-}) {
+export function buildOnboardingSet2(
+  profile: {
+    segment?: string;
+    unit_system?: string;
+    involvement?: string;
+    weekly_hours_target?: number | null;
+    availability?: Record<string, unknown> | null;
+  },
+  existingGoal?: { title?: string | null; deadline?: string | null } | null
+) {
   const seg = profile.segment ?? 'enthusiast';
   const units = profile.unit_system ?? 'imperial';
   const avail = (profile.availability && typeof profile.availability === 'object' ? profile.availability : {}) as Record<string, unknown>;
@@ -208,15 +277,31 @@ export function buildOnboardingSet2(profile: {
         ? 'Weekends only'
         : '3–4 days';
   const defaultUnits = units === 'metric' ? 'Kilometers (km)' : 'Miles (mi)';
+  const defaultSource =
+    typeof avail.ride_source_preference === 'string' && avail.ride_source_preference.trim()
+      ? avail.ride_source_preference.trim()
+      : 'chat';
+  const initialWeeklyNotes =
+    typeof avail.weekly_notes === 'string' ? avail.weekly_notes.trim() : '';
+
+  const goalSummary = existingGoal?.title?.trim() || 'Ride my first 60-mile ride';
+  const hoursSummary = `${profile.weekly_hours_target ?? 5} hrs/wk`;
 
   return {
     step_number: 2,
     total_steps: 2,
     kicker: 'Quick setup · Set 2 of 2',
     title: 'A few quick details',
-    subtitle: 'All optional. Tap any option, add a note about your week, or tap “Looks right” to finish.',
-    accept_message: 'Set 2 defaults look right — save them and finish setup.',
+    subtitle: 'Tap your answers to finish automatically — or tap “Looks right” to keep these defaults.',
+    accept_message: `Set 2: level=${defaultLevel}, days=${defaultDays}, units=${defaultUnits}, rides=Log in chat`,
     skip_message: 'Skip Set 2 and finish setup.',
+    initial_weekly_notes: initialWeeklyNotes,
+    previous_step_summary: {
+      label: 'Set 1',
+      text: `${goalSummary} · ${hoursSummary}`,
+      edit_step: 'questions_1',
+      edit_message: 'Edit Set 1 answers.',
+    },
     questions: [
       {
         id: 'riding_level',
@@ -226,10 +311,10 @@ export function buildOnboardingSet2(profile: {
         default_value: defaultLevel,
         default_display: defaultLevel,
         options: [
-          { label: 'New to it', is_default: defaultLevel === 'New to it', message: 'For riding level: New to it.' },
-          { label: 'Weekend rider', is_default: defaultLevel === 'Weekend rider', message: 'For riding level: Weekend rider.' },
-          { label: 'Regular amateur', is_default: defaultLevel === 'Regular amateur', message: 'For riding level: Regular amateur.' },
-          { label: 'Racer', is_default: defaultLevel === 'Racer', message: 'For riding level: Racer.' },
+          { label: 'New to it', value: 'New to it', short_label: 'New to it', is_default: defaultLevel === 'New to it', message: 'For riding level: New to it.' },
+          { label: 'Weekend rider', value: 'Weekend rider', short_label: 'Weekend rider', is_default: defaultLevel === 'Weekend rider', message: 'For riding level: Weekend rider.' },
+          { label: 'Regular amateur', value: 'Regular amateur', short_label: 'Regular amateur', is_default: defaultLevel === 'Regular amateur', message: 'For riding level: Regular amateur.' },
+          { label: 'Racer', value: 'Racer', short_label: 'Racer', is_default: defaultLevel === 'Racer', message: 'For riding level: Racer.' },
         ],
         why: 'Sets workout difficulty and coaching tone from day one.',
       },
@@ -241,10 +326,10 @@ export function buildOnboardingSet2(profile: {
         default_value: defaultDays,
         default_display: defaultDays,
         options: [
-          { label: '2 days', is_default: defaultDays === '2 days', message: 'I can ride 2 days a week.' },
-          { label: '3–4 days', is_default: defaultDays === '3–4 days', message: 'I can ride 3–4 days a week.' },
-          { label: '5+ days', is_default: defaultDays === '5+ days', message: 'I can ride 5+ days a week.' },
-          { label: 'Weekends only', is_default: defaultDays === 'Weekends only', message: 'I mostly ride on weekends only.' },
+          { label: '2 days', value: '2 days', short_label: '2 days', is_default: defaultDays === '2 days', message: 'I can ride 2 days a week.' },
+          { label: '3–4 days', value: '3–4 days', short_label: '3–4 days', is_default: defaultDays === '3–4 days', message: 'I can ride 3–4 days a week.' },
+          { label: '5+ days', value: '5+ days', short_label: '5+ days', is_default: defaultDays === '5+ days', message: 'I can ride 5+ days a week.' },
+          { label: 'Weekends only', value: 'Weekends only', short_label: 'Weekends only', is_default: defaultDays === 'Weekends only', message: 'I mostly ride on weekends only.' },
         ],
         why: 'Spreads hard rides, long rides, and recovery across your actual week.',
       },
@@ -256,8 +341,8 @@ export function buildOnboardingSet2(profile: {
         default_value: units,
         default_display: defaultUnits,
         options: [
-          { label: 'Miles (mi)', is_default: defaultUnits === 'Miles (mi)', message: 'Use miles (mi).' },
-          { label: 'Kilometers (km)', is_default: defaultUnits === 'Kilometers (km)', message: 'Use kilometers (km).' },
+          { label: 'Miles (mi)', value: 'imperial', short_label: 'Miles (mi)', is_default: defaultUnits === 'Miles (mi)', message: 'Use miles (mi).' },
+          { label: 'Kilometers (km)', value: 'metric', short_label: 'Kilometers (km)', is_default: defaultUnits === 'Kilometers (km)', message: 'Use kilometers (km).' },
         ],
         why: 'Keeps distances, speeds, and route cues in the units you think in.',
       },
@@ -266,16 +351,33 @@ export function buildOnboardingSet2(profile: {
         label: 'How should I get your rides?',
         optional: true,
         chip: 'Default',
-        default_value: 'chat',
-        default_display: 'Log them here in chat',
+        default_value: defaultSource,
+        default_display:
+          defaultSource === 'strava_or_garmin'
+            ? 'Have my chat app pull them from Strava or Garmin'
+            : defaultSource === 'intervals_icu'
+              ? 'Have my chat app pull them from Intervals.icu'
+              : 'Log them here in chat',
         options: [
-          { label: 'Log them here in chat', is_default: true, message: 'I’ll log my rides here in chat for now.' },
+          {
+            label: 'Log them here in chat',
+            value: 'chat',
+            short_label: 'Log in chat',
+            is_default: defaultSource === 'chat',
+            message: 'I’ll log my rides here in chat for now.',
+          },
           {
             label: 'Have my chat app pull them from Strava or Garmin',
+            value: 'strava_or_garmin',
+            short_label: 'Strava or Garmin',
+            is_default: defaultSource === 'strava_or_garmin',
             message: 'Have my chat app pull my rides from Strava or Garmin and log them into Pedal Crew.',
           },
           {
             label: 'Have my chat app pull them from Intervals.icu',
+            value: 'intervals_icu',
+            short_label: 'Intervals.icu',
+            is_default: defaultSource === 'intervals_icu',
             message: 'Have my chat app pull my rides from Intervals.icu and log them into Pedal Crew.',
           },
         ],
@@ -284,7 +386,7 @@ export function buildOnboardingSet2(profile: {
     ],
     free_text_prompt: {
       title: 'Anything else about your week? ',
-      hint: 'Optional — e.g. weekend long rides, midweek gym strength days, or commute rides. Just tell me in chat and I’ll save it.',
+      hint: 'Optional — e.g. weekend long rides, midweek gym strength days, or commute rides.',
     },
   };
 }
@@ -384,7 +486,12 @@ export async function runGetOnboarding(
   }
 
   if (resolved === 'questions_1') {
-    const set1 = buildOnboardingSet1(today);
+    const activeGoal = goals.find((g) => g.status === 'active');
+    const set1 = buildOnboardingSet1(today, {
+      goal_title: activeGoal?.title ?? null,
+      goal_deadline: activeGoal?.deadline ?? null,
+      weekly_hours_target: profile.weekly_hours_target ?? null,
+    });
     const text = [
       'Quick setup (Set 1 of 2 — all optional):',
       ...set1.questions.map((q) => `- ${q.label} Default: ${q.default_display} (Why: ${q.why})`),
@@ -392,14 +499,16 @@ export async function runGetOnboarding(
     ].join('\n');
     return {
       view: 'onboarding-questions',
-      cardText: 'Tap “Looks right” to keep these defaults, or tell me what to change.',
+      cardSummary: 'Quick setup Set 1 of 2 (goal, target date, weekly hours)',
+      cardText: 'The card tracks selections and advances automatically — do not re-ask or list the questions.',
       text,
       structuredContent: set1,
     };
   }
 
   if (resolved === 'questions_2') {
-    const set2 = buildOnboardingSet2(profile);
+    const activeGoal = goals.find((g) => g.status === 'active') ?? null;
+    const set2 = buildOnboardingSet2(profile, activeGoal);
     const text = [
       'Quick setup (Set 2 of 2 — all optional):',
       ...set2.questions.map((q) => `- ${q.label} Default: ${q.default_display} (Why: ${q.why})`),
@@ -407,7 +516,8 @@ export async function runGetOnboarding(
     ].join('\n');
     return {
       view: 'onboarding-questions',
-      cardText: 'Tap “Looks right” to finish, or tell me what to change.',
+      cardSummary: 'Quick setup Set 2 of 2 (riding level, days, units, ride data)',
+      cardText: 'The card tracks selections and finishes automatically — do not re-ask or list the questions.',
       text,
       structuredContent: set2,
     };
@@ -773,7 +883,9 @@ export async function runSetProfile(
 
   let out: ToolOutput;
   if (onboarding_step === 'set_1') {
-    const set2 = buildOnboardingSet2(saved);
+    const goals = await store.listGoals();
+    const activeGoal = goals.find((g) => g.status === 'active') ?? (goal_title ? { title: goal_title, deadline: goal_deadline ?? null } : null);
+    const set2 = buildOnboardingSet2(saved, activeGoal);
     const text = [
       'Saved Set 1. Quick setup (Set 2 of 2 — all optional):',
       ...set2.questions.map((q) => `- ${q.label}: ${q.default_display} (Why: ${q.why})`),
@@ -781,7 +893,8 @@ export async function runSetProfile(
     ].join('\n');
     out = {
       view: 'onboarding-questions',
-      cardText: 'Saved. Here is Set 2 of 2 (optional) — tap “Looks right” to finish, or tell me what to change.',
+      cardSummary: 'Set 1 saved; Quick setup Set 2 of 2',
+      cardText: 'Set 1 saved and Set 2 is shown in the card — do not restate or re-ask the questions.',
       text,
       structuredContent: set2,
     };

@@ -7,9 +7,9 @@
 ## 1. Design Principles
 
 1. **Hosted chat apps only (Push + Pull):** Pedal Crew serves riders inside hosted chat apps that have their own computer and can run scheduled/recurring tasks (Grok Bot routines, ChatGPT Tasks, Claude scheduled tasks). Both push (daily morning routines + Pedal Crew daily emails) and pull (on-demand chat coaching) are first-class.
-2. **Card speaks for itself (zero duplication):** Every tool that renders an MCP App card returns one short next-step line in `content[0].text`. Full plain-text fallback lives in `structuredContent.fallback_text` for text-only hosts.
+2. **Card speaks for itself (zero duplication):** Every tool that renders an MCP App card returns one short next-step line in `content[0].text`. Full plain-text fallback lives in `_meta.fallback_text` for text-only hosts.
 3. **Personalized from sign-in:** The Welcome card greets the rider by first name from their Google or Apple auth identity (falling back to email local part, or generic "Welcome to Pedal Crew" if unavailable).
-4. **Plain-English questions, zero jargon:** Onboarding asks short, plain-English questions with tappable answer chips, a highlighted sensible default, and a one-line "Why we ask" explanation. Every question is optional. Training philosophy (e.g. polarized/pyramidal) is never asked during onboarding — Pedal Crew picks a sensible default silently and explains it only if asked.
+4. **Plain-English questions, zero jargon, effortless auto-advance:** Onboarding asks short, plain-English questions with tappable answer chips, a highlighted sensible default, and a one-line "Why we ask" explanation. Every question is optional, defaults count as answered (so one tap on "Looks right" works), and once every multiple-choice question in the set has a selection, the card auto-submits after a short, visible 600 ms beat (cancellable by tapping another chip) and transitions in place to the next set or "All set". Training philosophy (e.g. polarized/pyramidal) is never asked during onboarding — Pedal Crew picks a sensible default silently and explains it only if asked.
 5. **Zero passwords, zero API keys, no `/settings` page:** Pedal Crew never holds passwords or asks riders to copy/paste API keys into a web page. `/settings` redirects to `/`. Email timing, pause, export, and delete live as chat tools/cards. Ride imports run through the rider's own hosted chat assistant using their own logins (bulk-imported via `log_activity` with automatic deduplication).
 6. **Lazy-ask for city:** City is never asked at onboarding. It is asked once (with the reason why) the first time the rider asks for local group rides, then saved.
 
@@ -21,24 +21,30 @@
 - Triggered by `get_onboarding({ step: "auto" })` (or `get_today_brief` for a brand-new rider with no profile/goals/rides).
 - Heading: **"Welcome to Pedal Crew, {FirstName}"** (from Google/Apple `user_metadata` or email fallback).
 - Four capability tiles: Reach your goals · Plain-English answers · Find local group rides · Your stats, your accounts (zero passwords/keys).
-- Actions: **Get started (30 sec)** | **Skip setup for now**.
+- Actions: **Get started (30 sec)** (calls `get_onboarding({ step: "questions_1" })` in-place via `tools/call`, falling back to `ui/message`) | **Skip setup for now** (calls `get_onboarding({ step: "done" })`).
 
 ### Step 1 of 2 — Goal & Weekly Time (`ui://pedalcrew/onboarding-questions`)
-Plain-English questions, all optional, with tappable option chips + free-text goals with dates (e.g. *"STP 2027, July 10–11, 207 miles"*):
-1. **What's your main cycling goal?** (Default: *Ride my first 60-mile ride*; options: 60-mile ride / 100-mile century / Raise FTP / Train for a specific event)
+Plain-English questions, all optional, with tappable option chips + optional free-text custom goal/event:
+1. **What's your main cycling goal?** (Default: *Ride my first 60-mile ride*; options: 60-mile ride / 100-mile century / Raise FTP / Train for a specific event — picking "Train for a specific event" reveals an optional inline text field for event name & date, e.g. *"STP 2027, July 10"*)
 2. **When is your target date?** (Default: *~12 weeks out*; options: ~12 weeks / This summer / No fixed date)
 3. **How many hours a week can you ride?** (Default: *5 hrs/wk*; options: 3–4 / 5 / 7–8 / 10+ hrs/wk)
 
 ### Step 2 of 2 — A Few Quick Details (`ui://pedalcrew/onboarding-questions`)
-No jargon, no training-philosophy question:
+Shows a compact summary bar of Step 1 at the top with a small **Edit** button to jump back and adjust Set 1 answers. No jargon, no training-philosophy question:
 1. **How would you describe your riding?** (Options: *New to it* / *Weekend rider* / *Regular amateur* [default] / *Racer*)
 2. **How many days a week can you ride?** (Options: *2 days* / *3–4 days* [default] / *5+ days* / *Weekends only*)
 3. **Miles or kilometers?** (Options: *Miles (mi)* [default] / *Kilometers (km)*)
 4. **How should I get your rides?** (Options: *Log them here in chat* [default] / *Have my chat app pull them from Strava or Garmin* / *Have my chat app pull them from Intervals.icu*)
-5. **Anything else about your week?** Optional free-text prompt (e.g. weekend long rides, midweek gym strength days) saved to `profile.availability.weekly_notes`.
+5. **Anything else about your week?** Optional inline free-text input (e.g. weekend long rides, midweek gym strength days) saved to `profile.availability.weekly_notes`. Never blocks auto-advance.
+
+### In-Card Selection & Auto-Advance Behavior
+- **Defaults count as answered:** Each question starts with its sensible default pre-selected, so one tap on **"Looks right — continue"** (Set 1) or **"Looks right — finish setup"** (Set 2) submits immediately without tapping every chip.
+- **Auto-advance when all questions are answered:** Tapping a chip records the rider's choice for that question (without sending a premature chat message). Once every multiple-choice question in the set has been tapped, the card shows a visible **600 ms** `Saving…` beat (cancellable if the rider taps another chip or focuses an optional free-text field) and then submits automatically.
+- **Direct `tools/call` first, `ui/message` fallback:** On hosts supporting SEP-1865 view-initiated `tools/call`, the card calls `set_profile` directly and renders the next set (or **All set**) **in place** in the same card with zero chat clutter. On hosts without view-initiated `tools/call`, the card falls back to a single compact `ui/message` (e.g. `Set 1: goal=Finish a 100-mile century, target=This summer, hours=7–8 hrs/wk`), and the server's tool result instructs the host not to re-ask or restate it.
+- **Go back / Edit anytime:** Set 2 displays a compact `Set 1: …` summary line with a small **Edit** button, and **All set** includes an **Edit answers** action so the rider can adjust choices at any time.
 
 ### Step 3 — You're All Set + Push Daily Morning Routine (`ui://pedalcrew/onboarding-done`)
-- Summary chips (goal, weekly hours, days/wk, units, weekly notes).
+- Summary chips (goal, weekly hours, days/wk, units, weekly notes) + small **Edit answers** button.
 - Returns `structuredContent.recommended_routine` with:
   - `schedule`: rider's local morning (e.g. `Daily at 07:00 (America/Los_Angeles)`)
   - `prompt`: exact verbatim prompt for the host assistant to create a recurring morning routine (with the rider's OK) that signs in to Strava/Garmin/Intervals.icu with the rider's own logins, bulk-imports yesterday's rides via `log_activity`, calls `get_today_brief`, and messages the rider with yesterday's summary, today's workout, and any coaching question.
@@ -61,8 +67,8 @@ No jargon, no training-philosophy question:
 | Slug | Tools | Purpose |
 |---|---|---|
 | `welcome` | `get_onboarding(auto/welcome)`, `get_today_brief` (new rider) | Personalized welcome, capabilities, Get started / Skip |
-| `onboarding-questions` | `get_onboarding(questions_1/2)`, `set_profile(set_1)` | Plain-English questions, tappable option chips, why-text, weekly notes |
-| `onboarding-done` | `get_onboarding(done)`, `set_profile(complete)` | All-set confirmation, summary chips, daily morning routine setup |
+| `onboarding-questions` | `get_onboarding(questions_1/2)`, `set_profile(set_1)` | Plain-English questions, tappable option chips with auto-advance, optional free-text, previous-set Edit |
+| `onboarding-done` | `get_onboarding(done)`, `set_profile(complete)` | All-set confirmation, summary chips, Edit answers, daily morning routine setup |
 | `today-brief` | `get_today_brief` | Planned session, fueling & sleep cue, yesterday summary, active goals |
 | `week-plan` | `get_plan`, `add_event`, `adjust_plan` | 7-day schedule with workout & fuel pills, event registration handoff |
 | `goal-dashboard` | `get_progress`, `set_goal` | Multi-goal progress bars, 28-day volume stats, load method & coverage pill |
@@ -83,8 +89,8 @@ No jargon, no training-philosophy question:
 
 - **Tool definitions (`tools/list`):** Every tool is registered via `server.registerTool` with both `_meta.ui.resourceUri` and legacy `_meta['ui/resourceUri']`.
 - **Resources (`resources/list` & `resources/read`):** Every `ui://pedalcrew/*` resource is registered via `server.registerResource` with `mimeType: "text/html;profile=mcp-app"` and `_meta: { ui: { prefersBorder: false, csp: { connectDomains: [], resourceDomains: [] } } }`.
-- **Multi-view dispatch:** Every card tool result includes `structuredContent.view_slug` and `_meta.ui.resourceUri` + `_meta['ui/resourceUri']`; the view runtime dispatches on `payload.view_slug || SLUG` so multi-view tools render the exact right card on every host.
-- **Bridge:** `ui/initialize` (`2026-01-26`) -> `ui/notifications/initialized`, `ui/notifications/tool-result`, `ui/notifications/host-context-changed`, `ui/notifications/size-changed`, `ui/message`, `ui/resource-teardown`.
+- **Multi-view dispatch:** Every card tool result includes `_meta.view_slug` and `_meta.ui.resourceUri` + `_meta['ui/resourceUri']`; the view runtime dispatches on `payload.view_slug || SLUG` so multi-view tools render the exact right card on every host.
+- **Bridge:** `ui/initialize` (`2026-01-26`) -> `ui/notifications/initialized`, `ui/notifications/tool-result`, `ui/notifications/host-context-changed`, `ui/notifications/size-changed`, `tools/call` (with automatic fallback to `ui/message`), `ui/message`, `ui/resource-teardown`.
 
 ## Single-action-surface & no-repeat rule
 

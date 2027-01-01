@@ -511,6 +511,113 @@ const SHARED_CSS = `
     color: var(--fg);
     font-weight: 600;
   }
+  .prev-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 11px;
+    border-radius: var(--radius-sm);
+    background: var(--tile-bg);
+    border: 1px solid var(--border);
+    font-size: 12.5px;
+    color: var(--fg-2);
+  }
+  .prev-summary-text {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .prev-summary-check {
+    color: var(--accent);
+    font-weight: 700;
+    flex-shrink: 0;
+  }
+  .btn-edit {
+    appearance: none;
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    color: var(--fg-2);
+    border-radius: 999px;
+    padding: 3px 10px;
+    font: 600 11.5px/1.3 inherit;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: border-color .12s ease, color .12s ease, background .12s ease;
+  }
+  .btn-edit:hover:not(:disabled) {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .inline-input {
+    width: 100%;
+    box-sizing: border-box;
+    margin-top: 7px;
+    padding: 7px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    color: var(--fg);
+    font: 400 12.5px/1.35 inherit;
+    outline: none;
+    transition: border-color .12s ease, box-shadow .12s ease;
+  }
+  .inline-input:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent-soft);
+  }
+  .inline-input::placeholder {
+    color: var(--muted);
+  }
+  .saving-bar {
+    display: none;
+    flex-direction: column;
+    gap: 6px;
+    padding: 9px 12px;
+    border-radius: var(--radius-sm);
+    background: var(--accent-soft);
+    border: 1px solid var(--accent-border);
+    color: var(--fg);
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+  .saving-bar.visible {
+    display: flex;
+  }
+  .saving-bar-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .saving-bar-hint {
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--muted);
+  }
+  .saving-track {
+    height: 3px;
+    border-radius: 999px;
+    background: var(--border);
+    overflow: hidden;
+  }
+  .saving-fill {
+    height: 100%;
+    width: 0%;
+    border-radius: 999px;
+    background: var(--accent);
+  }
+  .saving-fill.running {
+    animation: saveBeat 600ms linear forwards;
+  }
+  @keyframes saveBeat {
+    from { width: 0%; }
+    to { width: 100%; }
+  }
   .step-bar {
     display: flex;
     gap: 6px;
@@ -712,9 +819,16 @@ const CLIENT_SCRIPT = `
 
   let rpcId = 1;
   let initialized = false;
+  let hostSupportsServerTools = true;
+  let activeCleanup = null;
+  const pendingRpc = new Map();
+
+  function hasParentHost() {
+    return Boolean(window.parent && window.parent !== window);
+  }
 
   function postToHost(msg) {
-    if (window.parent && window.parent !== window) {
+    if (hasParentHost()) {
       window.parent.postMessage(msg, '*');
     }
   }
@@ -754,6 +868,60 @@ const CLIENT_SCRIPT = `
         role: 'user',
         content: [{ type: 'text', text: String(text) }],
       },
+    });
+  }
+
+  function callServerTool(toolName, toolArgs, fallbackMessage, opts) {
+    const onFallback = opts && opts.onFallback;
+    window.__LAST_TOOL_CALL__ = { name: toolName, arguments: toolArgs };
+    if (!hasParentHost() || !hostSupportsServerTools) {
+      sendUserMessage(fallbackMessage);
+      if (onFallback) onFallback();
+      return Promise.resolve(false);
+    }
+    return new Promise((resolve) => {
+      const id = ++rpcId;
+      const timer = setTimeout(() => {
+        if (!pendingRpc.has(id)) return;
+        pendingRpc.delete(id);
+        hostSupportsServerTools = false;
+        sendUserMessage(fallbackMessage);
+        if (onFallback) onFallback();
+        resolve(false);
+      }, 2500);
+      pendingRpc.set(id, {
+        resolve: (res) => {
+          clearTimeout(timer);
+          if (res && !res.isError) {
+            const payload = res.structuredContent || res;
+            const metaSlug = res._meta && res._meta.view_slug;
+            if (payload && typeof payload === 'object') {
+              renderPayload(metaSlug ? Object.assign({ view_slug: metaSlug }, payload) : payload);
+              resolve(true);
+              return;
+            }
+          }
+          sendUserMessage(fallbackMessage);
+          if (onFallback) onFallback();
+          resolve(false);
+        },
+        reject: () => {
+          clearTimeout(timer);
+          hostSupportsServerTools = false;
+          sendUserMessage(fallbackMessage);
+          if (onFallback) onFallback();
+          resolve(false);
+        },
+      });
+      postToHost({
+        jsonrpc: '2.0',
+        id,
+        method: 'tools/call',
+        params: {
+          name: toolName,
+          arguments: toolArgs || {},
+        },
+      });
     });
   }
 
@@ -883,6 +1051,25 @@ const CLIENT_SCRIPT = `
       },
     ];
 
+    function makeWelcomeBtn(label, step, fallbackMsg, variant) {
+      return h('button', {
+        type: 'button',
+        class: variant ? 'btn ' + variant : 'btn',
+        onClick: (ev) => {
+          const btn = ev.currentTarget;
+          const orig = btn.textContent;
+          btn.disabled = true;
+          btn.textContent = 'Opening…';
+          callServerTool('get_onboarding', { step }, fallbackMsg, {
+            onFallback: () => {
+              btn.textContent = 'Sent ✓';
+              setTimeout(() => { btn.disabled = false; btn.textContent = orig; }, 1600);
+            },
+          });
+        },
+      }, label);
+    }
+
     return h('div', { class: 'stack' }, [
       h('div', null, [
         h('p', { class: 'kicker' }, 'Your cycling coach inside chat'),
@@ -899,8 +1086,8 @@ const CLIENT_SCRIPT = `
         ])
       )),
       h('div', { class: 'actions' }, [
-        actionBtn('Get started (30 sec)', 'Let’s get started with the quick setup questions.', 'primary'),
-        actionBtn('Skip setup for now', 'Skip setup for now and mark me all set.', 'ghost'),
+        makeWelcomeBtn('Get started (30 sec)', 'questions_1', 'Let’s get started with the quick setup questions.', 'primary'),
+        makeWelcomeBtn('Skip setup for now', 'done', 'Skip setup for now and mark me all set.', 'ghost'),
       ]),
       h('div', { class: 'trust-foot' }, [
         h('span', null, 'Every setup question is optional with sensible defaults.'),
@@ -914,13 +1101,340 @@ const CLIENT_SCRIPT = `
     const totalSteps = p.total_steps || 2;
     setPill('Step ' + stepNum + ' of ' + totalSteps, 'accent');
     const questions = Array.isArray(p.questions) ? p.questions : [];
-    const primaryLabel = stepNum < totalSteps ? 'Looks right — continue' : 'Looks right — finish setup';
-    const primaryMsg = p.accept_message || (stepNum < totalSteps
-      ? 'Set 1 defaults look right — save them and show me Set 2.'
-      : 'Set 2 defaults look right — save them and finish setup.');
+    const defaultPrimaryLabel = stepNum < totalSteps ? 'Looks right — continue' : 'Looks right — finish setup';
+    const activePrimaryLabel = stepNum < totalSteps ? 'Continue to Set 2' : 'Finish setup';
     const skipMsg = p.skip_message || (stepNum < totalSteps
       ? 'Skip Set 1 for now and show me Set 2.'
       : 'Skip Set 2 and finish setup.');
+
+    // Selection state (mirrors onboardingState.ts)
+    const choiceQuestionIds = [];
+    const values = {};
+    const labels = {};
+    const touched = new Set();
+    const freeText = {
+      custom_goal: typeof p.initial_custom_goal === 'string' ? p.initial_custom_goal : '',
+      weekly_notes: typeof p.initial_weekly_notes === 'string' ? p.initial_weekly_notes : '',
+    };
+    let freeTextFocused = false;
+    let submitted = false;
+    let autoTimer = null;
+
+    for (const q of questions) {
+      const opts = Array.isArray(q.options) ? q.options : [];
+      if (opts.length > 0) {
+        choiceQuestionIds.push(q.id);
+        const norm = opts.map((o) => typeof o === 'string' ? { label: o, value: o } : o);
+        const def =
+          norm.find((o) => o.is_default) ||
+          norm.find((o) => o.label === q.default_display || o.value === q.default_value) ||
+          norm[0];
+        if (def) {
+          values[q.id] = def.value !== undefined ? def.value : def.label;
+          labels[q.id] = def.short_label || def.label;
+        }
+      } else if (q.default_value !== undefined) {
+        values[q.id] = q.default_value;
+        labels[q.id] = q.default_display || String(q.default_value);
+      }
+    }
+
+    const savingLabelEl = h('span', null, stepNum < totalSteps ? 'Saving Set 1…' : 'Finishing setup…');
+    const savingHintEl = h('span', { class: 'saving-bar-hint' }, 'Tap any option to change');
+    const savingFillEl = h('div', { class: 'saving-fill' });
+    const savingBarEl = h('div', { class: 'saving-bar', role: 'status', 'aria-live': 'polite' }, [
+      h('div', { class: 'saving-bar-row' }, [savingLabelEl, savingHintEl]),
+      h('div', { class: 'saving-track' }, [savingFillEl]),
+    ]);
+
+    let primaryBtn;
+    let skipBtn;
+    let customGoalWrap = null;
+
+    function cancelAutoAdvance() {
+      if (autoTimer) {
+        clearTimeout(autoTimer);
+        autoTimer = null;
+      }
+      savingBarEl.classList.remove('visible');
+      savingFillEl.classList.remove('running');
+    }
+
+    activeCleanup = cancelAutoAdvance;
+
+    function buildArgs() {
+      if (stepNum === 1) {
+        const customGoal = (freeText.custom_goal || '').trim();
+        const rawGoal = customGoal || String(values.goal || 'Ride my first 60-mile ride');
+        const rawDeadline = String(values.target_date || '');
+        const hoursNum = Number(values.weekly_hours_target != null ? values.weekly_hours_target : 5);
+        const args = {
+          onboarding_step: 'set_1',
+          goal_title: rawGoal.slice(0, 120),
+          weekly_hours_target: isFinite(hoursNum) && hoursNum > 0 ? hoursNum : 5,
+        };
+        if (/^\\d{4}-\\d{2}-\\d{2}$/.test(rawDeadline)) {
+          args.goal_deadline = rawDeadline;
+        }
+        return args;
+      }
+      const levelVal = String(values.riding_level || 'Regular amateur');
+      const daysVal = String(values.days_per_week || '3–4 days');
+      const unitsVal = String(values.unit_system || 'imperial');
+      const sourceVal = String(values.data_sources || 'chat');
+      const notes = (freeText.weekly_notes || '').trim();
+      let segment = 'enthusiast';
+      if (levelVal === 'beginner' || levelVal === 'New to it') segment = 'beginner';
+      else if (levelVal === 'racer' || levelVal === 'Racer') segment = 'racer';
+      const involvement = (levelVal === 'Weekend rider' || daysVal === 'Weekends only') ? 'weekends_only' : 'week_by_week';
+      const unit_system = (unitsVal === 'metric' || unitsVal.toLowerCase().includes('km')) ? 'metric' : 'imperial';
+      const args = {
+        onboarding_step: 'complete',
+        segment,
+        involvement,
+        days_per_week: daysVal,
+        unit_system,
+        ride_source_preference: sourceVal,
+      };
+      if (notes) args.weekly_notes = notes.slice(0, 500);
+      return args;
+    }
+
+    function buildCompactFallback() {
+      if (stepNum === 1) {
+        const customGoal = (freeText.custom_goal || '').trim();
+        const goalLabel = customGoal || labels.goal || String(values.goal || '60-mile ride');
+        const targetLabel = labels.target_date || String(values.target_date || 'No fixed date');
+        const hoursLabel = labels.weekly_hours_target || String(values.weekly_hours_target || '5 hrs/wk');
+        return 'Set 1: goal=' + goalLabel + ', target=' + targetLabel + ', hours=' + hoursLabel;
+      }
+      const levelLabel = labels.riding_level || String(values.riding_level || 'Regular amateur');
+      const daysLabel = labels.days_per_week || String(values.days_per_week || '3–4 days');
+      const unitsLabel = labels.unit_system || String(values.unit_system || 'Miles (mi)');
+      const ridesLabel = labels.data_sources || String(values.data_sources || 'Log in chat');
+      const notes = (freeText.weekly_notes || '').trim();
+      const base = 'Set 2: level=' + levelLabel + ', days=' + daysLabel + ', units=' + unitsLabel + ', rides=' + ridesLabel;
+      return notes ? base + ', notes=' + notes : base;
+    }
+
+    function submitAnswers() {
+      if (submitted) return;
+      submitted = true;
+      cancelAutoAdvance();
+      savingLabelEl.textContent = stepNum < totalSteps ? 'Saving Set 1…' : 'Finishing setup…';
+      savingHintEl.textContent = '';
+      savingFillEl.style.width = '100%';
+      savingBarEl.classList.add('visible');
+      if (primaryBtn) {
+        primaryBtn.disabled = true;
+        primaryBtn.textContent = 'Saving…';
+      }
+      if (skipBtn) skipBtn.disabled = true;
+      requestAnimationFrame(notifySize);
+
+      const args = buildArgs();
+      const fallbackMsg = buildCompactFallback();
+      callServerTool('set_profile', args, fallbackMsg, {
+        onFallback: () => {
+          savingLabelEl.textContent = 'Sent ✓';
+          if (primaryBtn) primaryBtn.textContent = 'Sent ✓';
+        },
+      });
+    }
+
+    function maybeScheduleAutoAdvance() {
+      cancelAutoAdvance();
+      if (submitted || freeTextFocused || choiceQuestionIds.length === 0) return;
+      const allAnswered = choiceQuestionIds.every((id) => touched.has(id));
+      if (!allAnswered) return;
+      savingLabelEl.textContent = stepNum < totalSteps ? 'Moving to Set 2…' : 'Finishing setup…';
+      savingHintEl.textContent = 'Tap any chip to change';
+      savingFillEl.style.width = '';
+      savingBarEl.classList.add('visible');
+      // Force reflow so animation restarts cleanly on re-selection
+      void savingFillEl.offsetWidth;
+      savingFillEl.classList.add('running');
+      requestAnimationFrame(notifySize);
+      autoTimer = setTimeout(() => {
+        autoTimer = null;
+        submitAnswers();
+      }, 600);
+    }
+
+    const qItems = questions.map((q) => {
+      const opts = Array.isArray(q.options) ? q.options : [];
+      const statusPill = h('span', { class: 'pill' }, q.chip || 'Default');
+      const chipBtns = [];
+
+      const chipGroup = opts.length > 0
+        ? h('div', { class: 'opt-chips', role: 'group', 'aria-label': q.label }, opts.map((opt) => {
+            const o = typeof opt === 'string' ? { label: opt, value: opt } : opt;
+            const optValue = o.value !== undefined ? o.value : o.label;
+            const optShort = o.short_label || o.label;
+            const isSelected = values[q.id] === optValue;
+            const btn = h('button', {
+              type: 'button',
+              class: 'opt-chip' + (isSelected ? ' selected' : ''),
+              'aria-pressed': isSelected ? 'true' : 'false',
+              'data-question': q.id,
+              'data-value': String(optValue),
+              onClick: () => {
+                if (submitted) return;
+                cancelAutoAdvance();
+                values[q.id] = optValue;
+                labels[q.id] = optShort;
+                touched.add(q.id);
+                for (const b of chipBtns) {
+                  const active = b === btn;
+                  b.classList.toggle('selected', active);
+                  b.setAttribute('aria-pressed', active ? 'true' : 'false');
+                }
+                statusPill.textContent = 'Selected ✓';
+                statusPill.className = 'pill accent';
+                if (primaryBtn && touched.size > 0) {
+                  primaryBtn.textContent = activePrimaryLabel;
+                }
+                if (stepNum === 1 && q.id === 'goal' && customGoalWrap) {
+                  customGoalWrap.style.display = optValue === 'Train for a specific event' ? 'block' : 'none';
+                  requestAnimationFrame(notifySize);
+                }
+                maybeScheduleAutoAdvance();
+              },
+            }, o.is_default ? o.label + ' (default)' : o.label);
+            chipBtns.push(btn);
+            return btn;
+          }))
+        : h('div', { class: 'q-val' }, q.default_display || '—');
+
+      let extraInput = null;
+      if (stepNum === 1 && q.id === 'goal') {
+        const inputEl = h('input', {
+          type: 'text',
+          class: 'inline-input',
+          value: freeText.custom_goal,
+          placeholder: 'Optional: event name & date (e.g. STP 2027, Jul 10)',
+          'aria-label': 'Optional custom event goal',
+        });
+        inputEl.addEventListener('input', (ev) => {
+          freeText.custom_goal = ev.target.value;
+        });
+        inputEl.addEventListener('focus', () => {
+          freeTextFocused = true;
+          cancelAutoAdvance();
+        });
+        inputEl.addEventListener('blur', () => {
+          freeTextFocused = false;
+          maybeScheduleAutoAdvance();
+        });
+        inputEl.addEventListener('keydown', (ev) => {
+          if (ev.key === 'Enter') {
+            ev.preventDefault();
+            submitAnswers();
+          }
+        });
+        customGoalWrap = h('div', {
+          style: (values.goal === 'Train for a specific event' || freeText.custom_goal) ? 'display:block;' : 'display:none;',
+        }, [inputEl]);
+        extraInput = customGoalWrap;
+      }
+
+      return h('li', { class: 'q-row' }, [
+        h('div', { class: 'q-top' }, [
+          h('span', { class: 'q-label' }, q.label + (q.optional !== false ? ' · Optional' : '')),
+          statusPill,
+        ]),
+        chipGroup,
+        extraInput,
+        q.why ? h('div', { class: 'q-why' }, 'Why we ask: ' + q.why) : null,
+      ]);
+    });
+
+    let freeTextBox = null;
+    if (p.free_text_prompt) {
+      const notesInput = h('input', {
+        type: 'text',
+        class: 'inline-input',
+        value: freeText.weekly_notes,
+        placeholder: 'e.g. weekend long rides, midweek gym strength days',
+        'aria-label': p.free_text_prompt.title || 'Anything else about your week?',
+      });
+      notesInput.addEventListener('input', (ev) => {
+        freeText.weekly_notes = ev.target.value;
+      });
+      notesInput.addEventListener('focus', () => {
+        freeTextFocused = true;
+        cancelAutoAdvance();
+      });
+      notesInput.addEventListener('blur', () => {
+        freeTextFocused = false;
+        maybeScheduleAutoAdvance();
+      });
+      notesInput.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          submitAnswers();
+        }
+      });
+      freeTextBox = h('div', { class: 'note-box' }, [
+        h('div', null, [
+          h('strong', null, p.free_text_prompt.title || 'Anything else about your week? '),
+          h('span', null, p.free_text_prompt.hint || ''),
+        ]),
+        notesInput,
+      ]);
+    }
+
+    primaryBtn = h('button', {
+      type: 'button',
+      class: 'btn primary',
+      onClick: () => submitAnswers(),
+    }, defaultPrimaryLabel);
+
+    skipBtn = h('button', {
+      type: 'button',
+      class: 'btn ghost',
+      onClick: () => {
+        if (submitted) return;
+        submitted = true;
+        cancelAutoAdvance();
+        primaryBtn.disabled = true;
+        skipBtn.disabled = true;
+        skipBtn.textContent = 'Skipping…';
+        callServerTool(
+          'get_onboarding',
+          { step: stepNum < totalSteps ? 'questions_2' : 'done' },
+          skipMsg,
+          { onFallback: () => { skipBtn.textContent = 'Sent ✓'; } }
+        );
+      },
+    }, 'Skip these');
+
+    let prevSummaryEl = null;
+    if (p.previous_step_summary && p.previous_step_summary.text) {
+      const prev = p.previous_step_summary;
+      prevSummaryEl = h('div', { class: 'prev-summary' }, [
+        h('div', { class: 'prev-summary-text' }, [
+          h('span', { class: 'prev-summary-check' }, '✓'),
+          h('span', { style: 'overflow:hidden;text-overflow:ellipsis;' }, (prev.label || 'Set 1') + ': ' + prev.text),
+        ]),
+        h('button', {
+          type: 'button',
+          class: 'btn-edit',
+          onClick: (ev) => {
+            cancelAutoAdvance();
+            const b = ev.currentTarget;
+            b.disabled = true;
+            b.textContent = 'Opening…';
+            callServerTool(
+              'get_onboarding',
+              { step: prev.edit_step || 'questions_1' },
+              prev.edit_message || 'Edit Set 1 answers.',
+              { onFallback: () => { b.textContent = 'Sent ✓'; } }
+            );
+          },
+        }, 'Edit'),
+      ]);
+    }
 
     return h('div', { class: 'stack' }, [
       h('div', { class: 'step-bar', 'aria-label': 'Step ' + stepNum + ' of ' + totalSteps },
@@ -928,47 +1442,35 @@ const CLIENT_SCRIPT = `
           h('div', { class: 'step-seg' + (i < stepNum ? ' active' : '') })
         )
       ),
+      prevSummaryEl,
       h('div', null, [
         h('p', { class: 'kicker' }, p.kicker || ('Quick setup · Set ' + stepNum + ' of ' + totalSteps)),
         h('h1', null, p.title || (stepNum === 1 ? 'Your goal & weekly time' : 'Your riding style & data')),
-        h('p', { class: 'lead' }, p.subtitle || 'Every question is optional. Tap “Looks right” to keep these defaults, or tell me what to change in chat.'),
+        h('p', { class: 'lead' }, p.subtitle || 'Tap your answers and I’ll move on automatically — or tap “Looks right” to keep these defaults.'),
       ]),
-      h('ul', { class: 'q-list' }, questions.map((q) => {
-        const opts = Array.isArray(q.options) ? q.options : [];
-        return h('li', { class: 'q-row' }, [
-          h('div', { class: 'q-top' }, [
-            h('span', { class: 'q-label' }, q.label + (q.optional !== false ? ' · Optional' : '')),
-            h('span', { class: 'pill' }, q.chip || 'Default'),
-          ]),
-          opts.length > 0
-            ? h('div', { class: 'opt-chips', role: 'group', 'aria-label': q.label }, opts.map((opt) => {
-                const label = typeof opt === 'string' ? opt : opt.label;
-                const isDefault = typeof opt === 'object' ? Boolean(opt.is_default) : label === q.default_display;
-                const msg = (typeof opt === 'object' && opt.message) ? opt.message : (q.label + ' ' + label);
-                return h('button', {
-                  type: 'button',
-                  class: 'opt-chip' + (isDefault ? ' selected' : ''),
-                  onClick: (ev) => sendUserMessage(msg, ev.currentTarget),
-                }, isDefault ? label + ' (default)' : label);
-              }))
-            : h('div', { class: 'q-val' }, q.default_display || '—'),
-          q.why ? h('div', { class: 'q-why' }, 'Why we ask: ' + q.why) : null,
-        ]);
-      })),
-      p.free_text_prompt ? h('div', { class: 'note-box' }, [
-        h('strong', null, p.free_text_prompt.title || 'Anything else about your week? '),
-        h('span', null, p.free_text_prompt.hint || ''),
-      ]) : null,
-      h('div', { class: 'actions' }, [
-        actionBtn(primaryLabel, primaryMsg, 'primary'),
-        actionBtn('Skip these', skipMsg, 'ghost'),
-      ]),
+      h('ul', { class: 'q-list' }, qItems),
+      freeTextBox,
+      savingBarEl,
+      h('div', { class: 'actions' }, [primaryBtn, skipBtn]),
     ]);
   }
 
   function renderOnboardingDone(p) {
     setPill('Configured', 'accent');
     const chips = Array.isArray(p.summary_chips) ? p.summary_chips : [];
+    const editBtn = h('button', {
+      type: 'button',
+      class: 'btn-edit',
+      onClick: (ev) => {
+        const b = ev.currentTarget;
+        b.disabled = true;
+        b.textContent = 'Opening…';
+        callServerTool('get_onboarding', { step: 'questions_1' }, 'Edit my setup answers.', {
+          onFallback: () => { b.textContent = 'Sent ✓'; },
+        });
+      },
+    }, 'Edit answers');
+
     return h('div', { class: 'stack' }, [
       h('div', { class: 'tile accent', style: 'display:flex;align-items:flex-start;gap:12px;' }, [
         h('div', { class: 'cap-icon', style: 'background:var(--accent);color:var(--accent-ink);', html: ICONS.check }),
@@ -977,7 +1479,9 @@ const CLIENT_SCRIPT = `
           h('p', { class: 'muted', style: 'color:var(--fg-2);' }, p.subtitle || 'Your coaching profile is ready. Ask me anything about your riding, or connect Strava, Garmin, or Intervals.icu through your chat app whenever you like.'),
         ]),
       ]),
-      chips.length > 0 ? h('div', { class: 'chip-row' }, chips.map((c) => h('span', { class: 'pill' }, c))) : null,
+      chips.length > 0
+        ? h('div', { class: 'chip-row', style: 'align-items:center;' }, [...chips.map((c) => h('span', { class: 'pill' }, c)), editBtn])
+        : h('div', { class: 'chip-row' }, [editBtn]),
       h('div', null, [
         h('h2', null, 'Try asking or tap to start'),
         h('div', { class: 'actions', style: 'margin-top:6px;' }, [
@@ -1526,6 +2030,10 @@ const CLIENT_SCRIPT = `
 
   function renderPayload(raw) {
     if (!raw || typeof raw !== 'object') return;
+    if (activeCleanup) {
+      activeCleanup();
+      activeCleanup = null;
+    }
     const payload = Object.assign({}, raw);
     const activeSlug = (typeof payload.view_slug === 'string' && RENDERERS[payload.view_slug]) ? payload.view_slug : SLUG;
     delete payload.fallback_text;
@@ -1549,8 +2057,19 @@ const CLIENT_SCRIPT = `
       if (data.result.hostContext && data.result.hostContext.theme) {
         applyTheme(data.result.hostContext.theme);
       }
+      if (data.result.hostCapabilities && data.result.hostCapabilities.serverTools === false) {
+        hostSupportsServerTools = false;
+      }
       postToHost({ jsonrpc: '2.0', method: 'ui/notifications/initialized', params: {} });
       notifySize();
+      return;
+    }
+    // View-initiated JSON-RPC responses (e.g. tools/call)
+    if (data.id != null && pendingRpc.has(data.id)) {
+      const pending = pendingRpc.get(data.id);
+      pendingRpc.delete(data.id);
+      if (data.error) pending.reject(data.error);
+      else pending.resolve(data.result);
       return;
     }
     if (data.method === 'ui/notifications/host-context-changed' && data.params?.theme) {
