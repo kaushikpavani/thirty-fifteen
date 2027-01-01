@@ -140,7 +140,18 @@ export function ConsentClient({ providers }: { providers: SocialProviderAvailabi
     setLoading(true);
     const { data: sessData } = await supabase.auth.getSession();
     const session = sessData.session;
-    if (!session?.user) {
+    // A cached session can belong to a user that no longer exists (e.g. after
+    // the rider deleted their account). Verify it with the server and drop it
+    // if it's stale, so the rider sees the sign-in buttons instead of an error.
+    let validSession = !!session?.user;
+    if (validSession) {
+      const { data: userData, error: userErr } = await supabase.auth.getUser();
+      if (userErr || !userData?.user) {
+        await supabase.auth.signOut({ scope: 'local' });
+        validSession = false;
+      }
+    }
+    if (!session?.user || !validSession) {
       setSignedIn(false);
       setUserEmail(null);
       setAccessToken(null);
