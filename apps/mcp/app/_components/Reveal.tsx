@@ -17,12 +17,19 @@ export function Reveal({
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-    if (mq.matches) {
+    if (mq.matches || typeof IntersectionObserver === 'undefined') {
       setVisible(true);
       return;
     }
     const el = ref.current;
     if (!el) return;
+
+    const rect = el.getBoundingClientRect();
+    if (rect.top < window.innerHeight + 80) {
+      setVisible(true);
+      return;
+    }
+
     const obs = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
@@ -33,7 +40,7 @@ export function Reveal({
           }
         }
       },
-      { threshold: 0.12, rootMargin: '0px 0px -30px 0px' }
+      { threshold: 0.01, rootMargin: '0px 0px 100px 0px' }
     );
     obs.observe(el);
     return () => obs.disconnect();
