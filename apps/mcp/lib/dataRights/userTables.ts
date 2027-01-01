@@ -43,7 +43,7 @@ export const USER_OWNED_TABLES = [
 export type UserOwnedTableName = (typeof USER_OWNED_TABLES)[number];
 
 /** Shared read-only reference / catalog tables (not user-owned). */
-export const CATALOG_TABLES = ['measurement_types'] as const;
+export const CATALOG_TABLES = ['measurement_types', 'mcp_view_telemetry'] as const;
 
 /** Maps every user-owned table to its top-level key inside data.json of export_my_data. */
 export const EXPORT_KEY_BY_TABLE: Record<UserOwnedTableName, string> = {

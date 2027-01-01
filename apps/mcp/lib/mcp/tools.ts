@@ -178,7 +178,7 @@ export function buildOnboardingSet1(
     kicker: 'Quick setup · Set 1 of 2',
     title: 'Your goal & weekly time',
     subtitle: 'Tap your answers and I’ll move you straight to Set 2 — or tap “Looks right” to keep these defaults.',
-    accept_message: 'Set 1: goal=60-mile ride, target=~12 weeks, hours=5 hrs/wk',
+    accept_message: 'Pedal Crew setup: save my Set 1 answers (goal=60-mile ride, target=~12 weeks, hours=5 hrs/wk) and show Set 2.',
     skip_message: 'Skip Set 1 for now and show me Set 2.',
     initial_custom_goal: initialCustomGoal,
     questions: [
@@ -293,7 +293,7 @@ export function buildOnboardingSet2(
     kicker: 'Quick setup · Set 2 of 2',
     title: 'A few quick details',
     subtitle: 'Tap your answers to finish automatically — or tap “Looks right” to keep these defaults.',
-    accept_message: `Set 2: level=${defaultLevel}, days=${defaultDays}, units=${defaultUnits}, rides=Log in chat`,
+    accept_message: `Pedal Crew setup: save my Set 2 answers (level=${defaultLevel}, days=${defaultDays}, units=${defaultUnits}, rides=Log in chat) and finish setup.`,
     skip_message: 'Skip Set 2 and finish setup.',
     initial_weekly_notes: initialWeeklyNotes,
     previous_step_summary: {
@@ -448,12 +448,38 @@ function buildAllSetOutput(
 // 0. get_onboarding
 export async function runGetOnboarding(
   store: PedalCrewStore,
-  input: { step?: 'auto' | 'welcome' | 'questions_1' | 'questions_2' | 'done' }
+  input: {
+    step?: 'auto' | 'welcome' | 'questions_1' | 'questions_2' | 'done';
+    answers?: {
+      goal_title?: string;
+      goal_deadline?: string;
+      weekly_hours_target?: number;
+      segment?: 'beginner' | 'enthusiast' | 'racer' | 'pro' | 'co_pilot';
+      involvement?: 'week_by_week' | 'gentle_pings' | 'weekends_only';
+      days_per_week?: string | number;
+      unit_system?: 'imperial' | 'metric';
+      ride_source_preference?: string;
+      weekly_notes?: string;
+    };
+  }
 ): Promise<ToolOutput> {
+  if (input.answers && Object.keys(input.answers).length > 0) {
+    const onboarding_step = input.step === 'done' ? 'complete' : 'set_1';
+    return runSetProfile(store, { ...input.answers, onboarding_step });
+  }
   const [profile, goals] = await Promise.all([store.getProfile(), store.listGoals()]);
   const today = todayIsoInTz(profile.timezone);
   const step = input.step ?? 'auto';
-  const resolved = step === 'auto' ? (profile.onboarding_completed_at ? 'done' : 'welcome') : step;
+  const avail = (profile.availability && typeof profile.availability === 'object' ? profile.availability : {}) as Record<string, unknown>;
+  const hasSet1Saved = Boolean(avail.onboarding_set1_saved_at) || goals.some((g) => g.status === 'active');
+  const resolved =
+    step === 'auto'
+      ? profile.onboarding_completed_at
+        ? 'done'
+        : hasSet1Saved
+          ? 'questions_2'
+          : 'welcome'
+      : step;
   const firstName = resolveFirstName(profile.display_name, store.userDisplayName, profile.email ?? store.userEmail);
 
   if (resolved === 'welcome') {
@@ -855,6 +881,9 @@ export async function runSetProfile(
     availPatch.ride_source_preference = ride_source_preference.trim();
   }
 
+  if (onboarding_step === 'set_1') {
+    availPatch.onboarding_set1_saved_at = new Date().toISOString();
+  }
   const shouldComplete = onboarding_step !== 'set_1';
   const defaultPhil =
     onboarding_step && !patch.philosophy && existing.philosophy === 'polarized'

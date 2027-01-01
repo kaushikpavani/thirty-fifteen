@@ -200,7 +200,7 @@ export function buildCompactOnboardingMessage(
     const goalLabel = customGoal || state.labels.goal || String(state.values.goal || '60-mile ride');
     const targetLabel = state.labels.target_date || String(state.values.target_date || 'No fixed date');
     const hoursLabel = state.labels.weekly_hours_target || String(state.values.weekly_hours_target || '5 hrs/wk');
-    return `Set 1: goal=${goalLabel}, target=${targetLabel}, hours=${hoursLabel}`;
+    return `Pedal Crew setup: save my Set 1 answers (goal=${goalLabel}, target=${targetLabel}, hours=${hoursLabel}) and show Set 2.`;
   }
 
   const levelLabel = state.labels.riding_level || String(state.values.riding_level || 'Regular amateur');
@@ -208,6 +208,6 @@ export function buildCompactOnboardingMessage(
   const unitsLabel = state.labels.unit_system || String(state.values.unit_system || 'Miles (mi)');
   const ridesLabel = state.labels.data_sources || String(state.values.data_sources || 'Log in chat');
   const weeklyNotes = (state.freeText.weekly_notes || '').trim();
-  const base = `Set 2: level=${levelLabel}, days=${daysLabel}, units=${unitsLabel}, rides=${ridesLabel}`;
-  return weeklyNotes ? `${base}, notes=${weeklyNotes}` : base;
+  const fields = `level=${levelLabel}, days=${daysLabel}, units=${unitsLabel}, rides=${ridesLabel}` + (weeklyNotes ? `, notes=${weeklyNotes}` : '');
+  return `Pedal Crew setup: save my Set 2 answers (${fields}) and finish setup.`;
 }

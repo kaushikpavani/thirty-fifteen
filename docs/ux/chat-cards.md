@@ -40,7 +40,7 @@ Shows a compact summary bar of Step 1 at the top with a small **Edit** button to
 ### In-Card Selection & Auto-Advance Behavior
 - **Defaults count as answered:** Each question starts with its sensible default pre-selected, so one tap on **"Looks right — continue"** (Set 1) or **"Looks right — finish setup"** (Set 2) submits immediately without tapping every chip.
 - **Auto-advance when all questions are answered:** Tapping a chip records the rider's choice for that question (without sending a premature chat message). Once every multiple-choice question in the set has been tapped, the card shows a visible **600 ms** `Saving…` beat (cancellable if the rider taps another chip or focuses an optional free-text field) and then submits automatically.
-- **Direct `tools/call` first, `ui/message` fallback:** On hosts supporting SEP-1865 view-initiated `tools/call`, the card calls `set_profile` directly and renders the next set (or **All set**) **in place** in the same card with zero chat clutter. On hosts without view-initiated `tools/call`, the card falls back to a single compact `ui/message` (e.g. `Set 1: goal=Finish a 100-mile century, target=This summer, hours=7–8 hrs/wk`), and the server's tool result instructs the host not to re-ask or restate it.
+- **Direct `tools/call` first, `ui/message` fallback:** On hosts supporting SEP-1865 view-initiated `tools/call`, the card calls `set_profile` directly and renders the next set (or **All set**) **in place** in the same card with zero chat clutter. On hosts without view-initiated `tools/call`, the card falls back to a single compact `ui/message` (e.g. `Pedal Crew setup: save my Set 1 answers (goal=Finish a 100-mile century, target=This summer, hours=7–8 hrs/wk) and show Set 2.`), and the server's tool result instructs the host not to re-ask or restate it.
 - **Go back / Edit anytime:** Set 2 displays a compact `Set 1: …` summary line with a small **Edit** button, and **All set** includes an **Edit answers** action so the rider can adjust choices at any time.
 
 ### Step 3 — You're All Set + Push Daily Morning Routine (`ui://pedalcrew/onboarding-done`)
@@ -87,7 +87,7 @@ Shows a compact summary bar of Step 1 at the top with a small **Edit** button to
 
 ## 5. MCP Apps Wire Contract (SEP-1865)
 
-- **Tool definitions (`tools/list`):** Every tool is registered via `server.registerTool` with both `_meta.ui.resourceUri` and legacy `_meta['ui/resourceUri']`.
+- **Tool definitions (`tools/list`):** Every tool is registered via `server.registerTool` with `_meta.ui: { resourceUri, visibility: ['model', 'app'] }` and legacy `_meta['ui/resourceUri']`.
 - **Resources (`resources/list` & `resources/read`):** Every `ui://pedalcrew/*` resource is registered via `server.registerResource` with `mimeType: "text/html;profile=mcp-app"` and `_meta: { ui: { prefersBorder: false, csp: { connectDomains: [], resourceDomains: [] } } }`.
 - **Multi-view dispatch:** Every card tool result includes `_meta.view_slug` and `_meta.ui.resourceUri` + `_meta['ui/resourceUri']`; the view runtime dispatches on `payload.view_slug || SLUG` so multi-view tools render the exact right card on every host.
 - **Bridge:** `ui/initialize` (`2026-01-26`) -> `ui/notifications/initialized`, `ui/notifications/tool-result`, `ui/notifications/host-context-changed`, `ui/notifications/size-changed`, `tools/call` (with automatic fallback to `ui/message`), `ui/message`, `ui/resource-teardown`.

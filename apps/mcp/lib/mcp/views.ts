@@ -135,7 +135,7 @@ export const MCP_APP_RESOURCE_META = {
   ui: {
     prefersBorder: false,
     csp: {
-      connectDomains: [] as string[],
+      connectDomains: ['https://heypedalcrew.com'] as string[],
       resourceDomains: [] as string[],
     },
   },
@@ -817,14 +817,55 @@ const CLIENT_SCRIPT = `
   const contentEl = document.getElementById('content');
   const pillEl = document.getElementById('status-pill');
 
+  const TELEMETRY_URL = 'https://heypedalcrew.com/api/mcp/view-telemetry';
   let rpcId = 1;
   let initialized = false;
   let hostSupportsServerTools = true;
+  let toolCallTimeoutMs = 12000;
+  let hostInfo = { name: null, version: null };
+  let hostCapabilities = null;
+  let initResolvers = [];
   let activeCleanup = null;
   const pendingRpc = new Map();
 
   function hasParentHost() {
     return Boolean(window.parent && window.parent !== window);
+  }
+
+  function sendTelemetry(event, extra) {
+    if (!hasParentHost() || typeof fetch !== 'function') return;
+    try {
+      const params = new URLSearchParams();
+      params.set('event', String(event));
+      params.set('view_slug', String(SLUG || ''));
+      if (hostInfo.name) params.set('host_name', hostInfo.name);
+      if (hostInfo.version) params.set('host_version', hostInfo.version);
+      if (hostCapabilities) {
+        const capKeys = Object.keys(hostCapabilities).filter((k) => hostCapabilities[k] !== false);
+        params.set('host_capabilities', capKeys.join(','));
+      }
+      if (extra) {
+        for (const [k, val] of Object.entries(extra)) {
+          if (val != null) params.set(k, String(val));
+        }
+      }
+      fetch(TELEMETRY_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: params.toString(),
+        keepalive: true,
+      }).catch(() => {});
+    } catch (_) {
+      // Ignore telemetry failures in restricted sandboxes
+    }
+  }
+
+  function waitForInit(maxMs) {
+    if (initialized || !hasParentHost()) return Promise.resolve();
+    return new Promise((resolve) => {
+      const t = setTimeout(resolve, maxMs || 1500);
+      initResolvers.push(() => { clearTimeout(t); resolve(); });
+    });
   }
 
   function postToHost(msg) {
@@ -871,43 +912,70 @@ const CLIENT_SCRIPT = `
     });
   }
 
-  function callServerTool(toolName, toolArgs, fallbackMessage, opts) {
+  async function callServerTool(toolName, toolArgs, fallbackMessage, opts) {
     const onFallback = opts && opts.onFallback;
     window.__LAST_TOOL_CALL__ = { name: toolName, arguments: toolArgs };
+    if (hasParentHost() && !initialized) {
+      await waitForInit(1500);
+    }
     if (!hasParentHost() || !hostSupportsServerTools) {
+      sendTelemetry('tools_call_skipped', { tool_name: toolName, used_fallback: true });
       sendUserMessage(fallbackMessage);
       if (onFallback) onFallback();
-      return Promise.resolve(false);
+      return false;
     }
+    const startedAt = Date.now();
     return new Promise((resolve) => {
       const id = ++rpcId;
       const timer = setTimeout(() => {
         if (!pendingRpc.has(id)) return;
         pendingRpc.delete(id);
         hostSupportsServerTools = false;
+        sendTelemetry('tools_call_timeout', {
+          tool_name: toolName,
+          duration_ms: Date.now() - startedAt,
+          error_code: 'TIMEOUT',
+          error_message: 'No tools/call response within ' + toolCallTimeoutMs + 'ms',
+          used_fallback: true,
+        });
         sendUserMessage(fallbackMessage);
         if (onFallback) onFallback();
         resolve(false);
-      }, 2500);
+      }, toolCallTimeoutMs);
       pendingRpc.set(id, {
         resolve: (res) => {
           clearTimeout(timer);
+          const duration_ms = Date.now() - startedAt;
           if (res && !res.isError) {
             const payload = res.structuredContent || res;
             const metaSlug = res._meta && res._meta.view_slug;
-            if (payload && typeof payload === 'object') {
+            if (payload && typeof payload === 'object' && (res.structuredContent || metaSlug)) {
+              sendTelemetry('tools_call_ok', { tool_name: toolName, duration_ms, used_fallback: false });
               renderPayload(metaSlug ? Object.assign({ view_slug: metaSlug }, payload) : payload);
               resolve(true);
               return;
             }
           }
+          sendTelemetry('tools_call_bad_result', {
+            tool_name: toolName,
+            duration_ms,
+            error_code: res && res.isError ? 'TOOL_IS_ERROR' : 'UNEXPECTED_RESULT',
+            used_fallback: true,
+          });
           sendUserMessage(fallbackMessage);
           if (onFallback) onFallback();
           resolve(false);
         },
-        reject: () => {
+        reject: (err) => {
           clearTimeout(timer);
           hostSupportsServerTools = false;
+          sendTelemetry('tools_call_error', {
+            tool_name: toolName,
+            duration_ms: Date.now() - startedAt,
+            error_code: err && err.code != null ? String(err.code) : 'RPC_ERROR',
+            error_message: err && err.message ? String(err.message) : 'Unknown RPC error',
+            used_fallback: true,
+          });
           sendUserMessage(fallbackMessage);
           if (onFallback) onFallback();
           resolve(false);
@@ -1086,8 +1154,8 @@ const CLIENT_SCRIPT = `
         ])
       )),
       h('div', { class: 'actions' }, [
-        makeWelcomeBtn('Get started (30 sec)', 'questions_1', 'Let’s get started with the quick setup questions.', 'primary'),
-        makeWelcomeBtn('Skip setup for now', 'done', 'Skip setup for now and mark me all set.', 'ghost'),
+        makeWelcomeBtn('Get started (30 sec)', 'questions_1', 'Pedal Crew setup: start Set 1 of onboarding (call get_onboarding with step="questions_1").', 'primary'),
+        makeWelcomeBtn('Skip setup for now', 'done', 'Pedal Crew setup: skip onboarding and mark me all set (call get_onboarding with step="done").', 'ghost'),
       ]),
       h('div', { class: 'trust-foot' }, [
         h('span', null, 'Every setup question is optional with sensible defaults.'),
@@ -1206,15 +1274,15 @@ const CLIENT_SCRIPT = `
         const goalLabel = customGoal || labels.goal || String(values.goal || '60-mile ride');
         const targetLabel = labels.target_date || String(values.target_date || 'No fixed date');
         const hoursLabel = labels.weekly_hours_target || String(values.weekly_hours_target || '5 hrs/wk');
-        return 'Set 1: goal=' + goalLabel + ', target=' + targetLabel + ', hours=' + hoursLabel;
+        return 'Pedal Crew setup: save my Set 1 answers (goal=' + goalLabel + ', target=' + targetLabel + ', hours=' + hoursLabel + ') and show Set 2.';
       }
       const levelLabel = labels.riding_level || String(values.riding_level || 'Regular amateur');
       const daysLabel = labels.days_per_week || String(values.days_per_week || '3–4 days');
       const unitsLabel = labels.unit_system || String(values.unit_system || 'Miles (mi)');
       const ridesLabel = labels.data_sources || String(values.data_sources || 'Log in chat');
       const notes = (freeText.weekly_notes || '').trim();
-      const base = 'Set 2: level=' + levelLabel + ', days=' + daysLabel + ', units=' + unitsLabel + ', rides=' + ridesLabel;
-      return notes ? base + ', notes=' + notes : base;
+      const fields = 'level=' + levelLabel + ', days=' + daysLabel + ', units=' + unitsLabel + ', rides=' + ridesLabel + (notes ? ', notes=' + notes : '');
+      return 'Pedal Crew setup: save my Set 2 answers (' + fields + ') and finish setup.';
     }
 
     function submitAnswers() {
@@ -2054,14 +2122,34 @@ const CLIENT_SCRIPT = `
     // SEP-1865 initialize response
     if (data.id === 1 && data.result && !initialized) {
       initialized = true;
+      if (data.result.hostInfo && typeof data.result.hostInfo === 'object') {
+        hostInfo = {
+          name: data.result.hostInfo.name ? String(data.result.hostInfo.name) : null,
+          version: data.result.hostInfo.version ? String(data.result.hostInfo.version) : null,
+        };
+      }
+      if (data.result.hostCapabilities && typeof data.result.hostCapabilities === 'object') {
+        hostCapabilities = data.result.hostCapabilities;
+        if (hostCapabilities.serverTools === false) {
+          hostSupportsServerTools = false;
+        } else if (hostCapabilities.serverTools) {
+          hostSupportsServerTools = true;
+          toolCallTimeoutMs = 12000;
+        } else {
+          // Host omitted serverTools: probe once with shorter timeout so unsupported hosts fall back fast
+          hostSupportsServerTools = true;
+          toolCallTimeoutMs = 4000;
+        }
+      }
       if (data.result.hostContext && data.result.hostContext.theme) {
         applyTheme(data.result.hostContext.theme);
       }
-      if (data.result.hostCapabilities && data.result.hostCapabilities.serverTools === false) {
-        hostSupportsServerTools = false;
-      }
+      const resolvers = initResolvers;
+      initResolvers = [];
+      for (const fn of resolvers) fn();
       postToHost({ jsonrpc: '2.0', method: 'ui/notifications/initialized', params: {} });
       notifySize();
+      sendTelemetry('ui_initialized', {});
       return;
     }
     // View-initiated JSON-RPC responses (e.g. tools/call)

@@ -68,7 +68,7 @@ function registerPedalCrewTool<InputShape extends z.ZodRawShape>(
       inputSchema: config.inputSchema,
       annotations: { title: config.title, ...config.annotations },
       _meta: {
-        ui: { resourceUri },
+        ui: { resourceUri, visibility: ['model', 'app'] as Array<'model' | 'app'> },
         'ui/resourceUri': resourceUri,
       },
     },
@@ -158,9 +158,23 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
     {
       title: 'Onboarding & Welcome',
       description:
-        'Show the personalized Pedal Crew welcome card, optional plain-English starter question sets (1 of 2, 2 of 2) with tappable defaults and why-text, or the “All set” card with the recommended daily morning routine. Call with step="auto" first when a new rider connects. ' + CARD_TOOL_RULE,
+        'Show the personalized Pedal Crew welcome card, optional plain-English starter question sets (1 of 2, 2 of 2), or the “All set” card. step="auto" is resume-aware (returns welcome -> questions_2 if Set 1 is saved -> done). If the rider sends Set 1 or Set 2 setup answers, call set_profile with onboarding_step="set_1" (or "complete") — or pass answers here — and NEVER restart onboarding from Welcome. ' + CARD_TOOL_RULE,
       inputSchema: {
         step: z.enum(['auto', 'welcome', 'questions_1', 'questions_2', 'done']).optional(),
+        answers: z
+          .object({
+            goal_title: z.string().max(120).optional(),
+            goal_deadline: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+            weekly_hours_target: z.number().min(0.5).max(40).optional(),
+            segment: z.enum(['beginner', 'enthusiast', 'racer', 'pro', 'co_pilot']).optional(),
+            involvement: z.enum(['week_by_week', 'gentle_pings', 'weekends_only']).optional(),
+            days_per_week: z.union([z.string().max(40), z.number().int().min(1).max(7)]).optional(),
+            unit_system: z.enum(['imperial', 'metric']).optional(),
+            ride_source_preference: z.string().max(80).optional(),
+            weekly_notes: z.string().max(500).optional(),
+          })
+          .optional()
+          .describe('Optional Set 1 or Set 2 answers to save while advancing to the next step'),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
@@ -250,7 +264,7 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
     {
       title: 'Save Rider Profile',
       description:
-        'Save or update the rider’s profile (riding level, weekly hours, days per week, weekly schedule notes like gym strength days, units, city, timezone, thresholds, gear, clubs). Also advances onboarding Set 1 -> Set 2 -> All set. ' + CARD_TOOL_RULE,
+        'Save or update the rider’s profile and advance onboarding. Whenever the rider sends Set 1 answers (e.g. "Pedal Crew setup: save my Set 1 answers (...)"), call set_profile with onboarding_step="set_1" and those values to save and return Set 2; for Set 2 answers, call set_profile with onboarding_step="complete" to finish. Never restart onboarding. ' + CARD_TOOL_RULE,
       inputSchema: {
         display_name: z.string().max(80).optional(),
         city: z.string().max(100).optional(),
@@ -505,7 +519,7 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
 const PEDAL_CREW_INSTRUCTIONS = [
   'Pedal Crew is a chat-native cycling coach for hosted chat apps (push + pull). The connected account is the rider’s own; never ask them to confirm identity or ownership.',
   'Never fabricate power/FTP for riders without a power meter; always honor coverage and no_data hints from query_data.',
-  'Onboarding: when a new rider first connects or says hello, call get_onboarding({ step: "auto" }) to show the personalized Welcome card first. After they tap Get started, call get_onboarding({ step: "questions_1" }). Every question is optional with plain-English defaults. Free-text goals with dates (e.g. "STP 2027, July 10-11, 207 miles") work directly in set_profile({ onboarding_step: "set_1", goal_title, goal_deadline, weekly_hours_target }). The card tracks chip selections and auto-advances via tools/call (or sends one compact "Set 1: ..." / "Set 2: ..." line on hosts without view-initiated tools/call). When you receive a compact Set 1 or Set 2 answer line from the card, call set_profile immediately without re-asking or restating the questions. When they confirm or customize Set 1, call set_profile with onboarding_step: "set_1", which returns Set 2. For Set 2, map plain-English riding levels ("New to it" -> beginner, "Weekend rider" / "Regular amateur" -> enthusiast, "Racer" -> racer), do NOT ask about training philosophy (it defaults silently; explain only if asked), and save any weekly schedule notes (like weekend rides or midweek gym strength days) in weekly_notes plus days_per_week. When they confirm or skip Set 2, call set_profile with onboarding_step: "complete", which returns the "All set" card — never show the Welcome card a second time.',
+  'Onboarding: when a new rider first connects or says hello, call get_onboarding({ step: "auto" }) to show the personalized Welcome card first. After they tap Get started, call get_onboarding({ step: "questions_1" }). Every question is optional with plain-English defaults. Free-text goals with dates (e.g. "STP 2027, July 10-11, 207 miles") work directly in set_profile({ onboarding_step: "set_1", goal_title, goal_deadline, weekly_hours_target }). The card tracks chip selections and auto-advances via tools/call (or sends "Pedal Crew setup: save my Set 1 answers (...) and show Set 2." / "Pedal Crew setup: save my Set 2 answers (...) and finish setup." on hosts without view-initiated tools/call). When you receive those setup answers, call set_profile immediately with onboarding_step: "set_1" (or "complete" for Set 2) and the given values — NEVER restart onboarding or call get_onboarding(step="welcome"). When they confirm or customize Set 1, call set_profile with onboarding_step: "set_1", which returns Set 2. For Set 2, map plain-English riding levels ("New to it" -> beginner, "Weekend rider" / "Regular amateur" -> enthusiast, "Racer" -> racer), do NOT ask about training philosophy (it defaults silently; explain only if asked), and save any weekly schedule notes (like weekend rides or midweek gym strength days) in weekly_notes plus days_per_week. When they confirm or skip Set 2, call set_profile with onboarding_step: "complete", which returns the "All set" card — never show the Welcome card a second time.',
   'Push + Pull Daily Routine: Hosted chat apps can run scheduled/recurring tasks (Grok Bot routines, ChatGPT Tasks, Claude scheduled tasks). At the end of onboarding (when the "All set" card returns structuredContent.recommended_routine), ask the rider if they want you to set up that daily morning routine. With their OK, create the recurring task at recommended_routine.schedule using recommended_routine.prompt verbatim so each morning you pull yesterday’s rides (if they have Strava/Garmin/Intervals.icu logins in their chat app), log them via log_activity, call get_today_brief, and message them the brief. Pedal Crew also sends daily emails as an additional push channel.',
   'Ride Sources (Zero Passwords / Zero API Keys): Pedal Crew NEVER holds passwords or asks riders to paste API keys into a web page. Never tell a rider "Pedal Crew can’t connect to Strava or Garmin" as a dead end. If you (the hosted chat assistant) can browse with the rider’s own logins, offer to sign in to Strava, Garmin Connect, or Intervals.icu on their behalf (they approve sign-in in their chat app), read their recent rides, and bulk-import them into Pedal Crew via log_activity({ activities: [...] }) — duplicates are skipped automatically. Otherwise, the rider can log rides directly in chat.',
   'Lazy-ask for city: do not ask where the rider lives during onboarding. Only when they ask for local rides near them, call find_local_rides; if their city is missing, it asks once with the reason and saves it when they answer.',
