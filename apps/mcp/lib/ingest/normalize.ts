@@ -2,6 +2,7 @@ import {
   computeActivityMetrics,
   type ActivityRecord,
   type ActivitySource,
+  type AuditActor,
   type RiderThresholds,
 } from '@pedalcrew/coach-core';
 
@@ -31,6 +32,9 @@ export interface ActivityIngestRecord {
   cadence_stream?: number[] | null;
   peaks?: Partial<Record<number, number>> | null;
   notes?: string | null;
+  raw_payload?: Record<string, unknown> | null;
+  ingested_at?: string;
+  actor?: AuditActor;
 }
 
 export interface NormalizedActivityPayload {
@@ -113,6 +117,9 @@ export function normalizeActivityIngest(
       power_zone_seconds: computed.power_zone_seconds,
       hr_zone_seconds: computed.hr_zone_seconds,
       notes: raw.notes ?? null,
+      raw_payload: raw.raw_payload ?? null,
+      ingested_at: raw.ingested_at ?? new Date().toISOString(),
+      actor: raw.actor ?? 'rider',
     },
     power_curve: computed.power_curve,
   };

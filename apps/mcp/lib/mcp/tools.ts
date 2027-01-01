@@ -16,6 +16,7 @@ import {
 } from '@pedalcrew/coach-core';
 import { normalizeActivityIngest } from '../ingest/normalize';
 import { buildUserExportZip } from '../dataRights/exportZip';
+import { USER_OWNED_TABLES } from '../dataRights/userTables';
 import { appBaseUrl } from './config';
 import type { PedalCrewStore } from './store';
 import { MCP_APP_VIEWS, type McpViewSlug } from './views';
@@ -335,6 +336,13 @@ export async function runGetOnboarding(
   const firstName = resolveFirstName(profile.display_name, store.userDisplayName, profile.email ?? store.userEmail);
 
   if (resolved === 'welcome') {
+    await store.recordAuditEvent({
+      event_type: 'welcome_shown',
+      source: 'mcp',
+      actor: 'system',
+      tool_name: 'get_onboarding',
+      detail: { has_display_name: Boolean(firstName) },
+    });
     const headline = firstName
       ? `Welcome to Pedal Crew, ${firstName} — your cycling coach inside chat.`
       : 'Welcome to Pedal Crew — your cycling coach inside chat.';
@@ -401,6 +409,15 @@ export async function runFindLocalRides(
   const providedCity = input.city?.trim();
   if (providedCity && providedCity !== profile.city) {
     profile = await store.upsertProfile({ city: providedCity });
+    await store.recordAuditEvent({
+      event_type: 'local_rides_city_saved',
+      source: 'mcp',
+      actor: 'rider',
+      tool_name: 'find_local_rides',
+      entity_type: 'rider_profiles',
+      entity_id: store.userId,
+      detail: { city: profile.city },
+    });
   }
 
   if (!profile.city) {
@@ -760,6 +777,18 @@ export async function runSetProfile(
       structuredContent: { profile: saved },
     };
   }
+  await store.recordAuditEvent({
+    event_type: 'profile_updated',
+    source: 'mcp',
+    actor: 'rider',
+    tool_name: 'set_profile',
+    entity_type: 'rider_profiles',
+    entity_id: store.userId,
+    detail: {
+      onboarding_step: onboarding_step ?? null,
+      fields: Object.keys(input).filter((k) => k !== 'client_id'),
+    },
+  });
   await store.saveIdempotent('set_profile', client_id, out);
   return out;
 }
@@ -841,6 +870,15 @@ export async function runAddEvent(
     structuredContent: { event: saved, plan: updatedPlan },
     next_actions: nextActions,
   };
+  await store.recordAuditEvent({
+    event_type: 'event_saved',
+    source: 'mcp',
+    actor: 'rider',
+    tool_name: 'add_event',
+    entity_type: 'events',
+    entity_id: saved.id,
+    detail: { title: saved.title, event_date: saved.event_date, priority: saved.priority },
+  });
   await store.saveIdempotent('add_event', input.client_id, out);
   return out;
 }
@@ -890,6 +928,15 @@ export async function runSetGoal(
     text: `Saved goal "${saved.title}" (priority ${saved.priority}, status ${saved.status}).${conflicts.length > 0 ? ` Conflict note: ${conflicts[0].message} ${conflicts[0].recommendation}` : ''}`,
     structuredContent: { goal: saved, goals: allGoals, conflicts },
   };
+  await store.recordAuditEvent({
+    event_type: 'goal_saved',
+    source: 'mcp',
+    actor: 'rider',
+    tool_name: 'set_goal',
+    entity_type: 'goals',
+    entity_id: saved.id,
+    detail: { title: saved.title, measure: saved.measure, priority: saved.priority, status: saved.status },
+  });
   await store.saveIdempotent('set_goal', input.client_id, out);
   return out;
 }
@@ -954,6 +1001,15 @@ export async function runAdjustPlan(
     text: `Adjusted week of ${weekStart} for ${input.reason}: ${input.changes}`,
     structuredContent: { plan: updated },
   };
+  await store.recordAuditEvent({
+    event_type: 'plan_adjusted',
+    source: 'mcp',
+    actor: 'rider',
+    tool_name: 'adjust_plan',
+    entity_type: 'training_plans',
+    entity_id: updated.week_start,
+    detail: { reason: input.reason ?? null, week_start: updated.week_start },
+  });
   await store.saveIdempotent('adjust_plan', input.client_id, out);
   return out;
 }
@@ -974,8 +1030,10 @@ export interface SingleActivityInput {
   indoor?: boolean;
   tags?: string[];
   notes?: string;
-  source?: 'manual' | 'strava' | 'garmin' | 'intervals_icu';
+  source?: string;
   source_record_id?: string;
+  raw_payload?: Record<string, unknown>;
+  actor?: 'rider' | 'host_assistant' | 'system';
   client_id?: string;
 }
 
@@ -1043,17 +1101,19 @@ export async function runLogActivity(
     const distanceM =
       item.distance != null ? Math.round(item.distance * (distUnit === 'mi' ? METERS_PER_MILE : 1000)) : null;
 
+    const resolvedSource = item.source ?? 'manual';
+    const resolvedActor = item.actor ?? (resolvedSource !== 'manual' ? 'host_assistant' : 'rider');
     return normalizeActivityIngest(
       {
         user_id: store.userId,
-        source: (item.source === 'strava' ? 'manual' : item.source ?? 'manual') as 'manual' | 'garmin' | 'intervals_icu',
+        source: resolvedSource,
         source_record_id: item.source_record_id ?? item.client_id ?? null,
         started_at: startedAt,
         local_date: localDate,
         sport: item.sport ?? 'cycling',
         indoor: Boolean(item.indoor),
         title: item.title ?? 'Logged Ride',
-        tags: item.source === 'strava' ? [...new Set([...(item.tags ?? []), 'strava'])] : (item.tags ?? []),
+        tags: item.tags ?? [],
         duration_s: Math.max(60, Math.round(item.duration_min * 60)),
         distance_m: distanceM,
         elevation_gain_m: item.elevation_gain ?? null,
@@ -1062,6 +1122,9 @@ export async function runLogActivity(
         rpe: item.rpe ?? null,
         has_gps: Boolean(distanceM && !item.indoor),
         notes: item.notes ?? null,
+        raw_payload: item.raw_payload ?? (item as unknown as Record<string, unknown>),
+        ingested_at: new Date().toISOString(),
+        actor: resolvedActor,
       },
       profile
     );
@@ -1100,6 +1163,15 @@ export async function runLogActivity(
         skipped_duplicates: skippedDuplicates,
       },
     };
+    await store.recordAuditEvent({
+      event_type: 'activity_logged',
+      source: batch[0]?.source ?? 'manual',
+      actor: batch[0]?.actor ?? (batch[0]?.source && batch[0].source !== 'manual' ? 'host_assistant' : 'rider'),
+      tool_name: 'log_activity',
+      entity_type: 'activities',
+      entity_id: savedList[0]?.id ?? null,
+      detail: { batch: true, imported_count: savedList.length, skipped_duplicates: skippedDuplicates },
+    });
     await store.saveIdempotent('log_activity', input.client_id, out);
     return out;
   }
@@ -1125,6 +1197,15 @@ export async function runLogActivity(
   }
 
   const saved = await store.insertActivity(normalized.activity, normalized.power_curve);
+  await store.recordAuditEvent({
+    event_type: 'activity_logged',
+    source: saved.source,
+    actor: saved.actor ?? 'rider',
+    tool_name: 'log_activity',
+    entity_type: 'activities',
+    entity_id: saved.id,
+    detail: { batch: false, title: saved.title, local_date: saved.local_date, has_raw_payload: Boolean(saved.raw_payload) },
+  });
   const out: ToolOutput = {
     view: 'activity-logged',
     cardText: 'Ride logged. Looks right, or tell me what to change.',
@@ -1143,7 +1224,13 @@ export async function runLogMeasurement(
     value?: number;
     unit?: string;
     text_value?: string;
+    notes?: string;
     local_date?: string;
+    source?: string;
+    source_record_id?: string;
+    raw_payload?: Record<string, unknown>;
+    metadata?: Record<string, unknown>;
+    actor?: 'rider' | 'host_assistant' | 'system';
     client_id?: string;
   }
 ): Promise<ToolOutput> {
@@ -1160,19 +1247,37 @@ export async function runLogMeasurement(
     unit = 'kg';
   }
 
+  const resolvedSource = input.source ?? 'manual';
+  const resolvedActor = input.actor ?? (resolvedSource !== 'manual' ? 'host_assistant' : 'rider');
+
   const saved = await store.insertMeasurement({
     user_id: store.userId,
     local_date: localDate,
     type_code: input.type_code,
     value,
     unit,
-    text_value: input.text_value ?? null,
-    source: 'manual',
+    text_value: input.text_value ?? input.notes ?? null,
+    source: resolvedSource,
+    source_record_id: input.source_record_id ?? input.client_id ?? null,
+    raw_payload: input.raw_payload ?? (input as unknown as Record<string, unknown>),
+    ingested_at: new Date().toISOString(),
+    metadata: input.metadata ?? {},
+    actor: resolvedActor,
   });
 
   if (input.type_code === 'weight_kg' && value != null) {
     await store.upsertProfile({ weight_kg: value });
   }
+
+  await store.recordAuditEvent({
+    event_type: 'measurement_logged',
+    source: resolvedSource,
+    actor: resolvedActor,
+    tool_name: 'log_measurement',
+    entity_type: 'measurements',
+    entity_id: saved.id,
+    detail: { type_code: saved.type_code, local_date: saved.local_date, has_raw_payload: Boolean(saved.raw_payload) },
+  });
 
   const out: ToolOutput = {
     view: 'activity-logged',
@@ -1224,6 +1329,15 @@ export async function runSetPreferences(
     text: `Preferences updated: brief at ${prefs.brief_time_local}, email fallback ${prefs.email_fallback_enabled ? 'on' : 'off'}, weekly email ${prefs.weekly_email_enabled ? 'on' : 'off'}${prefs.paused_until ? `, paused until ${prefs.paused_until}` : ''}.`,
     structuredContent: { preferences: prefs },
   };
+  await store.recordAuditEvent({
+    event_type: 'preferences_updated',
+    source: 'mcp',
+    actor: 'rider',
+    tool_name: 'set_preferences',
+    entity_type: 'daily_loop_prefs',
+    entity_id: store.userId,
+    detail: { fields: Object.keys(input).filter((k) => k !== 'client_id') },
+  });
   await store.saveIdempotent('set_preferences', input.client_id, out);
   return out;
 }
@@ -1244,6 +1358,15 @@ export async function runConnectSource(
 
   if (input.action === 'revoke') {
     const row = await store.upsertConnection(input.provider, 'revoked');
+    await store.recordAuditEvent({
+      event_type: 'source_disconnected',
+      source: input.provider,
+      actor: 'rider',
+      tool_name: 'connect_source',
+      entity_type: 'external_connections',
+      entity_id: input.provider,
+      detail: { provider: input.provider },
+    });
     return {
       view: 'sources-status',
       cardText: `Disconnected ${providerName}.`,
@@ -1253,6 +1376,15 @@ export async function runConnectSource(
   }
 
   if (input.action === 'start') {
+    await store.recordAuditEvent({
+      event_type: 'source_connect_started',
+      source: input.provider,
+      actor: 'rider',
+      tool_name: 'connect_source',
+      entity_type: 'external_connections',
+      entity_id: input.provider,
+      detail: { provider: input.provider },
+    });
     const summary =
       `Pedal Crew never asks for your passwords or API keys. If your chat app can browse with your own logins, it can sign in to ${providerName} for you (you just approve sign-in there), read your recent rides, and send them into Pedal Crew via log_activity (bulk import with automatic duplicate detection). Otherwise, just tell me about your rides in chat.`;
     return {
@@ -1358,43 +1490,39 @@ export async function runExportActivityFile(
 
 // 14. export_my_data
 export async function runExportMyData(store: PedalCrewStore): Promise<ToolOutput> {
-  const [profile, activities, powerCurve, measurements, goals, events] = await Promise.all([
-    store.getProfile(),
-    store.listActivities(5000),
-    store.listPowerCurve(),
-    store.listMeasurements(5000),
-    store.listGoals(),
-    store.listEvents(),
-  ]);
-
-  const zipBytes = buildUserExportZip({
-    profile: profile as unknown as Record<string, unknown>,
-    activities: activities as unknown as Record<string, unknown>[],
-    power_curve: powerCurve as unknown as Record<string, unknown>[],
-    measurements: measurements as unknown as Record<string, unknown>[],
-    goals: goals as unknown as Record<string, unknown>[],
-    events: events as unknown as Record<string, unknown>[],
-    training_plans: [],
-    plan_days: [],
+  await store.recordAuditEvent({
+    event_type: 'export_requested',
+    source: 'mcp',
+    actor: 'rider',
+    tool_name: 'export_my_data',
+    detail: { tables_included: USER_OWNED_TABLES.length },
   });
+
+  const bundle = await store.exportAllUserData();
+  const zipBytes = buildUserExportZip(bundle);
 
   const fileName = `exports/pedalcrew-export-${new Date().toISOString().slice(0, 10)}.zip`;
   const downloadUrl = await store.uploadExportFile(fileName, zipBytes, 'application/zip', 86400);
 
   return {
     view: 'export-ready',
-    cardText: `Your data archive is ready (link valid 24 hours): ${downloadUrl}`,
-    text: `Your Pedal Crew data archive is ready (${zipBytes.length} bytes, valid for 24 hours): ${downloadUrl}`,
+    cardText: `Your data archive is ready (JSON + CSV across all ${USER_OWNED_TABLES.length} tables, link valid 24 hours): ${downloadUrl}`,
+    text: `Your complete Pedal Crew & 30/15 data archive is ready (${zipBytes.length} bytes, ${USER_OWNED_TABLES.length} tables in data.json + CSVs, valid for 24 hours): ${downloadUrl}`,
     structuredContent: {
       format: 'zip',
+      format_version: 2,
       bytes: zipBytes.length,
       download_url: downloadUrl,
       expires_in_seconds: 86400,
+      tables_included: [...USER_OWNED_TABLES],
       counts: {
-        activities: activities.length,
-        measurements: measurements.length,
-        goals: goals.length,
-        events: events.length,
+        activities: bundle.activities.length,
+        measurements: bundle.measurements.length,
+        goals: bundle.goals.length,
+        events: bundle.events.length,
+        training_plans: bundle.training_plans.length,
+        plan_days: bundle.plan_days.length,
+        audit_events: bundle.audit_events.length,
       },
     },
   };
@@ -1403,6 +1531,12 @@ export async function runExportMyData(store: PedalCrewStore): Promise<ToolOutput
 // 15. delete_my_data (two-step confirmation)
 export async function runDeleteMyData(store: PedalCrewStore, input: { confirm: boolean }): Promise<ToolOutput> {
   if (!input.confirm) {
+    await store.recordAuditEvent({
+      event_type: 'delete_previewed',
+      source: 'mcp',
+      actor: 'rider',
+      tool_name: 'delete_my_data',
+    });
     const [activities, goals, events] = await Promise.all([
       store.listActivities(5000),
       store.listGoals(),

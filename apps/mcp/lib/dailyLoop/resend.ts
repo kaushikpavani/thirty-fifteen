@@ -99,5 +99,17 @@ export async function sendGuardedEmail(input: SendEmailInput): Promise<SendEmail
     metadata: { priority: decision.priority },
   });
 
+  if (userId) {
+    await supabase.from('audit_events').insert({
+      user_id: userId,
+      event_type: 'email_sent',
+      source: 'email',
+      actor: 'system',
+      entity_type: 'daily_loop_sends',
+      entity_id: body.id ?? idempotencyKey,
+      detail: { kind },
+    });
+  }
+
   return { sent: true, providerMessageId: body.id };
 }

@@ -91,8 +91,10 @@ const SingleActivitySchema = z.object({
   indoor: z.boolean().optional(),
   tags: z.array(z.string()).optional(),
   notes: z.string().max(1000).optional(),
-  source: z.enum(['manual', 'strava', 'garmin', 'intervals_icu']).optional(),
+  source: z.string().regex(/^[a-z0-9_]{2,40}$/).optional(),
   source_record_id: z.string().max(120).optional(),
+  raw_payload: z.record(z.unknown()).optional(),
+  actor: z.enum(['rider', 'host_assistant', 'system']).optional(),
   client_id: z.string().max(120).optional(),
 });
 
@@ -349,8 +351,10 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
         indoor: z.boolean().optional(),
         tags: z.array(z.string()).optional(),
         notes: z.string().max(1000).optional(),
-        source: z.enum(['manual', 'strava', 'garmin', 'intervals_icu']).optional(),
+        source: z.string().regex(/^[a-z0-9_]{2,40}$/).optional(),
         source_record_id: z.string().max(120).optional(),
+        raw_payload: z.record(z.unknown()).optional(),
+        actor: z.enum(['rider', 'host_assistant', 'system']).optional(),
         activities: z.array(SingleActivitySchema).max(100).optional(),
         client_id: z.string().max(120).optional(),
       },
@@ -368,11 +372,17 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
       description:
         'Log a health, sleep, nutrition, or body measurement (weight_kg, sleep_hours, hrv_ms, resting_hr_bpm, carbs_g, protein_g, water_l, fatigue_1_10, mood_1_10, soreness_1_10, or custom). Converts lb to kg automatically. Returns a card in hosts that support MCP Apps; its text is then one short next-step line, so do not repeat the card contents in your reply.',
       inputSchema: {
-        type_code: z.string().min(1).max(60),
-        value: z.number(),
+        type_code: z.string().min(1).max(64),
+        value: z.number().optional(),
         unit: z.string().max(20).optional(),
+        text_value: z.string().max(1000).optional(),
         local_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
         notes: z.string().max(500).optional(),
+        source: z.string().regex(/^[a-z0-9_]{2,40}$/).optional(),
+        source_record_id: z.string().max(120).optional(),
+        raw_payload: z.record(z.unknown()).optional(),
+        metadata: z.record(z.unknown()).optional(),
+        actor: z.enum(['rider', 'host_assistant', 'system']).optional(),
         client_id: z.string().max(120).optional(),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -517,6 +527,9 @@ export const pedalCrewMcpHandler = withMcpAuth(
       () => createServiceSupabaseClient(),
       user.displayName
     );
+
+    // Record first_connect / sign_in in append-only audit_events
+    await store.ensureLoginEventLogged(user.clientId ?? null);
 
     const perRequestHandler = createMcpHandler(
       (server) => {

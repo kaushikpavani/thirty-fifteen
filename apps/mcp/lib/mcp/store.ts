@@ -1,6 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type {
   ActivityRecord,
+  AuditActor,
+  AuditEventRecord,
   DailyTrainingLoad,
   EventRecord,
   GoalRecord,
@@ -10,6 +12,7 @@ import type {
   RiderProfile,
   TrainingPlan,
 } from '@pedalcrew/coach-core';
+import type { ExportBundleInput } from '../dataRights/exportZip';
 
 export interface DailyLoopPrefs {
   user_id: string;
@@ -59,7 +62,20 @@ export interface PedalCrewStore {
   getIdempotent<T>(toolName: string, clientId?: string): Promise<T | null>;
   saveIdempotent(toolName: string, clientId: string | undefined, value: unknown): Promise<void>;
   uploadExportFile(path: string, bytes: Uint8Array, contentType: string, expiresInSeconds: number): Promise<string>;
-  deleteAccount(): Promise<{ deleted: boolean; phone_note: string }>;
+  recordAuditEvent(event: {
+    event_type: string;
+    source?: string;
+    actor?: AuditActor;
+    client_name?: string | null;
+    tool_name?: string | null;
+    entity_type?: string | null;
+    entity_id?: string | null;
+    detail?: Record<string, unknown>;
+  }): Promise<void>;
+  listAuditEvents(limit?: number): Promise<AuditEventRecord[]>;
+  ensureLoginEventLogged(clientName?: string | null): Promise<{ firstConnect: boolean }>;
+  exportAllUserData(): Promise<ExportBundleInput>;
+  deleteAccount(): Promise<{ deleted: boolean; storage_objects_deleted?: number; phone_note: string }>;
 }
 
 const DEFAULT_PROFILE = (userId: string, email: string | null, displayName: string | null = null): RiderProfile => ({
@@ -185,9 +201,42 @@ export function createSupabaseStore(
       return (data ?? []) as MeasurementRecord[];
     },
     async insertMeasurement(m) {
+      if (m.source_record_id) {
+        const { data: existing } = await supabase
+          .from('measurements')
+          .select('*')
+          .eq('user_id', userId)
+          .eq('source', m.source)
+          .eq('source_record_id', m.source_record_id)
+          .maybeSingle();
+        if (existing) {
+          const { data: updated, error: upErr } = await supabase
+            .from('measurements')
+            .update({
+              value: m.value ?? null,
+              unit: m.unit ?? null,
+              text_value: m.text_value ?? null,
+              raw_payload: m.raw_payload ?? null,
+              metadata: m.metadata ?? {},
+              ingested_at: new Date().toISOString(),
+              updated_at: new Date().toISOString(),
+            })
+            .eq('id', (existing as MeasurementRecord).id)
+            .select('*')
+            .single();
+          if (upErr) throw new Error(upErr.message);
+          return updated as MeasurementRecord;
+        }
+      }
       const { data, error } = await supabase
         .from('measurements')
-        .insert({ ...m, user_id: userId })
+        .insert({
+          ...m,
+          user_id: userId,
+          ingested_at: m.ingested_at ?? new Date().toISOString(),
+          actor: m.actor ?? 'rider',
+          metadata: m.metadata ?? {},
+        })
         .select('*')
         .single();
       if (error) throw new Error(error.message);
@@ -351,6 +400,153 @@ export function createSupabaseStore(
       if (signErr || !data?.signedUrl) throw new Error(`Signed URL failed: ${signErr?.message ?? 'unknown'}`);
       return data.signedUrl;
     },
+    async recordAuditEvent(event) {
+      const { error } = await supabase.from('audit_events').insert({
+        user_id: userId,
+        event_type: event.event_type,
+        source: event.source ?? 'mcp',
+        actor: event.actor ?? 'rider',
+        client_name: event.client_name ?? null,
+        tool_name: event.tool_name ?? null,
+        entity_type: event.entity_type ?? null,
+        entity_id: event.entity_id ?? null,
+        detail: event.detail ?? {},
+      });
+      if (error) {
+        console.error('[pedal-crew] audit_events insert failed:', error.message);
+      }
+    },
+    async listAuditEvents(limit = 500) {
+      const { data } = await supabase
+        .from('audit_events')
+        .select('*')
+        .eq('user_id', userId)
+        .order('at', { ascending: false })
+        .limit(limit);
+      return (data ?? []) as AuditEventRecord[];
+    },
+    async ensureLoginEventLogged(clientName = null) {
+      const { data: existingFirst } = await supabase
+        .from('audit_events')
+        .select('id')
+        .eq('user_id', userId)
+        .eq('event_type', 'first_connect')
+        .limit(1);
+      if (!existingFirst || existingFirst.length === 0) {
+        await this.recordAuditEvent({
+          event_type: 'first_connect',
+          source: 'oauth',
+          actor: 'rider',
+          client_name: clientName,
+          detail: { email_present: Boolean(userEmail), display_name_present: Boolean(userDisplayName) },
+        });
+        return { firstConnect: true };
+      }
+      // Record a sign_in at most once every 30 minutes per user to avoid spamming per-tool-call
+      const cutoff = new Date(Date.now() - 30 * 60 * 1000).toISOString();
+      const { data: recentSignIn } = await supabase
+        .from('audit_events')
+        .select('id')
+        .eq('user_id', userId)
+        .in('event_type', ['first_connect', 'sign_in'])
+        .gte('at', cutoff)
+        .limit(1);
+      if (!recentSignIn || recentSignIn.length === 0) {
+        await this.recordAuditEvent({
+          event_type: 'sign_in',
+          source: 'oauth',
+          actor: 'rider',
+          client_name: clientName,
+        });
+      }
+      return { firstConnect: false };
+    },
+    async exportAllUserData() {
+      // Use service client (strictly scoped to userId) when available so 30/15 tables
+      // with restricted rider SELECT policies (app_events, app_feedback) are included.
+      const db = serviceClientFactory ? serviceClientFactory() : supabase;
+      const fetchTable = async (table: string, col = 'user_id') => {
+        const { data, error } = await db.from(table).select('*').eq(col, userId).limit(10000);
+        if (error) {
+          console.error(`[pedal-crew] export read failed for ${table}:`, error.message);
+          return [] as Record<string, unknown>[];
+        }
+        return (data ?? []) as Record<string, unknown>[];
+      };
+      const [
+        rider_profiles,
+        activities,
+        activity_power_curve,
+        activity_laps,
+        daily_training_load,
+        measurements,
+        goals,
+        events,
+        training_plans,
+        plan_days,
+        external_connections,
+        daily_loop_prefs,
+        daily_loop_sends,
+        mcp_write_idempotency,
+        audit_events,
+        thirty_fifteen_profiles,
+        thirty_fifteen_devices,
+        thirty_fifteen_app_events,
+        thirty_fifteen_workout_sessions,
+        thirty_fifteen_app_feedback,
+        thirty_fifteen_connections,
+        thirty_fifteen_imported_activities,
+      ] = await Promise.all([
+        fetchTable('rider_profiles'),
+        fetchTable('activities'),
+        fetchTable('activity_power_curve'),
+        fetchTable('activity_laps'),
+        fetchTable('daily_training_load'),
+        fetchTable('measurements'),
+        fetchTable('goals'),
+        fetchTable('events'),
+        fetchTable('training_plans'),
+        fetchTable('plan_days'),
+        fetchTable('external_connections'),
+        fetchTable('daily_loop_prefs'),
+        fetchTable('daily_loop_sends'),
+        fetchTable('mcp_write_idempotency'),
+        fetchTable('audit_events'),
+        fetchTable('profiles', 'id'),
+        fetchTable('devices'),
+        fetchTable('app_events'),
+        fetchTable('workout_sessions'),
+        fetchTable('app_feedback'),
+        fetchTable('connections'),
+        fetchTable('imported_activities'),
+      ]);
+      return {
+        exported_at: new Date().toISOString(),
+        user_id: userId,
+        rider_profiles,
+        activities,
+        activity_power_curve,
+        activity_laps,
+        daily_training_load,
+        measurements,
+        goals,
+        events,
+        training_plans,
+        plan_days,
+        external_connections,
+        daily_loop_prefs,
+        daily_loop_sends,
+        mcp_write_idempotency,
+        audit_events,
+        thirty_fifteen_profiles,
+        thirty_fifteen_devices,
+        thirty_fifteen_app_events,
+        thirty_fifteen_workout_sessions,
+        thirty_fifteen_app_feedback,
+        thirty_fifteen_connections,
+        thirty_fifteen_imported_activities,
+      };
+    },
     async deleteAccount() {
       const svc = serviceClientFactory ? serviceClientFactory() : null;
       if (!svc) {
@@ -358,7 +554,11 @@ export function createSupabaseStore(
       }
       const { executeAccountDeletion } = await import('../dataRights/deleteAccount');
       const res = await executeAccountDeletion(svc, userId);
-      return { deleted: res.deleted, phone_note: res.phone_note };
+      return {
+        deleted: res.deleted,
+        storage_objects_deleted: res.storage_objects_deleted,
+        phone_note: res.phone_note,
+      };
     },
   };
 }
@@ -379,6 +579,7 @@ export function createMemoryStore(
   const plans = new Map<string, TrainingPlan>();
   const connections = new Map<string, ExternalConnectionRow>();
   const idempotency = new Map<string, unknown>();
+  const auditEvents: AuditEventRecord[] = [];
   let seq = 1;
   const nextId = (p: string) => `${p}-${seq++}`;
 
@@ -482,14 +683,81 @@ export function createMemoryStore(
     async uploadExportFile(path) {
       return `https://heypedalcrew.com/signed-test/${path}?token=test`;
     },
+    async recordAuditEvent(event) {
+      auditEvents.unshift({
+        id: nextId('evt'),
+        user_id: userId,
+        at: new Date().toISOString(),
+        event_type: event.event_type,
+        source: event.source ?? 'mcp',
+        actor: event.actor ?? 'rider',
+        client_name: event.client_name ?? null,
+        tool_name: event.tool_name ?? null,
+        entity_type: event.entity_type ?? null,
+        entity_id: event.entity_id ?? null,
+        detail: event.detail ?? {},
+      });
+    },
+    async listAuditEvents(limit = 500) {
+      return auditEvents.slice(0, limit);
+    },
+    async ensureLoginEventLogged(clientName = null) {
+      const hasFirst = auditEvents.some((e) => e.event_type === 'first_connect');
+      if (!hasFirst) {
+        await this.recordAuditEvent({ event_type: 'first_connect', source: 'oauth', actor: 'rider', client_name: clientName });
+        return { firstConnect: true };
+      }
+      return { firstConnect: false };
+    },
+    async exportAllUserData() {
+      const planRows = Array.from(plans.values()).map((p) => ({
+        week_start: p.week_start,
+        philosophy: p.philosophy,
+        involvement: p.involvement,
+        target_hours: p.target_hours,
+        summary: p.summary,
+        locked_by_human_coach: p.locked_by_human_coach,
+      }));
+      const planDayRows = Array.from(plans.values()).flatMap((p) =>
+        p.days.map((d) => ({ week_start: p.week_start, ...d }))
+      );
+      return {
+        exported_at: new Date().toISOString(),
+        user_id: userId,
+        rider_profiles: [{ ...profile } as unknown as Record<string, unknown>],
+        activities: activities as unknown as Record<string, unknown>[],
+        activity_power_curve: powerCurve as unknown as Record<string, unknown>[],
+        activity_laps: [],
+        daily_training_load: [],
+        measurements: measurements as unknown as Record<string, unknown>[],
+        goals: goals as unknown as Record<string, unknown>[],
+        events: events as unknown as Record<string, unknown>[],
+        training_plans: planRows as unknown as Record<string, unknown>[],
+        plan_days: planDayRows as unknown as Record<string, unknown>[],
+        external_connections: Array.from(connections.values()) as unknown as Record<string, unknown>[],
+        daily_loop_prefs: [{ ...prefs } as unknown as Record<string, unknown>],
+        daily_loop_sends: [],
+        mcp_write_idempotency: Array.from(idempotency.entries()).map(([k, v]) => ({ key: k, response_json: v })),
+        audit_events: auditEvents as unknown as Record<string, unknown>[],
+        thirty_fifteen_profiles: [],
+        thirty_fifteen_devices: [],
+        thirty_fifteen_app_events: [],
+        thirty_fifteen_workout_sessions: [],
+        thirty_fifteen_app_feedback: [],
+        thirty_fifteen_connections: [],
+        thirty_fifteen_imported_activities: [],
+      };
+    },
     async deleteAccount() {
       activities.length = 0;
       measurements.length = 0;
       goals.length = 0;
       events.length = 0;
       plans.clear();
+      auditEvents.length = 0;
       return {
         deleted: true,
+        storage_objects_deleted: 0,
         phone_note:
           'Your cloud Pedal Crew and 30/15 account data is permanently deleted. Any workouts saved locally on your phone in the 30/15 Coach app remain on that device until you choose "Erase this phone" in the phone app settings.',
       };

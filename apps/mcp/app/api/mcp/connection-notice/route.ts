@@ -29,5 +29,14 @@ export async function POST(request: Request) {
     idempotencyKey: `conn-notice/${user.userId}/${clientName}/${new Date().toISOString().slice(0, 13)}`,
   });
 
+  await supabase.from('audit_events').insert({
+    user_id: user.userId,
+    event_type: 'oauth_authorized',
+    source: 'oauth',
+    actor: 'rider',
+    client_name: clientName,
+    detail: { security_notice_sent: res.sent },
+  });
+
   return NextResponse.json({ ok: true, sent: res.sent });
 }

@@ -2,7 +2,22 @@ export type UnitSystem = 'imperial' | 'metric';
 export type RiderSegment = 'beginner' | 'enthusiast' | 'racer' | 'pro' | 'co_pilot';
 export type TrainingPhilosophy = 'polarized' | 'pyramidal' | 'sweet_spot' | 'time_crunched' | 'co_pilot';
 export type InvolvementLevel = 'week_by_week' | 'gentle_pings' | 'weekends_only';
-export type ActivitySource = 'manual' | 'thirty_fifteen' | 'intervals_icu' | 'garmin' | 'email_reply';
+export type ActivitySource =
+  | 'manual'
+  | 'thirty_fifteen'
+  | 'strava'
+  | 'garmin'
+  | 'intervals_icu'
+  | 'email_reply'
+  | 'wahoo'
+  | 'zwift'
+  | 'apple_health'
+  | 'whoop'
+  | 'oura'
+  | 'withings'
+  | 'chat_import'
+  | (string & {});
+export type AuditActor = 'rider' | 'host_assistant' | 'system';
 export type LoadMethod = 'tss' | 'hrtss' | 'trimp' | 'srpe' | 'none';
 export type WorkoutType = 'rest' | 'easy' | 'moderate' | 'hard' | 'long' | 'event' | 'strength';
 export type FuelDayType = 'easy' | 'moderate' | 'hard' | 'long' | 'race';
@@ -78,6 +93,9 @@ export interface ActivityRecord {
   power_zone_seconds?: Record<string, number> | null;
   hr_zone_seconds?: Record<string, number> | null;
   notes?: string | null;
+  raw_payload?: Record<string, unknown> | null;
+  ingested_at?: string;
+  actor?: AuditActor;
 }
 
 export interface PowerCurvePoint {
@@ -122,6 +140,25 @@ export interface MeasurementRecord {
   unit?: string | null;
   text_value?: string | null;
   source: string;
+  source_record_id?: string | null;
+  raw_payload?: Record<string, unknown> | null;
+  ingested_at?: string;
+  metadata?: Record<string, unknown>;
+  actor?: AuditActor;
+}
+
+export interface AuditEventRecord {
+  id: string;
+  user_id: string;
+  at: string;
+  event_type: string;
+  source: string;
+  actor: AuditActor;
+  client_name?: string | null;
+  tool_name?: string | null;
+  entity_type?: string | null;
+  entity_id?: string | null;
+  detail?: Record<string, unknown>;
 }
 
 export interface GoalRecord {

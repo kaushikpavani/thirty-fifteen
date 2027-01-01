@@ -147,14 +147,29 @@ describe('Charts, crypto, Intervals.icu mapping, and export ZIP', () => {
 
   it('builds a valid unzippable user export ZIP with JSON, CSVs, and README', () => {
     const zip = buildUserExportZip({
-      profile: { user_id: 'u1', city: 'Redmond, WA' },
+      user_id: 'u1',
+      rider_profiles: [{ user_id: 'u1', city: 'Redmond, WA' }],
       activities: [{ id: 'a1', title: 'Loop', duration_s: 3600 }],
-      power_curve: [],
+      activity_power_curve: [],
+      activity_laps: [],
+      daily_training_load: [],
       measurements: [{ id: 'm1', type_code: 'weight_kg', value: 78 }],
       goals: [],
       events: [],
       training_plans: [],
       plan_days: [],
+      external_connections: [],
+      daily_loop_prefs: [],
+      daily_loop_sends: [],
+      mcp_write_idempotency: [],
+      audit_events: [],
+      thirty_fifteen_profiles: [],
+      thirty_fifteen_devices: [],
+      thirty_fifteen_app_events: [],
+      thirty_fifteen_workout_sessions: [],
+      thirty_fifteen_app_feedback: [],
+      thirty_fifteen_connections: [],
+      thirty_fifteen_imported_activities: [],
     });
     const unzipped = unzipSync(zip);
     expect(Object.keys(unzipped)).toContain('README.txt');
