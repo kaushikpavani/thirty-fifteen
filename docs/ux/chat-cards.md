@@ -11,7 +11,7 @@
 3. **Personalized from sign-in:** The Welcome card greets the rider by first name from their Google or Apple auth identity (falling back to email local part, or generic "Welcome to Pedal Crew" if unavailable).
 4. **Plain-English questions, zero jargon, effortless auto-advance:** Onboarding asks short, plain-English questions with tappable answer chips, a highlighted sensible default, and a one-line "Why we ask" explanation. Every question is optional, defaults count as answered (so one tap on "Looks right" works), and once every multiple-choice question in the set has a selection, the card auto-submits after a short, visible 600 ms beat (cancellable by tapping another chip) and transitions in place to the next set or "All set". Training philosophy (e.g. polarized/pyramidal) is never asked during onboarding — Pedal Crew picks a sensible default silently and explains it only if asked.
 5. **Zero passwords, zero API keys, no `/settings` page:** Pedal Crew never holds passwords or asks riders to copy/paste API keys into a web page. `/settings` redirects to `/`. Email timing, pause, export, and delete live as chat tools/cards. Ride imports run through the rider's own hosted chat assistant using their own logins (bulk-imported via `log_activity` with automatic deduplication).
-6. **Lazy-ask for city:** City is never asked at onboarding. It is asked once (with the reason why) the first time the rider asks for local group rides, then saved.
+6. **Location-first local rides (no unnecessary city prompts):** City is never asked at onboarding. When the rider asks for local rides, the hosted chat app passes `city` (or `lat`/`lon` + label) and `location_source` (`device` | `memory` | `ip_guess` | `rider`) from what it already knows. Once saved as home, the backend profile city is used automatically with no question and no confirm line. Only if the host truly cannot determine location and no home city is saved does the card show an inline city input as a last resort.
 
 ---
 
@@ -62,6 +62,27 @@ Shows a compact summary bar of Step 1 at the top with a small **Edit** button to
 
 ---
 
+## 3b. Local Group Rides (`find_local_rides` + `show_local_rides`)
+
+Pedal Crew does **no crawling** and has **no club-specific integrations**. The rider's hosted chat assistant searches real club/shop ride calendars in its browser and passes structured dated rides back to Pedal Crew to render as an interactive card.
+
+### Location & "Near Me" Rules
+- **Saved home city wins silently:** Once a rider's home city is saved on `rider_profiles.city`, future `find_local_rides` calls use it with **no city prompt and no confirm line**.
+- **Host-known location (no home saved yet):** Hosts pass `city` (or `lat`/`lon` + label) and `location_source: "device" | "memory" | "ip_guess" | "rider"`. Because guesses can be wrong (e.g. VPN), a guessed location is **not** saved as home yet — rides render immediately (never blocking on confirmation) with a slim top bar: `Based on your location: Redmond, WA · Change` (for `device`/`memory`) or `Best guess: Redmond, WA · Change` (for `ip_guess`). Tapping **Change** opens an inline city input right in the card. Once the rider enters/confirms a city or picks a ride from that guessed city without changing it, it is saved as home.
+- **Traveling ("near me" differs from saved home):** If the host reports a clearly different current city than the saved home city (and `save_as_home` is not `true`), Pedal Crew searches there for that request **without overwriting home**, showing a slim top bar: `Near Portland, OR · Use home instead` (plus `Change`).
+- **Last-resort city input:** When no home city is saved and no location was passed, `find_local_rides` first instructs the host to determine the rider's location itself (device location tool, memory, conversation) and call `find_local_rides` again. Only if the host truly cannot determine it does the card display an inline city input + **Save** button (plus a suggested metro chip from `hostContext` or timezone). Saving calls `find_local_rides({ city, location_source: "rider", save_as_home: true })` via `tools/call` (fallback `ui/message`: `"Pedal Crew: my city is <city>, find local rides"`). Never tells the rider to type their city in chat.
+
+### Two-Step Search & Card Flow (`ui://pedalcrew/local-rides`)
+1. `find_local_rides({ city?, lat?, lon?, location_source?, save_as_home?, when?: "this_week" | "next_14_days" | "date", date?, max_distance_mi?, pace? })`
+   - Returns concise model-visible guidance instructing the host to open real local club/shop ride calendar and event pages in its browser (not stale search snippets), filter to dated rides in the requested window (default next 14 days from today in the rider's timezone), discard past or undated pages, and call `show_local_rides` with the results (never list rides in text).
+   - Card renders a compact searching state: *"Searching rides near Redmond, WA for the next 2 weeks…"* (with the slim location/Change or Use-home bar if applicable).
+2. `show_local_rides({ city, location_source?, window, rides: [...] })`
+   - Validates every ride, rejects past dates (in the rider's timezone), deduplicates, persists to `local_ride_results` (RLS-protected, included in `export_my_data` and `delete_my_data`), logs `local_rides_shown` in `audit_events`, and renders the polished rides card:
+     - **Results state:** each ride row shows date & time, title & organizer, start location, distance & pace chips, a **Source** link, **Add to my plan** (`tools/call` → `add_event`, adding a day-before brief and saving an unset guessed city as home), and **Register me** (`ui/message`: `"Register me for <title> on <date> at <time> at <registration_url or source_url> using my account"`).
+     - **Empty state:** *"No dated rides found in the next 2 weeks"* with **Widen to 30 days** and **Watch for new rides** (prompts host to set up a weekly routine with recommended routine text).
+
+---
+
 ## 4. Card Catalog (16 `ui://pedalcrew/*` Views)
 
 | Slug | Tools | Purpose |
@@ -78,7 +99,7 @@ Shows a compact summary bar of Step 1 at the top with a small **Edit** button to
 | `onboarding-defaults` | `set_profile` | Saved rider profile grid |
 | `sources-status` | `connect_source` | Zero-password / zero-key chat-app ride pull guide & quick actions |
 | `preferences-saved` | `set_preferences` | Brief time, email cadence, timezone, pause state |
-| `local-rides` | `find_local_rides` | Lazy-ask city prompt or saved city, clubs & local rides |
+| `local-rides` | `find_local_rides`, `show_local_rides` | Location-first local ride search, inline city fallback, dated ride results with Add to plan / Register me, and empty-state widen/watch actions |
 | `export-ready` | `export_my_data` | 24-hour signed ZIP download with record counts |
 | `delete-warning` | `delete_my_data(confirm: false)` | Destructive warning with export-first & confirm buttons |
 | `deleted` | `delete_my_data(confirm: true)` | Cloud account deleted confirmation + phone-only rides note |

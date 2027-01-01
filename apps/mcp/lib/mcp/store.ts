@@ -34,6 +34,31 @@ export interface ExternalConnectionRow {
   last_error?: string | null;
 }
 
+export interface LocalRideResultRecord {
+  id: string;
+  user_id: string;
+  city: string;
+  location_source: 'device' | 'memory' | 'ip_guess' | 'rider';
+  search_window: string;
+  title: string;
+  organizer: string;
+  ride_date: string;
+  start_time: string;
+  start_location: string;
+  distance_mi: number | null;
+  elevation_ft: number | null;
+  pace: string | null;
+  level: string | null;
+  registration_required: boolean | null;
+  registration_url: string | null;
+  source_url: string;
+  notes: string | null;
+  dedupe_key: string;
+  raw_payload: Record<string, unknown>;
+  created_at?: string;
+  updated_at?: string;
+}
+
 export interface PedalCrewStore {
   userId: string;
   userEmail: string | null;
@@ -52,6 +77,8 @@ export interface PedalCrewStore {
   listEvents(): Promise<EventRecord[]>;
   upsertEvent(ev: Partial<EventRecord> & { title: string; event_date: string }): Promise<EventRecord>;
   cancelEvent(eventId: string): Promise<EventRecord | null>;
+  saveLocalRideResults(rides: Array<Omit<LocalRideResultRecord, 'id' | 'user_id' | 'created_at' | 'updated_at'>>): Promise<LocalRideResultRecord[]>;
+  listLocalRideResults(city?: string): Promise<LocalRideResultRecord[]>;
   getTrainingPlan(weekStart: string): Promise<TrainingPlan | null>;
   saveTrainingPlan(plan: TrainingPlan): Promise<TrainingPlan>;
   getPrefs(): Promise<DailyLoopPrefs>;
@@ -338,6 +365,49 @@ export function createSupabaseStore(
       }
       return { ...plan, id: savedPlan.id };
     },
+    async saveLocalRideResults(rides) {
+      if (rides.length === 0) return [];
+      const now = new Date().toISOString();
+      const rows = rides.map((r) => ({
+        user_id: userId,
+        city: r.city,
+        location_source: r.location_source,
+        search_window: r.search_window,
+        title: r.title,
+        organizer: r.organizer,
+        ride_date: r.ride_date,
+        start_time: r.start_time,
+        start_location: r.start_location,
+        distance_mi: r.distance_mi,
+        elevation_ft: r.elevation_ft,
+        pace: r.pace,
+        level: r.level,
+        registration_required: r.registration_required,
+        registration_url: r.registration_url,
+        source_url: r.source_url,
+        notes: r.notes,
+        dedupe_key: r.dedupe_key,
+        raw_payload: r.raw_payload,
+        updated_at: now,
+      }));
+      const { data, error } = await supabase
+        .from('local_ride_results')
+        .upsert(rows, { onConflict: 'user_id,dedupe_key' })
+        .select('*');
+      if (error) throw new Error(error.message);
+      return (data ?? []) as LocalRideResultRecord[];
+    },
+    async listLocalRideResults(city) {
+      let query = supabase
+        .from('local_ride_results')
+        .select('*')
+        .eq('user_id', userId)
+        .order('ride_date', { ascending: true })
+        .limit(100);
+      if (city) query = query.eq('city', city);
+      const { data } = await query;
+      return (data ?? []) as LocalRideResultRecord[];
+    },
     async getPrefs() {
       const { data } = await supabase.from('daily_loop_prefs').select('*').eq('user_id', userId).maybeSingle();
       return data ? (data as DailyLoopPrefs) : DEFAULT_PREFS(userId);
@@ -497,6 +567,7 @@ export function createSupabaseStore(
         training_plans,
         plan_days,
         external_connections,
+        local_ride_results,
         daily_loop_prefs,
         daily_loop_sends,
         mcp_write_idempotency,
@@ -520,6 +591,7 @@ export function createSupabaseStore(
         fetchTable('training_plans'),
         fetchTable('plan_days'),
         fetchTable('external_connections'),
+        fetchTable('local_ride_results'),
         fetchTable('daily_loop_prefs'),
         fetchTable('daily_loop_sends'),
         fetchTable('mcp_write_idempotency'),
@@ -546,6 +618,7 @@ export function createSupabaseStore(
         training_plans,
         plan_days,
         external_connections,
+        local_ride_results,
         daily_loop_prefs,
         daily_loop_sends,
         mcp_write_idempotency,
@@ -588,6 +661,7 @@ export function createMemoryStore(
   const measurements: MeasurementRecord[] = [];
   const goals: GoalRecord[] = [];
   const events: EventRecord[] = [];
+  const localRideResults: LocalRideResultRecord[] = [];
   const plans = new Map<string, TrainingPlan>();
   const connections = new Map<string, ExternalConnectionRow>();
   const idempotency = new Map<string, unknown>();
@@ -673,6 +747,29 @@ export function createMemoryStore(
       ev.status = 'cancelled';
       return ev;
     },
+    async saveLocalRideResults(rides) {
+      const now = new Date().toISOString();
+      const saved: LocalRideResultRecord[] = [];
+      for (const r of rides) {
+        const idx = localRideResults.findIndex((x) => x.dedupe_key === r.dedupe_key);
+        const row: LocalRideResultRecord = {
+          ...r,
+          id: idx >= 0 ? localRideResults[idx].id : nextId('lr'),
+          user_id: userId,
+          created_at: idx >= 0 ? localRideResults[idx].created_at : now,
+          updated_at: now,
+        };
+        if (idx >= 0) localRideResults[idx] = row;
+        else localRideResults.push(row);
+        saved.push(row);
+      }
+      return saved;
+    },
+    async listLocalRideResults(city) {
+      return localRideResults
+        .filter((r) => (!city || r.city === city))
+        .sort((a, b) => a.ride_date.localeCompare(b.ride_date));
+    },
     async getTrainingPlan(weekStart) { return plans.get(weekStart) ?? null; },
     async saveTrainingPlan(plan) { plans.set(plan.week_start, plan); return plan; },
     async getPrefs() { return { ...prefs }; },
@@ -747,6 +844,7 @@ export function createMemoryStore(
         training_plans: planRows as unknown as Record<string, unknown>[],
         plan_days: planDayRows as unknown as Record<string, unknown>[],
         external_connections: Array.from(connections.values()) as unknown as Record<string, unknown>[],
+        local_ride_results: localRideResults as unknown as Record<string, unknown>[],
         daily_loop_prefs: [{ ...prefs } as unknown as Record<string, unknown>],
         daily_loop_sends: [],
         mcp_write_idempotency: Array.from(idempotency.entries()).map(([k, v]) => ({ key: k, response_json: v })),
@@ -765,6 +863,7 @@ export function createMemoryStore(
       measurements.length = 0;
       goals.length = 0;
       events.length = 0;
+      localRideResults.length = 0;
       plans.clear();
       auditEvents.length = 0;
       return {

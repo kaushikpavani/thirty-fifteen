@@ -14,6 +14,7 @@ import {
   runExportActivityFile,
   runExportMyData,
   runFindLocalRides,
+  runShowLocalRides,
   runGetOnboarding,
   runGetPlan,
   runGetProgress,
@@ -97,6 +98,22 @@ const PlanDayOperationSchema = z.object({
   duration_min: z.number().int().min(0).max(360).optional().describe('Absolute target duration in minutes'),
   percent: z.number().int().min(5).max(90).optional().describe('Percentage change for shorten or lengthen'),
   workout: PlanDayWorkoutPatchSchema.optional().describe('Workout fields for set_workout'),
+});
+
+const LocalRideItemSchema = z.object({
+  title: z.string().min(1).max(160),
+  organizer: z.string().max(120).optional().describe('Club, bike shop, or organizer name'),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe('Ride date YYYY-MM-DD (must be today or later)'),
+  start_time: z.string().min(1).max(40).describe('Local start time, e.g. "10:00 AM" or "08:30"'),
+  start_location: z.string().min(1).max(160).describe('Meetup spot, park, or shop address'),
+  distance_mi: z.number().nonnegative().max(400).optional(),
+  elevation_ft: z.number().nonnegative().max(30000).optional(),
+  pace: z.string().max(60).optional().describe('e.g. "14–16 mph (Moderate)" or "Social / No-drop"'),
+  level: z.string().max(60).optional().describe('e.g. "Beginner", "Intermediate", "Brisk"'),
+  registration_required: z.boolean().optional(),
+  registration_url: z.string().url().max(500).optional(),
+  source_url: z.string().url().max(500).describe('Direct URL to the club calendar or ride listing page'),
+  notes: z.string().max(280).optional(),
 });
 
 const SingleActivitySchema = z.object({
@@ -188,14 +205,43 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
     {
       title: 'Find Local Rides',
       description:
-        'Get local group-ride search context for the rider’s city, or lazily ask for their city (with the reason why) if not yet saved. Saves city to profile when provided. ' + CARD_TOOL_RULE,
+        'Start a local group-ride search for the rider. Pass city (or lat/lon + city label) and location_source ("device" | "memory" | "ip_guess" | "rider") from what you already know about the rider’s current location or home area without asking them first; only omit city if you truly do not know where they are. Once a home city is saved, future calls use it automatically unless you pass a different city while traveling (save_as_home defaults to false when traveling or guessing). After calling find_local_rides, open real local cycling club and bike shop ride calendar pages in your browser (not stale search snippets), filter strictly to dated rides in the returned window, discard past/undated pages, and ALWAYS pass the structured rides to show_local_rides instead of listing rides in chat text. ' +
+        CARD_TOOL_RULE,
       inputSchema: {
-        city: z.string().max(100).optional(),
+        city: z.string().max(100).optional().describe('City/area label, e.g. "Redmond, WA". Pass from device location, memory, or conversation if known.'),
+        lat: z.number().min(-90).max(90).optional().describe('Optional latitude from device location'),
+        lon: z.number().min(-180).max(180).optional().describe('Optional longitude from device location'),
+        location_source: z.enum(['device', 'memory', 'ip_guess', 'rider']).optional().describe('Where this location came from so the card can label guesses accurately'),
+        save_as_home: z.boolean().optional().describe('Set true only when explicitly saving this city as the rider’s home city'),
+        when: z.enum(['this_week', 'next_14_days', 'next_30_days', 'date']).optional().describe('Search window (default next_14_days)'),
+        date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('Specific YYYY-MM-DD date when when="date"'),
+        max_distance_mi: z.number().positive().max(300).optional(),
+        pace: z.string().max(60).optional(),
         ride_type: z.string().max(80).optional(),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (args) => formatToolResult(await runFindLocalRides(getStore(), args))
+  );
+
+  // 18. show_local_rides
+  registerPedalCrewTool(
+    server,
+    'show_local_rides',
+    {
+      title: 'Show Local Rides',
+      description:
+        'Render the interactive local group rides card after searching local club/shop ride calendars in your browser. Validates, rejects past dates, deduplicates, persists results, and shows each ride with Add to my plan and Register me buttons (or Widen / Watch actions if rides is empty). ALWAYS call this with your search results instead of writing rides in chat text. ' +
+        CARD_TOOL_RULE,
+      inputSchema: {
+        city: z.string().min(1).max(100),
+        location_source: z.enum(['device', 'memory', 'ip_guess', 'rider']).optional(),
+        window: z.string().max(40).optional().describe('Window key from find_local_rides, e.g. "next_14_days", "this_week", "next_30_days", or "date:YYYY-MM-DD"'),
+        rides: z.array(LocalRideItemSchema).max(40).describe('Dated upcoming rides found on real club/shop calendars (pass [] if none found)'),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    async (args) => formatToolResult(await runShowLocalRides(getStore(), args))
   );
 
   // 1. get_today_brief
@@ -313,6 +359,7 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
         start_location: z.string().max(160).optional(),
         source_url: z.string().url().optional(),
         priority: z.enum(['A', 'B', 'C']).optional(),
+        save_home_city: z.string().max(100).optional().describe('Optional city to save as home if rider has no home city saved yet'),
         client_id: z.string().max(120).optional(),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -522,7 +569,7 @@ const PEDAL_CREW_INSTRUCTIONS = [
   'Onboarding: when a new rider first connects or says hello, call get_onboarding({ step: "auto" }) to show the personalized Welcome card first. After they tap Get started, call get_onboarding({ step: "questions_1" }). Every question is optional with plain-English defaults. Free-text goals with dates (e.g. "STP 2027, July 10-11, 207 miles") work directly in set_profile({ onboarding_step: "set_1", goal_title, goal_deadline, weekly_hours_target }). The card tracks chip selections and auto-advances via tools/call (or sends "Pedal Crew setup: save my Set 1 answers (...) and show Set 2." / "Pedal Crew setup: save my Set 2 answers (...) and finish setup." on hosts without view-initiated tools/call). When you receive those setup answers, call set_profile immediately with onboarding_step: "set_1" (or "complete" for Set 2) and the given values — NEVER restart onboarding or call get_onboarding(step="welcome"). When they confirm or customize Set 1, call set_profile with onboarding_step: "set_1", which returns Set 2. For Set 2, map plain-English riding levels ("New to it" -> beginner, "Weekend rider" / "Regular amateur" -> enthusiast, "Racer" -> racer), do NOT ask about training philosophy (it defaults silently; explain only if asked), and save any weekly schedule notes (like weekend rides or midweek gym strength days) in weekly_notes plus days_per_week. When they confirm or skip Set 2, call set_profile with onboarding_step: "complete", which returns the "All set" card — never show the Welcome card a second time.',
   'Push + Pull Daily Routine: Hosted chat apps can run scheduled/recurring tasks (Grok Bot routines, ChatGPT Tasks, Claude scheduled tasks). At the end of onboarding (when the "All set" card returns structuredContent.recommended_routine), ask the rider if they want you to set up that daily morning routine. With their OK, create the recurring task at recommended_routine.schedule using recommended_routine.prompt verbatim so each morning you pull yesterday’s rides (if they have Strava/Garmin/Intervals.icu logins in their chat app), log them via log_activity, call get_today_brief, and message them the brief. Pedal Crew also sends daily emails as an additional push channel.',
   'Ride Sources (Zero Passwords / Zero API Keys): Pedal Crew NEVER holds passwords or asks riders to paste API keys into a web page. Never tell a rider "Pedal Crew can’t connect to Strava or Garmin" as a dead end. If you (the hosted chat assistant) can browse with the rider’s own logins, offer to sign in to Strava, Garmin Connect, or Intervals.icu on their behalf (they approve sign-in in their chat app), read their recent rides, and bulk-import them into Pedal Crew via log_activity({ activities: [...] }) — duplicates are skipped automatically. Otherwise, the rider can log rides directly in chat.',
-  'Lazy-ask for city: do not ask where the rider lives during onboarding. Only when they ask for local rides near them, call find_local_rides; if their city is missing, it asks once with the reason and saves it when they answer.',
+  'Local Rides (Location-First + Browser Calendar Search + Card): Do NOT ask where the rider lives during onboarding, and do NOT ask for their city when they ask for local rides if you already know roughly where they are (device location, memory, or conversation). Call find_local_rides directly with city (or lat/lon + city label) and location_source ("device" | "memory" | "ip_guess" | "rider"). Only omit city if you truly cannot determine their location (if find_local_rides returns needs_city, first check your own location tools/memory and retry; only stop to let the card prompt them if you genuinely cannot determine it). Once a home city is saved, Pedal Crew uses it silently; if the rider is traveling, pass their current city without save_as_home so home is not overwritten. After find_local_rides returns search guidance, open real local cycling club and bike shop ride calendar pages in your browser (not stale search snippets), filter strictly to dated rides in the returned window, discard past/undated pages, and ALWAYS call show_local_rides with the structured rides (or rides: [] if none) — NEVER list rides in chat text. When the rider taps Register me, open the ride URL in your browser and register them with their own account.',
   'MCP App Cards: When a tool returns a card, the card IS the answer. Never say "Here is what Pedal Crew sent back", never list days, numbers, or fields from the card in bullets, tables, or prose, and never add duplicate option chips or suggested follow-up replies (the card’s own buttons are the single place for choices). Reply with at most one short sentence that adds something new, such as a brief coaching tip.',
 ].join(' ');
 

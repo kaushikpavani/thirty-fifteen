@@ -174,14 +174,52 @@ function buildModelStructuredContent(
       };
     case 'preferences-saved':
       return { status: 'saved', view: 'preferences_saved' };
-    case 'local-rides':
+    case 'local-rides': {
+      const state = typeof sc.state === 'string' ? sc.state : sc.needs_city ? 'needs_city' : 'searching';
+      if (state === 'needs_city' || sc.needs_city) {
+        return {
+          status: 'needs_location',
+          view: 'local_rides',
+          needs_city: true,
+          action_for_host: 'determine_location_and_retry_or_wait_for_card',
+        };
+      }
+      if (state === 'results' || state === 'empty') {
+        const rides = Array.isArray(sc.rides) ? sc.rides : [];
+        return {
+          status: rides.length > 0 ? 'shown' : 'empty',
+          view: 'local_rides',
+          city: sc.city,
+          window: sc.window,
+          ride_count: rides.length,
+          rejected_past_count: sc.rejected_past_count ?? 0,
+          deduped_count: sc.deduped_count ?? 0,
+          show_confirm_line: Boolean(sc.show_confirm_line),
+          is_traveling: Boolean(sc.is_traveling),
+          ...(rides.length === 0 && sc.recommended_watch_routine
+            ? { recommended_watch_routine: sc.recommended_watch_routine }
+            : {}),
+        };
+      }
       return {
-        status: 'shown',
+        status: 'searching',
         view: 'local_rides',
-        needs_city: Boolean(sc.needs_city),
+        needs_city: false,
         ...(sc.city ? { city: sc.city } : {}),
+        ...(sc.home_city ? { home_city: sc.home_city } : {}),
+        is_traveling: Boolean(sc.is_traveling),
+        show_confirm_line: Boolean(sc.show_confirm_line),
+        ...(sc.location_source ? { location_source: sc.location_source } : {}),
+        ...(sc.today ? { today: sc.today } : {}),
+        ...(sc.window ? { window: sc.window } : {}),
+        ...(sc.window_start ? { window_start: sc.window_start } : {}),
+        ...(sc.window_end ? { window_end: sc.window_end } : {}),
+        ...(sc.max_distance_mi != null ? { max_distance_mi: sc.max_distance_mi } : {}),
+        ...(sc.pace ? { pace: sc.pace } : {}),
         ...(Array.isArray(sc.search_queries) ? { search_queries: sc.search_queries } : {}),
+        next_tool: 'show_local_rides',
       };
+    }
     case 'export-ready':
       return {
         status: 'ready',
@@ -692,15 +730,293 @@ export async function runGetOnboarding(
   return buildAllSetOutput(saved, goals);
 }
 
-// 16. find_local_rides (lazy-ask for city)
+// 16 & 18. find_local_rides + show_local_rides
+export type LocationSource = 'device' | 'memory' | 'ip_guess' | 'rider';
+export type LocalRideWhen = 'this_week' | 'next_14_days' | 'next_30_days' | 'date';
+
+export interface LocalRideInput {
+  title: string;
+  organizer?: string;
+  date: string;
+  start_time: string;
+  start_location: string;
+  distance_mi?: number;
+  elevation_ft?: number;
+  pace?: string;
+  level?: string;
+  registration_required?: boolean;
+  registration_url?: string;
+  source_url: string;
+  notes?: string;
+}
+
+export interface ValidatedLocalRide {
+  title: string;
+  organizer: string;
+  date: string;
+  start_time: string;
+  start_location: string;
+  distance_mi: number | null;
+  elevation_ft: number | null;
+  pace: string | null;
+  level: string | null;
+  registration_required: boolean | null;
+  registration_url: string | null;
+  source_url: string;
+  notes: string | null;
+  dedupe_key: string;
+}
+
+export function normalizeCityKey(city: string): string {
+  return city
+    .toLowerCase()
+    .replace(/[^a-z0-9s]/g, ' ')
+    .replace(/s+/g, ' ')
+    .trim();
+}
+
+export function suggestCityFromTimezone(tz?: string | null): string | null {
+  if (!tz) return null;
+  const map: Record<string, string> = {
+    'America/Los_Angeles': 'Seattle, WA',
+    'America/Vancouver': 'Vancouver, BC',
+    'America/Denver': 'Denver, CO',
+    'America/Phoenix': 'Phoenix, AZ',
+    'America/Chicago': 'Chicago, IL',
+    'America/New_York': 'New York, NY',
+    'America/Toronto': 'Toronto, ON',
+    'America/Anchorage': 'Anchorage, AK',
+    'Pacific/Honolulu': 'Honolulu, HI',
+    'Europe/London': 'London, UK',
+    'Europe/Paris': 'Paris, France',
+    'Europe/Berlin': 'Berlin, Germany',
+    'Europe/Amsterdam': 'Amsterdam, Netherlands',
+    'Australia/Sydney': 'Sydney, Australia',
+    'Australia/Melbourne': 'Melbourne, Australia',
+  };
+  return map[tz] ?? null;
+}
+
+export function computeLocalRideWindow(
+  todayIso: string,
+  when?: LocalRideWhen | string,
+  specificDate?: string
+): { windowKey: string; windowLabel: string; startDate: string; endDate: string } {
+  if (when === 'date' && specificDate && /^\d{4}-\d{2}-\d{2}$/.test(specificDate)) {
+    const start = specificDate < todayIso ? todayIso : specificDate;
+    return {
+      windowKey: `date:${start}`,
+      windowLabel: start,
+      startDate: start,
+      endDate: start,
+    };
+  }
+  if (when === 'this_week') {
+    return {
+      windowKey: 'this_week',
+      windowLabel: 'this week',
+      startDate: todayIso,
+      endDate: addDaysIso(todayIso, 6),
+    };
+  }
+  if (when === 'next_30_days') {
+    return {
+      windowKey: 'next_30_days',
+      windowLabel: 'the next 30 days',
+      startDate: todayIso,
+      endDate: addDaysIso(todayIso, 30),
+    };
+  }
+  return {
+    windowKey: 'next_14_days',
+    windowLabel: 'the next 2 weeks',
+    startDate: todayIso,
+    endDate: addDaysIso(todayIso, 14),
+  };
+}
+
+function windowLabelFromKey(windowKey?: string): string {
+  if (!windowKey || windowKey === 'next_14_days') return 'the next 2 weeks';
+  if (windowKey === 'this_week') return 'this week';
+  if (windowKey === 'next_30_days') return 'the next 30 days';
+  if (windowKey.startsWith('date:')) return windowKey.slice(5);
+  return windowKey;
+}
+
+function isValidHttpUrl(val?: string | null): boolean {
+  if (!val) return false;
+  try {
+    const u = new URL(val.trim());
+    return u.protocol === 'http:' || u.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+function buildLocalRideDedupeKey(ride: { date: string; title: string; start_location: string; source_url: string }): string {
+  const normTitle = ride.title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const normLoc = ride.start_location.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  return `${ride.date}|${normTitle}|${normLoc}`;
+}
+
+function scoreRideCompleteness(r: ValidatedLocalRide): number {
+  let score = 0;
+  if (r.distance_mi != null) score += 2;
+  if (r.elevation_ft != null) score += 1;
+  if (r.pace) score += 2;
+  if (r.level) score += 1;
+  if (r.registration_url) score += 2;
+  if (r.notes) score += 1;
+  return score;
+}
+
+export function validateAndDedupeLocalRides(
+  rides: LocalRideInput[],
+  todayIso: string
+): {
+  accepted: ValidatedLocalRide[];
+  rejected_past_count: number;
+  rejected_invalid_count: number;
+  deduped_count: number;
+} {
+  let rejected_past_count = 0;
+  let rejected_invalid_count = 0;
+  let deduped_count = 0;
+  const byKey = new Map<string, ValidatedLocalRide>();
+  const byUrlDate = new Map<string, string>();
+
+  for (const raw of rides) {
+    const title = typeof raw.title === 'string' ? raw.title.trim() : '';
+    const date = typeof raw.date === 'string' ? raw.date.trim() : '';
+    const start_time = typeof raw.start_time === 'string' ? raw.start_time.trim() : '';
+    const start_location = typeof raw.start_location === 'string' ? raw.start_location.trim() : '';
+    const source_url = typeof raw.source_url === 'string' ? raw.source_url.trim() : '';
+
+    if (!title || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !start_time || !start_location || !isValidHttpUrl(source_url)) {
+      rejected_invalid_count++;
+      continue;
+    }
+    if (date < todayIso) {
+      rejected_past_count++;
+      continue;
+    }
+
+    const regUrl = raw.registration_url && isValidHttpUrl(raw.registration_url) ? raw.registration_url.trim() : null;
+    const organizer = typeof raw.organizer === 'string' && raw.organizer.trim() ? raw.organizer.trim() : 'Local cycling group';
+    const dedupe_key = buildLocalRideDedupeKey({ date, title, start_location, source_url });
+
+    const normalized: ValidatedLocalRide = {
+      title,
+      organizer,
+      date,
+      start_time,
+      start_location,
+      distance_mi: typeof raw.distance_mi === 'number' && Number.isFinite(raw.distance_mi) && raw.distance_mi >= 0 ? Math.round(raw.distance_mi * 10) / 10 : null,
+      elevation_ft: typeof raw.elevation_ft === 'number' && Number.isFinite(raw.elevation_ft) && raw.elevation_ft >= 0 ? Math.round(raw.elevation_ft) : null,
+      pace: typeof raw.pace === 'string' && raw.pace.trim() ? raw.pace.trim() : null,
+      level: typeof raw.level === 'string' && raw.level.trim() ? raw.level.trim() : null,
+      registration_required: typeof raw.registration_required === 'boolean' ? raw.registration_required : null,
+      registration_url: regUrl,
+      source_url,
+      notes: typeof raw.notes === 'string' && raw.notes.trim() ? raw.notes.trim().slice(0, 280) : null,
+      dedupe_key,
+    };
+
+    const urlDateKey = `${date}|${source_url.toLowerCase().replace(/\/$/, '')}`;
+    const existingKey = byKey.has(dedupe_key) ? dedupe_key : byUrlDate.get(urlDateKey);
+    if (existingKey && byKey.has(existingKey)) {
+      deduped_count++;
+      const prev = byKey.get(existingKey)!;
+      if (scoreRideCompleteness(normalized) > scoreRideCompleteness(prev)) {
+        byKey.set(existingKey, { ...normalized, dedupe_key: existingKey });
+      }
+      continue;
+    }
+
+    byKey.set(dedupe_key, normalized);
+    byUrlDate.set(urlDateKey, dedupe_key);
+  }
+
+  const accepted = Array.from(byKey.values()).sort((a, b) => {
+    const cmp = a.date.localeCompare(b.date);
+    if (cmp !== 0) return cmp;
+    return a.start_time.localeCompare(b.start_time);
+  });
+
+  return { accepted, rejected_past_count, rejected_invalid_count, deduped_count };
+}
+
+export function buildWeeklyLocalRidesRoutine(city: string, timezone = 'America/Los_Angeles') {
+  return {
+    schedule: `Every Thursday at 18:00 (${timezone})`,
+    prompt: `Every Thursday at 18:00 (${timezone}): call Pedal Crew find_local_rides({ city: "${city}", when: "next_14_days" }), open local cycling club and bike shop ride calendar pages in your browser for upcoming dated rides in the next 14 days, discard past or undated pages, and call Pedal Crew show_local_rides with what you find so I get a card of upcoming rides near ${city}.`,
+  };
+}
+
 export async function runFindLocalRides(
   store: PedalCrewStore,
-  input: { city?: string; ride_type?: string }
+  input: {
+    city?: string;
+    lat?: number;
+    lon?: number;
+    location_source?: LocationSource;
+    save_as_home?: boolean;
+    when?: LocalRideWhen;
+    date?: string;
+    max_distance_mi?: number;
+    pace?: string;
+    ride_type?: string;
+  }
 ): Promise<ToolOutput> {
   let profile = await store.getProfile();
-  const providedCity = input.city?.trim();
-  if (providedCity && providedCity !== profile.city) {
-    profile = await store.upsertProfile({ city: providedCity });
+  const today = todayIsoInTz(profile.timezone);
+  const windowInfo = computeLocalRideWindow(today, input.when, input.date);
+  const savedHome = profile.city?.trim() || null;
+
+  const coordLabel =
+    input.lat != null && input.lon != null && Number.isFinite(input.lat) && Number.isFinite(input.lon)
+      ? `${input.lat.toFixed(3)}, ${input.lon.toFixed(3)}`
+      : '';
+  const providedCity = input.city?.trim() || coordLabel;
+
+  // Case 1: Neither saved home city nor host-provided location
+  if (!providedCity && !savedHome) {
+    const why = 'Your city lets your assistant check local cycling club and bike shop ride calendars near you.';
+    const suggestedCity = suggestCityFromTimezone(profile.timezone);
+    return {
+      view: 'local-rides',
+      cardSummary: 'city picker for local group rides',
+      cardText:
+        'First check if you already know the rider’s location (device location, memory, or conversation) and call find_local_rides again with city (or lat/lon + city) and location_source. Only if you truly cannot determine it, stop and let the rider enter their city in the card above.',
+      text: `Where do you ride? ${why}`,
+      structuredContent: {
+        state: 'needs_city',
+        needs_city: true,
+        why,
+        suggested_city: suggestedCity,
+        timezone: profile.timezone,
+        when: windowInfo.windowKey,
+      },
+    };
+  }
+
+  const effectiveCity = providedCity || savedHome!;
+  const matchesSavedHome = Boolean(savedHome && normalizeCityKey(effectiveCity) === normalizeCityKey(savedHome));
+
+  const effectiveSource: LocationSource = !providedCity || matchesSavedHome
+    ? 'rider'
+    : (input.location_source ?? 'device');
+
+  // Save as home ONLY when:
+  // - explicitly requested (save_as_home: true), OR
+  // - no home city is saved yet AND the rider themselves provided it (location_source: 'rider' and save_as_home !== false)
+  const shouldSaveHome =
+    Boolean(providedCity) &&
+    !matchesSavedHome &&
+    (input.save_as_home === true || (!savedHome && input.location_source === 'rider' && input.save_as_home !== false));
+
+  if (shouldSaveHome) {
+    profile = await store.upsertProfile({ city: effectiveCity });
     await store.recordAuditEvent({
       event_type: 'local_rides_city_saved',
       source: 'mcp',
@@ -708,42 +1024,174 @@ export async function runFindLocalRides(
       tool_name: 'find_local_rides',
       entity_type: 'rider_profiles',
       entity_id: store.userId,
-      detail: { city: profile.city },
+      detail: { city: profile.city, location_source: effectiveSource },
     });
   }
 
-  if (!profile.city) {
-    const why = 'Your city helps me find local group rides near you. I only ask when you want local rides, and you can change it anytime.';
-    return {
-      view: 'local-rides',
-      cardText: 'Where do you live? Your city helps me find local group rides near you.',
-      text: `Where do you live? ${why}`,
-      structuredContent: {
-        needs_city: true,
-        why,
-      },
-    };
-  }
+  const currentHome = profile.city?.trim() || null;
+  const isTraveling = Boolean(currentHome && normalizeCityKey(effectiveCity) !== normalizeCityKey(currentHome));
+  const isUnconfirmedGuess = !currentHome && effectiveSource !== 'rider';
+  const showConfirmLine = isTraveling || isUnconfirmedGuess;
+  const confirmPrefix = isTraveling
+    ? 'Near'
+    : effectiveSource === 'ip_guess'
+      ? 'Best guess:'
+      : 'Based on your location:';
 
-  const events = await store.listEvents();
-  const today = todayIsoInTz(profile.timezone);
-  const upcoming = events.filter((e) => e.status === 'planned' && e.event_date >= today);
-  const rideType = input.ride_type?.trim() || 'group road bike rides';
+  const rideType = input.ride_type?.trim() || 'group cycling rides';
+  const yearMonth = today.slice(0, 7);
   const searchQueries = [
-    `${rideType} near ${profile.city}`,
-    `cycling club rides ${profile.city} this weekend`,
+    `${effectiveCity} cycling club ride calendar ${yearMonth}`,
+    `${rideType} near ${effectiveCity} calendar ${today.slice(0, 4)}`,
+    `bike shop group rides ${effectiveCity} schedule`,
   ];
+
+  const filterHints = [
+    input.max_distance_mi ? `max distance ${input.max_distance_mi} mi` : null,
+    input.pace ? `pace ${input.pace}` : null,
+  ].filter(Boolean);
+
+  const hostGuidance =
+    `Search for dated local group rides near ${effectiveCity} between ${windowInfo.startDate} and ${windowInfo.endDate} (today is ${today}${filterHints.length ? `, ${filterHints.join(', ')}` : ''}). Open actual local cycling club and bike shop ride calendar pages in your browser (not just stale search snippets), filter strictly to rides dated ${windowInfo.startDate} to ${windowInfo.endDate}, discard any past or undated pages, then call show_local_rides({ city: "${effectiveCity}", location_source: "${effectiveSource}", window: "${windowInfo.windowKey}", rides: [...] }). Pass rides: [] if none found. Never list rides in chat text.`;
+
   return {
     view: 'local-rides',
-    cardText: `City set to ${profile.city}. Pick any ride you find and I’ll put it on your plan.`,
-    text: `Local rides context for ${profile.city}. Search queries: ${searchQueries.join('; ')}. Upcoming planned events: ${upcoming.length}.`,
+    cardSummary: `searching rides near ${effectiveCity} for ${windowInfo.windowLabel}`,
+    cardText: hostGuidance,
+    text: `Searching for dated local group rides near ${effectiveCity} (${windowInfo.startDate} to ${windowInfo.endDate}). ${hostGuidance}`,
     structuredContent: {
+      state: 'searching',
       needs_city: false,
-      city: profile.city,
+      city: effectiveCity,
+      home_city: currentHome,
+      is_traveling: isTraveling,
+      show_confirm_line: showConfirmLine,
+      confirm_prefix: confirmPrefix,
+      location_source: effectiveSource,
+      today,
+      window: windowInfo.windowKey,
+      window_label: windowInfo.windowLabel,
+      window_start: windowInfo.startDate,
+      window_end: windowInfo.endDate,
+      max_distance_mi: input.max_distance_mi ?? null,
+      pace: input.pace ?? null,
       my_clubs: profile.my_clubs ?? [],
-      upcoming_events: upcoming,
       search_queries: searchQueries,
-      hint: `I’ve saved ${profile.city}. Use web search to pick a ride and I’ll add it to your plan with a day-before brief.`,
+    },
+  };
+}
+
+export async function runShowLocalRides(
+  store: PedalCrewStore,
+  input: {
+    city: string;
+    location_source?: LocationSource;
+    window?: string;
+    rides: LocalRideInput[];
+  }
+): Promise<ToolOutput> {
+  const profile = await store.getProfile();
+  const today = todayIsoInTz(profile.timezone);
+  const city = input.city.trim() || profile.city?.trim() || 'your area';
+  const savedHome = profile.city?.trim() || null;
+  const matchesSavedHome = Boolean(savedHome && normalizeCityKey(city) === normalizeCityKey(savedHome));
+
+  const locSource: LocationSource = matchesSavedHome ? 'rider' : (input.location_source ?? (savedHome ? 'device' : 'device'));
+  const isTraveling = Boolean(savedHome && !matchesSavedHome);
+  const isUnconfirmedGuess = !savedHome && locSource !== 'rider';
+  const showConfirmLine = isTraveling || isUnconfirmedGuess;
+  const confirmPrefix = isTraveling
+    ? 'Near'
+    : locSource === 'ip_guess'
+      ? 'Best guess:'
+      : 'Based on your location:';
+
+  const windowKey = input.window?.trim() || 'next_14_days';
+  const windowLabel = windowLabelFromKey(windowKey);
+
+  const { accepted, rejected_past_count, rejected_invalid_count, deduped_count } = validateAndDedupeLocalRides(
+    Array.isArray(input.rides) ? input.rides : [],
+    today
+  );
+
+  if (accepted.length > 0) {
+    await store.saveLocalRideResults(
+      accepted.map((r) => ({
+        city,
+        location_source: locSource,
+        search_window: windowKey,
+        title: r.title,
+        organizer: r.organizer,
+        ride_date: r.date,
+        start_time: r.start_time,
+        start_location: r.start_location,
+        distance_mi: r.distance_mi,
+        elevation_ft: r.elevation_ft,
+        pace: r.pace,
+        level: r.level,
+        registration_required: r.registration_required,
+        registration_url: r.registration_url,
+        source_url: r.source_url,
+        notes: r.notes,
+        dedupe_key: r.dedupe_key,
+        raw_payload: r as unknown as Record<string, unknown>,
+      }))
+    );
+  }
+
+  await store.recordAuditEvent({
+    event_type: 'local_rides_shown',
+    source: 'mcp',
+    actor: 'system',
+    tool_name: 'show_local_rides',
+    entity_type: 'local_ride_results',
+    entity_id: store.userId,
+    detail: {
+      city,
+      location_source: locSource,
+      window: windowKey,
+      accepted_count: accepted.length,
+      rejected_past_count,
+      rejected_invalid_count,
+      deduped_count,
+    },
+  });
+
+  const recommendedWatchRoutine = buildWeeklyLocalRidesRoutine(city, profile.timezone);
+  const state = accepted.length > 0 ? 'results' : 'empty';
+
+  const fallbackText =
+    accepted.length > 0
+      ? `Found ${accepted.length} upcoming local ${accepted.length === 1 ? 'ride' : 'rides'} near ${city} (${windowLabel}): ` +
+        accepted
+          .map((r) => `${r.date} ${r.start_time} — ${r.title} (${r.organizer}, ${r.start_location}${r.distance_mi != null ? `, ${r.distance_mi} mi` : ''}${r.pace ? `, ${r.pace}` : ''}) ${r.source_url}`)
+          .join('; ')
+      : `No dated local rides found near ${city} for ${windowLabel}. You can widen the search to 30 days or set up a weekly watch routine.`;
+
+  return {
+    view: 'local-rides',
+    cardSummary:
+      accepted.length > 0
+        ? `${accepted.length} upcoming local ${accepted.length === 1 ? 'ride' : 'rides'} near ${city} (${windowLabel})`
+        : `no dated rides found near ${city} for ${windowLabel}`,
+    text: fallbackText,
+    structuredContent: {
+      state,
+      needs_city: false,
+      city,
+      home_city: savedHome,
+      is_traveling: isTraveling,
+      show_confirm_line: showConfirmLine,
+      confirm_prefix: confirmPrefix,
+      location_source: locSource,
+      window: windowKey,
+      window_label: windowLabel,
+      today,
+      rides: accepted,
+      rejected_past_count,
+      rejected_invalid_count,
+      deduped_count,
+      recommended_watch_routine: recommendedWatchRoutine,
     },
   };
 }
@@ -1106,13 +1554,26 @@ export async function runAddEvent(
     start_location?: string;
     source_url?: string;
     priority?: 'A' | 'B' | 'C';
+    save_home_city?: string;
     client_id?: string;
   }
 ): Promise<ToolOutput> {
   const cached = await store.getIdempotent<ToolOutput>('add_event', input.client_id);
   if (cached) return cached;
 
-  const profile = await store.getProfile();
+  let profile = await store.getProfile();
+  if (!profile.city && input.save_home_city?.trim()) {
+    profile = await store.upsertProfile({ city: input.save_home_city.trim() });
+    await store.recordAuditEvent({
+      event_type: 'local_rides_city_saved',
+      source: 'mcp',
+      actor: 'rider',
+      tool_name: 'add_event',
+      entity_type: 'rider_profiles',
+      entity_id: store.userId,
+      detail: { city: profile.city, confirmed_via: 'add_event' },
+    });
+  }
   const action = input.action ?? 'add';
 
   if (action === 'cancel' && input.event_id) {

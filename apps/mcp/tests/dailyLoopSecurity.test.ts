@@ -160,6 +160,7 @@ describe('Charts, crypto, Intervals.icu mapping, and export ZIP', () => {
       training_plans: [],
       plan_days: [],
       external_connections: [],
+      local_ride_results: [],
       daily_loop_prefs: [],
       daily_loop_sends: [],
       mcp_write_idempotency: [],

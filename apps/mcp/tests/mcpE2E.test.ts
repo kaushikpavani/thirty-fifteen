@@ -24,7 +24,7 @@ describe('End-to-end MCP server over JSON-RPC (all 15 tools + 11+ ui:// views)',
     const { client } = await createConnectedTestMcp();
 
     const toolsList = await client.listTools();
-    expect(toolsList.tools).toHaveLength(17);
+    expect(toolsList.tools).toHaveLength(18);
     const names = toolsList.tools.map((t) => t.name).sort();
     expect(names).toEqual([
       'add_event',
@@ -44,6 +44,7 @@ describe('End-to-end MCP server over JSON-RPC (all 15 tools + 11+ ui:// views)',
       'set_goal',
       'set_preferences',
       'set_profile',
+      'show_local_rides',
     ]);
 
     const resList = await client.listResources();
@@ -353,7 +354,7 @@ describe('Card results do not repeat card data in text content', () => {
     expect(askSc.needs_city).toBe(true);
     expect(askSc.why.toLowerCase()).toContain('local');
 
-    const withCity = await client.callTool({ name: 'find_local_rides', arguments: { city: 'Redmond, WA' } });
+    const withCity = await client.callTool({ name: 'find_local_rides', arguments: { city: 'Redmond, WA', location_source: 'rider' } });
     const withSc = withCity.structuredContent as { needs_city: boolean; city: string; search_queries: string[] };
     expect(withSc.needs_city).toBe(false);
     expect(withSc.city).toBe('Redmond, WA');
@@ -383,7 +384,7 @@ describe('Card results do not repeat card data in text content', () => {
   it('exposes SEP-1865 _meta.ui.resourceUri + ui/resourceUri on every tool and text/html;profile=mcp-app + _meta.ui on every resource', async () => {
     const { client } = await createConnectedTestMcp();
     const toolsList = await client.listTools();
-    expect(toolsList.tools).toHaveLength(17);
+    expect(toolsList.tools).toHaveLength(18);
     for (const t of toolsList.tools) {
       const meta = (t as unknown as { _meta?: Record<string, unknown> })._meta;
       expect(meta, t.name).toBeDefined();

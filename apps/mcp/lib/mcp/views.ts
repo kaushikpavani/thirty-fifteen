@@ -145,6 +145,7 @@ export const MCP_APP_RESOURCE_META = {
 export const MCP_TOOL_VIEWS = {
   get_onboarding: MCP_APP_VIEWS.welcome.uri,
   find_local_rides: MCP_APP_VIEWS['local-rides'].uri,
+  show_local_rides: MCP_APP_VIEWS['local-rides'].uri,
   get_today_brief: MCP_APP_VIEWS['today-brief'].uri,
   get_progress: MCP_APP_VIEWS['goal-dashboard'].uri,
   query_data: MCP_APP_VIEWS['metric-trends'].uri,
@@ -805,6 +806,146 @@ const SHARED_CSS = `
     color: var(--muted);
     font-size: 13px;
   }
+  .city-form {
+    display: flex;
+    gap: 8px;
+    align-items: stretch;
+  }
+  .city-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 40px;
+    padding: 0 12px;
+    border-radius: 10px;
+    border: 1px solid var(--border-strong);
+    background: var(--bg);
+    color: var(--fg);
+    font: inherit;
+    font-size: 14px;
+    outline: none;
+  }
+  .city-input:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent);
+  }
+  .confirm-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 7px 10px;
+    border-radius: 10px;
+    background: var(--tile-bg);
+    border: 1px solid var(--border);
+    font-size: 12px;
+    color: var(--fg-2);
+  }
+  .confirm-bar-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .link-btn {
+    border: none;
+    background: transparent;
+    color: var(--accent);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 2px 0;
+    cursor: pointer;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .link-btn:hover { opacity: 0.85; }
+  .searching-box {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 13px 14px;
+    border-radius: 13px;
+    background: var(--tile-bg);
+    border: 1px solid var(--border);
+  }
+  .pulse-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 999px;
+    background: var(--accent);
+    margin-top: 5px;
+    flex: 0 0 auto;
+    animation: pc-pulse 1.4s ease-in-out infinite;
+  }
+  @keyframes pc-pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.35; transform: scale(0.82); }
+  }
+  .ride-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .ride-card {
+    background: var(--tile-bg);
+    border: 1px solid var(--border);
+    border-radius: 13px;
+    padding: 12px 13px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .ride-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .ride-when {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--accent);
+    letter-spacing: 0.01em;
+  }
+  .ride-source {
+    font-size: 11.5px;
+    color: var(--muted);
+    text-decoration: none;
+    font-weight: 600;
+  }
+  .ride-source:hover { color: var(--fg); text-decoration: underline; }
+  .ride-title {
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--fg);
+    line-height: 1.25;
+  }
+  .ride-org {
+    font-size: 12px;
+    color: var(--muted);
+    margin-top: 1px;
+  }
+  .ride-start {
+    font-size: 12.5px;
+    color: var(--fg-2);
+    line-height: 1.35;
+  }
+  .ride-notes {
+    font-size: 12px;
+    color: var(--muted);
+    line-height: 1.35;
+  }
+  .ride-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 2px;
+  }
+  .ride-actions .btn {
+    padding: 7px 12px;
+    font-size: 12.5px;
+  }
 `;
 
 /**
@@ -824,6 +965,7 @@ const CLIENT_SCRIPT = `
   let toolCallTimeoutMs = 12000;
   let hostInfo = { name: null, version: null };
   let hostCapabilities = null;
+  let hostContext = {};
   let initResolvers = [];
   let activeCleanup = null;
   const pendingRpc = new Map();
@@ -1993,40 +2135,312 @@ const CLIENT_SCRIPT = `
     ]);
   }
 
+  function formatRideDateShort(isoDate) {
+    if (!isoDate || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(isoDate)) return isoDate || '';
+    const d = new Date(isoDate + 'T12:00:00Z');
+    const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    return days[d.getUTCDay()] + ', ' + months[d.getUTCMonth()] + ' ' + d.getUTCDate();
+  }
+
+  function inferSuggestedCity(p) {
+    if (hostContext && typeof hostContext === 'object') {
+      const loc = hostContext.location || hostContext.userLocation || null;
+      if (loc && typeof loc === 'object') {
+        const city = loc.city || loc.locality || '';
+        const region = loc.region || loc.state || '';
+        if (city) return region ? (city + ', ' + region) : String(city);
+      }
+      if (typeof hostContext.city === 'string' && hostContext.city.trim()) {
+        return hostContext.city.trim();
+      }
+      if (typeof hostContext.timeZone === 'string') {
+        const tzMap = {
+          'America/Los_Angeles': 'Seattle, WA',
+          'America/New_York': 'New York, NY',
+          'America/Chicago': 'Chicago, IL',
+          'America/Denver': 'Denver, CO',
+          'Europe/London': 'London, UK',
+        };
+        if (tzMap[hostContext.timeZone]) return tzMap[hostContext.timeZone];
+      }
+    }
+    return p.suggested_city || null;
+  }
+
+  function buildInlineCityEditor(opts) {
+    const input = h('input', {
+      class: 'city-input',
+      type: 'text',
+      placeholder: 'e.g. Redmond, WA or Austin, TX',
+      value: opts.initialValue || '',
+      'aria-label': 'City',
+    });
+    const saveBtn = h('button', { class: 'btn primary', type: 'button' }, opts.buttonLabel || 'Save');
+    function submitCity(rawVal) {
+      const val = String(rawVal != null ? rawVal : input.value).trim();
+      if (!val) {
+        input.focus();
+        return;
+      }
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'Searching…';
+      callServerTool(
+        'find_local_rides',
+        {
+          city: val,
+          location_source: 'rider',
+          save_as_home: opts.saveAsHome !== false,
+          ...(opts.when ? { when: opts.when } : {}),
+        },
+        'Pedal Crew: my city is ' + val + ', find local rides',
+        {
+          onFallback: () => {
+            saveBtn.disabled = false;
+            saveBtn.textContent = 'Sent ✓';
+          },
+        }
+      );
+    }
+    saveBtn.addEventListener('click', () => submitCity());
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        submitCity();
+      }
+    });
+    const formRow = h('div', { class: 'city-form' }, [input, saveBtn]);
+    const nodes = [formRow];
+    if (opts.suggestedCity) {
+      const chip = h('button', { class: 'btn', type: 'button', style: 'padding:6px 12px;font-size:12.5px;' }, 'Use ' + opts.suggestedCity);
+      chip.addEventListener('click', () => {
+        input.value = opts.suggestedCity;
+        submitCity(opts.suggestedCity);
+      });
+      nodes.push(h('div', { class: 'chip-row' }, [chip]));
+    }
+    return h('div', { class: 'stack', style: 'gap:8px;' }, nodes);
+  }
+
+  function buildConfirmBar(p) {
+    if (!p.show_confirm_line) return null;
+    const editorHost = h('div', { style: 'display:none;margin-top:8px;' });
+    let editorOpen = false;
+    const changeBtn = h('button', { class: 'link-btn', type: 'button' }, 'Change');
+    changeBtn.addEventListener('click', () => {
+      editorOpen = !editorOpen;
+      if (editorOpen) {
+        editorHost.innerHTML = '';
+        editorHost.appendChild(
+          buildInlineCityEditor({
+            initialValue: p.city || '',
+            saveAsHome: !p.home_city,
+            when: p.window,
+            buttonLabel: 'Search',
+          })
+        );
+        editorHost.style.display = 'block';
+        changeBtn.textContent = 'Cancel';
+      } else {
+        editorHost.style.display = 'none';
+        changeBtn.textContent = 'Change';
+      }
+      notifySize();
+    });
+
+    const rightActions = [];
+    if (p.is_traveling && p.home_city) {
+      const homeBtn = h('button', { class: 'link-btn', type: 'button' }, 'Use home instead');
+      homeBtn.addEventListener('click', () => {
+        homeBtn.disabled = true;
+        homeBtn.textContent = 'Switching…';
+        callServerTool(
+          'find_local_rides',
+          { city: p.home_city, location_source: 'rider', ...(p.window ? { when: p.window } : {}) },
+          'Pedal Crew: find local rides near ' + p.home_city
+        );
+      });
+      rightActions.push(homeBtn);
+    }
+    rightActions.push(changeBtn);
+
+    const prefix = p.is_traveling
+      ? 'Near ' + (p.city || 'your location')
+      : (p.confirm_prefix || 'Based on your location:') + ' ' + (p.city || 'your location');
+
+    const bar = h('div', { class: 'confirm-bar' }, [
+      h('span', null, prefix),
+      h('div', { class: 'confirm-bar-actions' }, rightActions),
+    ]);
+    return h('div', null, [bar, editorHost]);
+  }
+
   function renderLocalRides(p) {
-    if (p.needs_city) {
-      setPill('Optional · City needed', 'gold');
+    const state = p.state || (p.needs_city ? 'needs_city' : (Array.isArray(p.rides) ? (p.rides.length > 0 ? 'results' : 'empty') : 'searching'));
+
+    // 1. City input (last-resort fallback when host couldn't determine location)
+    if (state === 'needs_city' || p.needs_city) {
+      setPill('Set city', 'gold');
+      const suggested = inferSuggestedCity(p);
       return h('div', { class: 'stack' }, [
         h('div', null, [
           h('p', { class: 'kicker' }, 'Local group rides'),
           h('h1', null, 'Where do you ride?'),
-          h('p', { class: 'lead' }, p.why || 'Your city helps me find local group rides near you. I only ask when you want local rides, and you can change it anytime.'),
+          h('p', { class: 'lead' }, p.why || 'Your city lets your assistant check local cycling club and bike shop ride calendars near you.'),
         ]),
-        h('div', { class: 'tile' }, [
-          h('div', { class: 'stat-label' }, 'Tell me your city in chat'),
-          h('p', { class: 'muted', style: 'margin-top:4px;' }, 'For example: “Redmond, WA” or “Austin, TX”. I’ll save it so I don’t have to ask again.'),
+        buildInlineCityEditor({
+          suggestedCity: suggested,
+          saveAsHome: true,
+          when: p.when,
+          buttonLabel: 'Save',
+        }),
+      ]);
+    }
+
+    // 2. Searching state
+    if (state === 'searching') {
+      setPill(p.city || 'Searching', 'accent');
+      const confirmNode = buildConfirmBar(p);
+      const winLabel = p.window_label || 'the next 2 weeks';
+      return h('div', { class: 'stack' }, [
+        confirmNode,
+        h('div', { class: 'searching-box' }, [
+          h('span', { class: 'pulse-dot', 'aria-hidden': 'true' }),
+          h('div', null, [
+            h('div', { style: 'font-size:14px;font-weight:700;color:var(--fg);' }, 'Searching rides near ' + (p.city || 'you') + ' for ' + winLabel + '…'),
+            h('div', { class: 'muted', style: 'margin-top:3px;font-size:12.5px;' }, 'Opening local club and bike shop ride calendars for dated upcoming rides.'),
+          ]),
         ]),
       ]);
     }
-    setPill(p.city || 'Local rides', 'accent');
-    const events = Array.isArray(p.upcoming_events) ? p.upcoming_events : [];
-    const clubs = Array.isArray(p.my_clubs) ? p.my_clubs : [];
+
+    // 3. Results state
+    const rides = Array.isArray(p.rides) ? p.rides : [];
+    const confirmNode = buildConfirmBar(p);
+    const winLabel = p.window_label || 'the next 2 weeks';
+
+    if (state === 'results' && rides.length > 0) {
+      setPill(rides.length + ' upcoming', 'accent');
+      const shouldSaveHomeOnPick = !p.home_city && p.show_confirm_line && !p.is_traveling;
+      return h('div', { class: 'stack' }, [
+        confirmNode,
+        h('div', null, [
+          h('p', { class: 'kicker' }, 'Local group rides'),
+          h('h1', null, 'Rides Near ' + (p.city || 'You')),
+          h('p', { class: 'lead' }, winLabel.charAt(0).toUpperCase() + winLabel.slice(1) + ' · ' + rides.length + ' dated ' + (rides.length === 1 ? 'ride' : 'rides')),
+        ]),
+        h('div', { class: 'ride-list' }, rides.map((r) => {
+          const chips = [];
+          if (r.distance_mi != null) chips.push(h('span', { class: 'pill accent' }, r.distance_mi + ' mi'));
+          if (r.elevation_ft != null) chips.push(h('span', { class: 'pill' }, Math.round(r.elevation_ft).toLocaleString() + ' ft'));
+          if (r.pace) chips.push(h('span', { class: 'pill' }, r.pace));
+          if (r.level) chips.push(h('span', { class: 'pill' }, r.level));
+          if (r.registration_required) chips.push(h('span', { class: 'pill gold' }, 'Reg. required'));
+
+          const addBtn = h('button', { class: 'btn primary', type: 'button' }, 'Add to my plan');
+          addBtn.addEventListener('click', () => {
+            addBtn.disabled = true;
+            addBtn.textContent = 'Adding…';
+            const args = {
+              title: r.title,
+              event_date: r.date,
+              start_time_local: r.start_time,
+              start_location: r.start_location,
+              source_url: r.registration_url || r.source_url,
+              priority: 'B',
+            };
+            if (r.distance_mi != null) {
+              args.distance = r.distance_mi;
+              args.distance_unit = 'mi';
+            }
+            if (r.elevation_ft != null) {
+              args.elevation_gain = Math.round(r.elevation_ft * 0.3048);
+            }
+            if (shouldSaveHomeOnPick && p.city) {
+              args.save_home_city = p.city;
+            }
+            callServerTool(
+              'add_event',
+              args,
+              'Add "' + r.title + '" on ' + r.date + ' at ' + r.start_time + ' (' + r.start_location + ') to my training plan.',
+              {
+                onFallback: () => {
+                  addBtn.disabled = false;
+                  addBtn.textContent = 'Sent ✓';
+                },
+              }
+            );
+          });
+
+          const regBtn = h('button', { class: 'btn', type: 'button' }, 'Register me');
+          regBtn.addEventListener('click', () => {
+            const targetUrl = r.registration_url || r.source_url;
+            sendUserMessage(
+              'Register me for ' + r.title + ' on ' + r.date + ' at ' + r.start_time + ' at ' + targetUrl + ' using my account',
+              regBtn
+            );
+          });
+
+          return h('div', { class: 'ride-card' }, [
+            h('div', { class: 'ride-top' }, [
+              h('span', { class: 'ride-when' }, formatRideDateShort(r.date) + ' · ' + r.start_time),
+              r.source_url
+                ? h('a', { class: 'ride-source', href: r.source_url, target: '_blank', rel: 'noopener noreferrer' }, 'Source ↗')
+                : null,
+            ]),
+            h('div', null, [
+              h('div', { class: 'ride-title' }, r.title),
+              r.organizer ? h('div', { class: 'ride-org' }, r.organizer) : null,
+            ]),
+            r.start_location ? h('div', { class: 'ride-start' }, 'Start: ' + r.start_location) : null,
+            chips.length > 0 ? h('div', { class: 'chip-row' }, chips) : null,
+            r.notes ? h('div', { class: 'ride-notes' }, r.notes) : null,
+            h('div', { class: 'ride-actions' }, [addBtn, regBtn]),
+          ]);
+        })),
+      ]);
+    }
+
+    // 4. Empty state
+    setPill('No rides found', 'gold');
+    const widenBtn = h('button', { class: 'btn primary', type: 'button' }, 'Widen to 30 days');
+    widenBtn.addEventListener('click', () => {
+      widenBtn.disabled = true;
+      widenBtn.textContent = 'Widening…';
+      callServerTool(
+        'find_local_rides',
+        {
+          city: p.city,
+          location_source: p.location_source || 'rider',
+          when: 'next_30_days',
+        },
+        'Pedal Crew: widen local rides search near ' + (p.city || 'me') + ' to the next 30 days',
+        {
+          onFallback: () => {
+            widenBtn.disabled = false;
+            widenBtn.textContent = 'Sent ✓';
+          },
+        }
+      );
+    });
+
+    const watchRoutine = p.recommended_watch_routine || {};
+    const watchBtn = h('button', { class: 'btn', type: 'button' }, 'Watch for new rides');
+    watchBtn.addEventListener('click', () => {
+      const msg = watchRoutine.prompt
+        ? 'Please create a weekly recurring routine (' + (watchRoutine.schedule || 'Every Thursday at 18:00') + ') with this exact prompt: ' + watchRoutine.prompt
+        : 'Please set up a weekly Thursday evening routine to check local cycling club calendars near ' + (p.city || 'me') + ' and show upcoming rides in Pedal Crew.';
+      sendUserMessage(msg, watchBtn);
+    });
+
     return h('div', { class: 'stack' }, [
+      confirmNode,
       h('div', null, [
         h('p', { class: 'kicker' }, 'Local group rides'),
-        h('h1', null, 'Rides Near ' + (p.city || 'You')),
-        h('p', { class: 'lead' }, p.hint || 'I’ve saved your city. Pick any ride you find and I’ll put it on your plan with a day-before brief.'),
+        h('h1', null, 'No dated rides found in ' + winLabel),
+        h('p', { class: 'lead' }, 'Local club and shop calendars near ' + (p.city || 'you') + ' didn’t list dated upcoming rides in this window.'),
       ]),
-      clubs.length > 0 ? h('div', { class: 'chip-row' }, clubs.map((c) => h('span', { class: 'pill' }, c))) : null,
-      events.length > 0 ? h('div', { class: 'day-list' }, events.map((e) =>
-        h('div', { class: 'day-row' }, [
-          h('span', { class: 'day-title' }, e.title),
-          h('span', { class: 'pill accent' }, e.event_date),
-        ])
-      )) : h('div', { class: 'empty-state' }, 'No local events on your plan yet.'),
-      h('div', { class: 'actions' }, [
-        actionBtn('Add an event to my plan', 'Help me add a local group ride to my training plan.', 'primary'),
-      ]),
+      h('div', { class: 'actions' }, [widenBtn, watchBtn]),
     ]);
   }
 
@@ -2142,8 +2556,9 @@ const CLIENT_SCRIPT = `
           toolCallTimeoutMs = 4000;
         }
       }
-      if (data.result.hostContext && data.result.hostContext.theme) {
-        applyTheme(data.result.hostContext.theme);
+      if (data.result.hostContext && typeof data.result.hostContext === 'object') {
+        hostContext = Object.assign({}, hostContext, data.result.hostContext);
+        if (data.result.hostContext.theme) applyTheme(data.result.hostContext.theme);
       }
       const resolvers = initResolvers;
       initResolvers = [];
@@ -2161,8 +2576,9 @@ const CLIENT_SCRIPT = `
       else pending.resolve(data.result);
       return;
     }
-    if (data.method === 'ui/notifications/host-context-changed' && data.params?.theme) {
-      applyTheme(data.params.theme);
+    if (data.method === 'ui/notifications/host-context-changed' && data.params) {
+      hostContext = Object.assign({}, hostContext, data.params);
+      if (data.params.theme) applyTheme(data.params.theme);
       return;
     }
     if (data.method === 'ui/resource-teardown' && data.id != null) {
