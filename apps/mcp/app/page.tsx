@@ -9,7 +9,7 @@ import { StoryboardShowcase } from './_components/StoryboardShowcase';
 function BrandMark() {
   return (
     // eslint-disable-next-line @next/next/no-img-element
-    <img src="/logo.png" width={32} height={32} alt="" aria-hidden="true" style={{ display: 'block' }} />
+    <img src="/logo.png" width={34} height={34} alt="" aria-hidden="true" style={{ display: 'block' }} />
   );
 }
 
@@ -46,13 +46,13 @@ export default function HomePage() {
           <div className="container hero-content">
             <span className="eyebrow-pill">
               <span className="eyebrow-dot" aria-hidden="true" />
-              FREE CYCLING COACH · WORKS IN YOUR CHAT APP
+              FREE CYCLING COACH · IN YOUR CHAT APP
             </span>
 
             <h1 className="hero-title">Your cycling coach inside chat.</h1>
 
             <p className="hero-sub">
-              Train for your first century, your next race, or simply feeling stronger on the bike. Pedal Crew plans your week, checks in every morning, and adjusts when life gets in the way — all inside the chat app you already use.
+              Train for your first 50-mile ride, your first century, or your next race. Pedal Crew plans your week, checks in every morning, and adapts when life gets in the way — right inside the chat app you already use.
             </p>
 
             <div className="hero-actions">
@@ -68,15 +68,15 @@ export default function HomePage() {
             <div className="telemetry-strip" aria-label="Core capabilities">
               <div className="telemetry-item">
                 <span className="telemetry-value">Under 3 min</span>
-                <span className="telemetry-label">From first connect to Week 1 plan</span>
+                <span className="telemetry-label">First connect to Week 1 plan</span>
               </div>
               <div className="telemetry-item">
-                <span className="telemetry-value">Adapts to you</span>
-                <span className="telemetry-label">Missed rides, busy weeks, and travel reshuffle the plan</span>
+                <span className="telemetry-value">Adapts daily</span>
+                <span className="telemetry-label">Missed rides &amp; travel auto-adjust</span>
               </div>
               <div className="telemetry-item">
                 <span className="telemetry-value">Free for good</span>
-                <span className="telemetry-label">Zero subscriptions, zero dark patterns</span>
+                <span className="telemetry-label">No subscriptions or paywalls</span>
               </div>
             </div>
           </div>
@@ -90,7 +90,7 @@ export default function HomePage() {
                 <span className="eyebrow">DAY 1 TO GOAL DAY</span>
                 <h2 className="section-title">Start today. Get coached every morning. Arrive ready on time.</h2>
                 <p className="section-lead">
-                  Most training plans break the first time work runs late or legs feel flat. Pedal Crew adapts around real life every single day so you keep moving toward your event, FTP, or distance goal.
+                  Most training plans break the first time work runs late or legs feel flat. Pedal Crew adapts around real life every day so you keep moving toward your event, FTP, or distance goal.
                 </p>
               </div>
             </Reveal>
@@ -107,7 +107,7 @@ export default function HomePage() {
                   <span className="milestone-num">01 · DAY 1</span>
                   <h3 className="milestone-title">Set your real goals</h3>
                   <p className="milestone-desc">
-                    Combine your A-event (like a 206-mile charity ride or local crit) with supporting goals — FTP, weight, or weekend consistency — in one unified plan.
+                    Combine your A-event (like a 50-mile ride, century, or local crit) with supporting goals — FTP, weight, or weekend consistency — in one unified plan.
                   </p>
                 </article>
                 <article className="milestone-card">
@@ -121,7 +121,7 @@ export default function HomePage() {
                   <span className="milestone-num">03 · EVERY RIDE</span>
                   <h3 className="milestone-title">Log in plain English</h3>
                   <p className="milestone-desc">
-                    Say &ldquo;did 42 miles on the trail, legs felt heavy&rdquo; or sync automatically via Intervals.icu and the 30/15 Coach app. Missed a day? Calm adjustment, zero guilt.
+                    Just say &ldquo;42 miles, legs felt heavy&rdquo; or sync automatically. Missed rides and travel reshuffle your week calmly without losing momentum.
                   </p>
                 </article>
                 <article className="milestone-card">
@@ -144,19 +144,19 @@ export default function HomePage() {
                 <span className="eyebrow">BUILT FOR EVERY RIDER</span>
                 <h2 className="section-title">No rigid dogma. No $200/year paywall. Just better riding.</h2>
                 <p className="section-lead">
-                  Whether you ride an entry-level road bike by feel or race Cat 3 with dual-sided power, Pedal Crew meets you at your exact setup.
+                  Whether you ride an entry-level road bike by feel or race Cat 3, Pedal Crew meets you at your exact setup.
                 </p>
               </div>
             </Reveal>
 
             <Reveal delayMs={100}>
-              <div className="photo-bento">
+              <div className="photo-bento" role="region" aria-label="Pedal Crew highlights">
                 <article className="photo-card">
                   <Image
                     src="/images/speed-motion.jpg"
                     alt="Road cyclist leaning into speed on an open mountain road"
                     fill
-                    sizes="(max-width: 960px) 100vw, 33vw"
+                    sizes="(max-width: 768px) 84vw, 33vw"
                     style={{ objectFit: 'cover', objectPosition: 'center' }}
                   />
                   <div className="photo-card-scrim" aria-hidden="true" />
@@ -174,7 +174,7 @@ export default function HomePage() {
                     src="/images/sunrise-riders.jpg"
                     alt="Road cyclists silhouetted in golden sunrise light"
                     fill
-                    sizes="(max-width: 960px) 100vw, 33vw"
+                    sizes="(max-width: 768px) 84vw, 33vw"
                     style={{ objectFit: 'cover', objectPosition: 'center 25%' }}
                   />
                   <div className="photo-card-scrim" aria-hidden="true" />
@@ -192,7 +192,7 @@ export default function HomePage() {
                     src="/images/alpine-group.jpg"
                     alt="Group of cyclists riding together up a forested alpine road"
                     fill
-                    sizes="(max-width: 960px) 100vw, 33vw"
+                    sizes="(max-width: 768px) 84vw, 33vw"
                     style={{ objectFit: 'cover', objectPosition: 'center 65%' }}
                   />
                   <div className="photo-card-scrim" aria-hidden="true" />
@@ -205,6 +205,9 @@ export default function HomePage() {
                   </div>
                 </article>
               </div>
+              <p className="swipe-hint font-mono" aria-hidden="true">
+                SWIPE FOR MORE →
+              </p>
             </Reveal>
           </div>
         </section>
@@ -217,7 +220,7 @@ export default function HomePage() {
                 <span className="eyebrow">INSIDE THE CHAT EXPERIENCE</span>
                 <h2 className="section-title">Real coaching cards, charts, and emails — right where you already talk.</h2>
                 <p className="section-lead">
-                  Explore five scenes from the Pedal Crew experience: onboarding, morning briefs, live trend charts, local rides, and the Sunday insight email.
+                  Tap a scene to see onboarding, morning briefs, live trend charts, local rides, and the Sunday insight email.
                 </p>
               </div>
             </Reveal>
@@ -254,41 +257,60 @@ export default function HomePage() {
               <div className="trust-grid">
                 <div className="trust-pill">
                   <h3>Never asks for passwords</h3>
-                  <p>Connects via standard OAuth and read-only sync. Outside event links use clean handoffs — never stored logins.</p>
+                  <p>Connects via standard OAuth and read-only sync. Never stored third-party logins.</p>
                 </div>
                 <div className="trust-pill">
                   <h3>Your data stays yours</h3>
-                  <p>Download a complete ZIP export (JSON + CSV) or permanently delete your account anytime right from chat.</p>
+                  <p>Export everything as a ZIP or permanently delete your account anytime from chat.</p>
                 </div>
                 <div className="trust-pill">
                   <h3>Zero guilt or streak traps</h3>
-                  <p>Sick week or travel? Pedal Crew counts progress honestly and rebuilds your week calmly without resetting you to zero.</p>
+                  <p>Sick week or travel? Pedal Crew rebuilds your week calmly without resetting you to zero.</p>
                 </div>
                 <div className="trust-pill">
                   <h3>Educational, never medical</h3>
-                  <p>Grounded in sports-science and fueling principles — never medical diagnoses or extreme diet advice.</p>
+                  <p>Grounded in sports-science and fueling principles — never extreme diet advice.</p>
                 </div>
               </div>
             </Reveal>
           </div>
         </section>
 
-        {/* Your ride accounts stay with your assistant */}
+        {/* 6. Your ride accounts stay with your assistant */}
         <section id="your-accounts" className="section section-alt">
           <div className="container">
             <Reveal>
-              <div className="section-header">
-                <span className="eyebrow">YOUR RIDE ACCOUNTS</span>
-                <h2 className="section-title">Your Strava and Garmin logins stay with your assistant.</h2>
-                <p className="section-lead">
-                  Pedal Crew never asks for your Strava, Garmin, or other ride-account passwords. If you want rides brought in from those services, your own chat assistant handles that login on its side. Pedal Crew only sees the ride details you or your assistant choose to share, and you can sign in to Pedal Crew itself with Google or Apple.
-                </p>
+              <div className="accounts-layout">
+                <div className="section-header" style={{ marginBottom: 0 }}>
+                  <span className="eyebrow">YOUR RIDE ACCOUNTS</span>
+                  <h2 className="section-title">Your Strava and Garmin logins stay with your assistant.</h2>
+                  <p className="section-lead">
+                    Pedal Crew never asks for your Strava, Garmin, or other ride-account passwords. Your own chat assistant handles those logins on its side — Pedal Crew only sees the ride details you choose to share, and you sign in with Google or Apple.
+                  </p>
+                </div>
+
+                <div className="accounts-flow-card" aria-label="How ride account privacy works">
+                  <div className="accounts-node">
+                    <span className="font-mono accounts-node-tag">YOUR SERVICES</span>
+                    <strong>Strava · Garmin · Intervals.icu</strong>
+                  </div>
+                  <div className="accounts-arrow" aria-hidden="true">↓</div>
+                  <div className="accounts-node accounts-node-mid">
+                    <span className="font-mono accounts-node-tag">YOUR HOSTED CHAT APP</span>
+                    <strong>Keeps your credentials private</strong>
+                  </div>
+                  <div className="accounts-arrow" aria-hidden="true">↓</div>
+                  <div className="accounts-node accounts-node-pc">
+                    <span className="font-mono accounts-node-tag">PEDAL CREW</span>
+                    <strong>Zero passwords · Rides only</strong>
+                  </div>
+                </div>
               </div>
             </Reveal>
           </div>
         </section>
 
-        {/* 6. Super Easy 3-Step Connect Section */}
+        {/* 7. Super Easy 3-Step Connect Section */}
         <section id="connect" className="section">
           <div className="container">
             <Reveal>
@@ -296,7 +318,7 @@ export default function HomePage() {
                 <span className="eyebrow">CONNECT IN 60 SECONDS</span>
                 <h2 className="section-title">Three steps to your first week.</h2>
                 <p className="section-lead">
-                  Copy the server URL, sign in with Google or Apple, and say &ldquo;Set me up as a rider&rdquo; in a hosted chat app that lets you add custom connectors, such as Claude, ChatGPT, Grok, Le Chat, or Perplexity.
+                  Copy the server URL, sign in with Google or Apple, and say &ldquo;Set me up as a rider&rdquo; in Claude, ChatGPT, Grok, Le Chat, or Perplexity.
                 </p>
               </div>
             </Reveal>
@@ -310,9 +332,9 @@ export default function HomePage() {
 
       <footer className="site-footer">
         <div className="container footer-inner">
-          <p style={{ margin: 0 }}>
+          <p className="footer-feedback">
             Feedback:{' '}
-            <a href="mailto:hello@heypedalcrew.com" style={{ color: '#e2e8f0' }}>
+            <a href="mailto:hello@heypedalcrew.com" className="footer-link">
               hello@heypedalcrew.com
             </a>
           </p>

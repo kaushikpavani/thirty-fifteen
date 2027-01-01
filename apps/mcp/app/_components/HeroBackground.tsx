@@ -3,16 +3,26 @@
 import Image from 'next/image';
 import { useEffect, useState } from 'react';
 
+type NetworkInformationLike = {
+  saveData?: boolean;
+  effectiveType?: string;
+};
+
 export function HeroBackground() {
   const [allowVideo, setAllowVideo] = useState(false);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-    setAllowVideo(!mq.matches);
-    const onChange = (e: MediaQueryListEvent) => setAllowVideo(!e.matches);
-    mq.addEventListener('change', onChange);
-    return () => mq.removeEventListener('change', onChange);
+    const conn = (navigator as Navigator & { connection?: NetworkInformationLike }).connection;
+    const lowBandwidth = Boolean(conn?.saveData || conn?.effectiveType === '2g' || conn?.effectiveType === 'slow-2g');
+
+    const update = () => {
+      setAllowVideo(!mq.matches && !lowBandwidth);
+    };
+    update();
+    mq.addEventListener('change', update);
+    return () => mq.removeEventListener('change', update);
   }, []);
 
   return (
@@ -23,7 +33,7 @@ export function HeroBackground() {
         fill
         priority
         sizes="100vw"
-        style={{ objectFit: 'cover', objectPosition: 'center 35%' }}
+        className="hero-media"
       />
       {allowVideo && (
         <video
@@ -33,14 +43,7 @@ export function HeroBackground() {
           playsInline
           preload="metadata"
           poster="/images/hero-custom.webp"
-          style={{
-            position: 'absolute',
-            inset: 0,
-            width: '100%',
-            height: '100%',
-            objectFit: 'cover',
-            objectPosition: 'center 35%',
-          }}
+          className="hero-media hero-video"
         >
           <source src="/video/hero-loop.mp4" type="video/mp4" />
         </video>
