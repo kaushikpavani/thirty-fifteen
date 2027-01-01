@@ -64,17 +64,151 @@ function buildCardToolText(out: ToolOutput, viewTitle: string): string {
 }
 
 /**
+ * Builds the minimal, model-visible structuredContent for a card tool result.
+ * All card render data (questions, options, plan day lists, brief bullets, chart buckets, etc.)
+ * travels exclusively in `_meta['pedalcrew/view']` so the host LLM cannot restate the card.
+ * Only terse IDs, status flags, and follow-up action metadata stay visible to the model.
+ */
+function buildModelStructuredContent(
+  slug: McpViewSlug,
+  sc: Record<string, unknown>,
+  nextActions?: NextAction[]
+): Record<string, unknown> {
+  const withActions =
+    nextActions && nextActions.length > 0 ? { next_actions: nextActions } : {};
+
+  switch (slug) {
+    case 'welcome':
+      return {
+        status: 'shown',
+        view: 'welcome',
+        awaiting: 'rider to tap Get started or Skip in the card',
+        onboarding_completed: Boolean(sc.onboarding_completed),
+        ...(sc.display_name ? { display_name: sc.display_name } : {}),
+      };
+    case 'onboarding-questions':
+      return {
+        status: 'shown',
+        view: `onboarding_questions_${sc.step_number ?? 1}`,
+        step_number: sc.step_number ?? 1,
+        total_steps: sc.total_steps ?? 2,
+        awaiting: 'rider answers in the card',
+      };
+    case 'onboarding-done':
+      return {
+        status: 'shown',
+        view: 'onboarding_done',
+        onboarding_completed: true,
+        ...(sc.recommended_routine ? { recommended_routine: sc.recommended_routine } : {}),
+      };
+    case 'today-brief':
+      return {
+        status: 'shown',
+        view: 'today_brief',
+        ...(sc.date ? { date: sc.date } : {}),
+      };
+    case 'week-plan': {
+      const plan = (sc.plan && typeof sc.plan === 'object' ? sc.plan : sc) as Record<string, unknown>;
+      return {
+        status: sc.blocked ? 'blocked' : 'shown',
+        view: 'week_plan',
+        ...(plan.week_start ? { week_start: plan.week_start } : {}),
+        ...(plan.total_hours != null ? { total_hours: plan.total_hours } : {}),
+        ...(sc.blocked
+          ? {
+              blocked: true,
+              error_code: sc.error_code,
+              reason: sc.reason,
+              ...(sc.suggestion ? { suggestion: sc.suggestion } : {}),
+            }
+          : {}),
+        ...(Array.isArray(sc.changed_dates) && sc.changed_dates.length > 0
+          ? { changed_dates: sc.changed_dates, delta_min: sc.delta_min }
+          : {}),
+        ...withActions,
+      };
+    }
+    case 'goal-dashboard':
+    case 'goal-conflict':
+      return {
+        status: 'shown',
+        view: slug.replace(/-/g, '_'),
+        ...(Array.isArray(sc.goals) ? { goal_count: sc.goals.length } : {}),
+        ...(Array.isArray(sc.conflicts) ? { conflict_count: sc.conflicts.length } : {}),
+      };
+    case 'metric-trends':
+      return {
+        status: 'shown',
+        view: 'metric_trends',
+        ...(sc.status ? { query_status: sc.status } : {}),
+        ...(sc.no_data_reason ? { no_data_reason: sc.no_data_reason } : {}),
+      };
+    case 'activity-logged': {
+      const act = (sc.activity && typeof sc.activity === 'object' ? sc.activity : null) as Record<string, unknown> | null;
+      return {
+        status: 'shown',
+        view: 'activity_logged',
+        ...(act?.id ? { activity_id: act.id } : {}),
+        ...(sc.imported_count != null
+          ? { imported_count: sc.imported_count, skipped_duplicates: sc.skipped_duplicates ?? 0 }
+          : {}),
+        ...(sc.fit_url ? { fit_url: sc.fit_url } : {}),
+        ...withActions,
+      };
+    }
+    case 'onboarding-defaults': {
+      const prof = (sc.profile && typeof sc.profile === 'object' ? sc.profile : null) as Record<string, unknown> | null;
+      return {
+        status: 'saved',
+        view: 'profile_saved',
+        ...(prof?.unit_system ? { unit_system: prof.unit_system } : {}),
+        ...(prof?.weekly_hours_target != null ? { weekly_hours_target: prof.weekly_hours_target } : {}),
+      };
+    }
+    case 'sources-status':
+      return {
+        status: 'shown',
+        view: 'sources_status',
+        requires_api_key: false,
+        ...withActions,
+      };
+    case 'preferences-saved':
+      return { status: 'saved', view: 'preferences_saved' };
+    case 'local-rides':
+      return {
+        status: 'shown',
+        view: 'local_rides',
+        needs_city: Boolean(sc.needs_city),
+        ...(sc.city ? { city: sc.city } : {}),
+        ...(Array.isArray(sc.search_queries) ? { search_queries: sc.search_queries } : {}),
+      };
+    case 'export-ready':
+      return {
+        status: 'ready',
+        view: 'export_ready',
+        ...(sc.download_url ? { download_url: sc.download_url } : {}),
+        ...(sc.bytes != null ? { bytes: sc.bytes } : {}),
+      };
+    case 'delete-warning':
+      return { status: 'shown', view: 'delete_warning', confirm_required: true };
+    case 'deleted':
+      return { status: 'deleted', view: 'deleted', deleted: true };
+  }
+}
+
+/**
  * Shapes a tool result for MCP, attaching SEP-1865 MCP Apps metadata when a view is present.
  *
  * When a card (`view`) is attached:
  * - `content[0].text` carries an explicit, honest one-line directive telling the host model what the
  *   card already shows and not to restate it or add duplicate option chips.
- * - `fallback_text` and `view_slug` live in `_meta` (hidden from the model per SEP-1865, delivered to
- *   the iframe/host) so the model isn't handed a pre-formatted bulleted recap in `structuredContent`.
+ * - Full card render data lives in `_meta['pedalcrew/view']` (alongside `view_slug` and `fallback_text`),
+ *   hidden from the model per SEP-1865 and forwarded to the iframe via `ui/notifications/tool-result`.
+ * - `structuredContent` holds only minimal, terse action state so the model cannot recite card items.
  */
 export function formatToolResult(out: ToolOutput) {
   const viewDef = out.view ? MCP_APP_VIEWS[out.view] : undefined;
-  const payload = {
+  const fullViewPayload = {
     ...out.structuredContent,
     ...(out.next_actions && out.next_actions.length > 0 ? { next_actions: out.next_actions } : {}),
   };
@@ -85,13 +219,16 @@ export function formatToolResult(out: ToolOutput) {
         text: viewDef ? buildCardToolText(out, viewDef.title) : out.text,
       },
     ],
-    structuredContent: payload,
+    structuredContent: viewDef
+      ? buildModelStructuredContent(viewDef.slug, out.structuredContent, out.next_actions)
+      : fullViewPayload,
     ...(viewDef
       ? {
           _meta: {
             ui: { resourceUri: viewDef.uri },
             'ui/resourceUri': viewDef.uri,
             view_slug: viewDef.slug,
+            'pedalcrew/view': fullViewPayload,
             fallback_text: out.text,
           },
         }

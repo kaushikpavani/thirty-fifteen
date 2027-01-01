@@ -203,7 +203,8 @@ describe('onboarding resume-aware auto step, answers passthrough, and _meta.ui.v
     });
     expect((res._meta as { view_slug?: string }).view_slug).toBe('onboarding-questions');
     expect((res.structuredContent as { step_number?: number }).step_number).toBe(2);
-    expect((res.structuredContent as { previous_step_summary?: { text: string } }).previous_step_summary?.text).toBe(
+    expect((res.structuredContent as Record<string, unknown>).questions).toBeUndefined();
+    expect(((res._meta as Record<string, unknown>)['pedalcrew/view'] as { previous_step_summary?: { text: string } }).previous_step_summary?.text).toBe(
       'Finish a 100-mile century · 7.5 hrs/wk'
     );
   });

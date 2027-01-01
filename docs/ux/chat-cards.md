@@ -95,5 +95,5 @@ Shows a compact summary bar of Step 1 at the top with a small **Edit** button to
 ## Single-action-surface & no-repeat rule
 
 - Every MCP App card is the primary answer. Tool result text uses an explicit short directive telling the host model what the card shows and not to list, summarize, or add duplicate option chips.
-- Plain-text fallback (`fallback_text`) and `view_slug` travel in `_meta` (hidden from the model per SEP-1865) so `structuredContent` stays clean.
+- Full card render payloads (`_meta['pedalcrew/view']`), plain-text fallback (`_meta.fallback_text`), and `view_slug` travel exclusively in `_meta` (hidden from the model per SEP-1865, forwarded to the iframe via `ui/notifications/tool-result`). Model-visible `structuredContent` contains only minimal status/action fields (e.g. `{ status: 'shown', view: 'onboarding_questions_2', awaiting: 'rider answers in the card' }`) so the host LLM has no question list, option chips, or day-by-day schedule to restate.
 - `week-plan` highlights modified days from `adjust_plan` with a left accent bar and an `Updated` pill, plus a top summary banner showing the old → new weekly hours and minute delta. Locked weeks, past dates, and unresolvable requests are refused with an explicit reason and alternative (never silently saved as a note).

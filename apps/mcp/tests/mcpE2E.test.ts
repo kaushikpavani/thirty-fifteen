@@ -114,9 +114,9 @@ describe('End-to-end MCP server over JSON-RPC (all 15 tools + 11+ ui:// views)',
         client_id: 'ride-1',
       },
     });
-    const actId = ((log1.structuredContent as { activity: { id: string } })?.activity?.id);
+    const actId = (log1.structuredContent as { activity_id?: string })?.activity_id;
     expect(actId).toBeTruthy();
-    expect(((log1Retry.structuredContent as { activity: { id: string } })?.activity?.id)).toBe(actId);
+    expect((log1Retry.structuredContent as { activity_id?: string })?.activity_id).toBe(actId);
 
     // 5. log_measurement (lb -> kg)
     const meas = await client.callTool({
@@ -297,7 +297,8 @@ describe('Card results do not repeat card data in text content', () => {
     // Set 1 of 2: all optional, defaults + why-text
     const q1 = await client.callTool({ name: 'get_onboarding', arguments: { step: 'questions_1' } });
     expect(q1._meta).toMatchObject({ ui: { resourceUri: 'ui://pedalcrew/onboarding-questions' } });
-    const q1Sc = q1.structuredContent as { step_number: number; questions: Array<{ optional: boolean; why: string; default_display: string }> };
+    const q1Sc = (q1._meta as Record<string, unknown>)['pedalcrew/view'] as { step_number: number; questions: Array<{ optional: boolean; why: string; default_display: string }> };
+    expect((q1.structuredContent as Record<string, unknown>).questions).toBeUndefined();
     expect(q1Sc.step_number).toBe(1);
     expect(q1Sc.questions.length).toBe(3);
     for (const q of q1Sc.questions) {
@@ -348,7 +349,7 @@ describe('Card results do not repeat card data in text content', () => {
 
     const ask = await client.callTool({ name: 'find_local_rides', arguments: {} });
     expect(ask._meta).toMatchObject({ ui: { resourceUri: 'ui://pedalcrew/local-rides' } });
-    const askSc = ask.structuredContent as { needs_city: boolean; why: string };
+    const askSc = (ask._meta as Record<string, unknown>)['pedalcrew/view'] as { needs_city: boolean; why: string };
     expect(askSc.needs_city).toBe(true);
     expect(askSc.why.toLowerCase()).toContain('local');
 
@@ -428,7 +429,8 @@ describe('Card results do not repeat card data in text content', () => {
     const { client, store } = await createConnectedTestMcp();
 
     const q2 = await client.callTool({ name: 'get_onboarding', arguments: { step: 'questions_2' } });
-    const q2Sc = q2.structuredContent as {
+    expect((q2.structuredContent as Record<string, unknown>).questions).toBeUndefined();
+    const q2Sc = (q2._meta as Record<string, unknown>)['pedalcrew/view'] as {
       questions: Array<{ id: string; label: string; options: Array<{ label: string }> }>;
       free_text_prompt?: { title: string; hint: string };
     };
@@ -498,7 +500,8 @@ describe('Card results do not repeat card data in text content', () => {
     });
 
     const before = await client.callTool({ name: 'get_plan', arguments: { week: 'next' } });
-    const beforePlan = before.structuredContent as {
+    expect((before.structuredContent as Record<string, unknown>).days).toBeUndefined();
+    const beforePlan = (before._meta as Record<string, unknown>)['pedalcrew/view'] as {
       week_start: string;
       target_hours: number;
       days: Array<{ local_date: string; workout_type: string; target_duration_min: number }>;
@@ -519,7 +522,8 @@ describe('Card results do not repeat card data in text content', () => {
         client_id: 'adj-sun-rest',
       },
     });
-    const adjSc = adj.structuredContent as {
+    expect((adj.structuredContent as Record<string, unknown>).plan).toBeUndefined();
+    const adjSc = (adj._meta as Record<string, unknown>)['pedalcrew/view'] as {
       plan: typeof beforePlan;
       changed_dates: string[];
       delta_min: number;
@@ -539,7 +543,7 @@ describe('Card results do not repeat card data in text content', () => {
 
     // Re-fetching get_plan must show the persisted updated days and total
     const after = await client.callTool({ name: 'get_plan', arguments: { week: 'next' } });
-    const afterPlan = after.structuredContent as typeof beforePlan;
+    const afterPlan = (after._meta as Record<string, unknown>)['pedalcrew/view'] as typeof beforePlan;
     expect(afterPlan.target_hours).toBe(4.3);
     expect(afterPlan.days[6].workout_type).toBe('rest');
     expect(afterPlan.days[6].target_duration_min).toBe(0);
@@ -554,7 +558,7 @@ describe('Card results do not repeat card data in text content', () => {
         client_id: 'adj-travel',
       },
     });
-    const travelPlan = (travel.structuredContent as { plan: typeof beforePlan }).plan;
+    const travelPlan = ((travel._meta as Record<string, unknown>)['pedalcrew/view'] as { plan: typeof beforePlan }).plan;
     expect(travelPlan.days[1].workout_type).toBe('rest');
     expect(travelPlan.days[2].workout_type).toBe('rest');
     expect(travelPlan.days[3].workout_type).toBe('rest');
@@ -571,5 +575,32 @@ describe('Card results do not repeat card data in text content', () => {
     });
     expect((blocked.structuredContent as { blocked?: boolean }).blocked).toBe(true);
     expect((blocked.structuredContent as { error_code?: string }).error_code).toBe('no_changes_applied');
+  });
+
+  it('hides card render data (questions, options, plan days, brief bullets, chart buckets) in _meta["pedalcrew/view"] so the model cannot restate the card', async () => {
+    const { client } = await createConnectedTestMcp();
+
+    const q1 = await client.callTool({ name: 'get_onboarding', arguments: { step: 'questions_1' } });
+    const q1Model = JSON.stringify({ text: textOf(q1), sc: q1.structuredContent });
+    expect(q1Model).not.toContain('Ride my first 60-mile ride');
+    expect(q1Model).not.toContain('Finish a 100-mile century');
+    expect(q1Model).not.toContain('Why we ask');
+    expect((q1._meta as Record<string, unknown>)['pedalcrew/view']).toBeTruthy();
+
+    const q2 = await client.callTool({
+      name: 'set_profile',
+      arguments: { onboarding_step: 'set_1', goal_title: 'Ride my first 60-mile ride', weekly_hours_target: 5, client_id: 'iso-1' },
+    });
+    const q2Model = JSON.stringify({ text: textOf(q2), sc: q2.structuredContent });
+    expect(q2Model).not.toContain('How would you describe your riding');
+    expect(q2Model).not.toContain('Regular amateur');
+    expect(q2Model).not.toContain('Log them here in chat');
+    expect((q2._meta as Record<string, unknown>)['pedalcrew/view']).toBeTruthy();
+
+    const plan = await client.callTool({ name: 'get_plan', arguments: { week: 'next' } });
+    const planModel = JSON.stringify({ text: textOf(plan), sc: plan.structuredContent });
+    expect(planModel).not.toContain('workout_type');
+    expect(planModel).not.toContain('target_duration_min');
+    expect((plan._meta as Record<string, unknown>)['pedalcrew/view']).toBeTruthy();
   });
 });

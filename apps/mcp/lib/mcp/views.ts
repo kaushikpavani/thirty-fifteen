@@ -947,9 +947,10 @@ const CLIENT_SCRIPT = `
           clearTimeout(timer);
           const duration_ms = Date.now() - startedAt;
           if (res && !res.isError) {
-            const payload = res.structuredContent || res;
+            const viewData = res._meta && res._meta['pedalcrew/view'];
+            const payload = (viewData && typeof viewData === 'object') ? viewData : (res.structuredContent || res);
             const metaSlug = res._meta && res._meta.view_slug;
-            if (payload && typeof payload === 'object' && (res.structuredContent || metaSlug)) {
+            if (payload && typeof payload === 'object' && (viewData || res.structuredContent || metaSlug)) {
               sendTelemetry('tools_call_ok', { tool_name: toolName, duration_ms, used_fallback: false });
               renderPayload(metaSlug ? Object.assign({ view_slug: metaSlug }, payload) : payload);
               resolve(true);
@@ -2168,12 +2169,15 @@ const CLIENT_SCRIPT = `
       postToHost({ jsonrpc: '2.0', id: data.id, result: {} });
       return;
     }
+    const metaObj = data.params?._meta || data._meta || null;
+    const viewFromMeta = metaObj && metaObj['pedalcrew/view'];
     const payload =
+      (viewFromMeta && typeof viewFromMeta === 'object' ? viewFromMeta : null) ||
       (data.method === 'ui/notifications/tool-result' && (data.params?.structuredContent || data.params)) ||
       data.params?.structuredContent ||
       data.structuredContent ||
       (data.jsonrpc ? null : data);
-    const metaSlug = data.params?._meta?.view_slug || data._meta?.view_slug;
+    const metaSlug = metaObj?.view_slug;
     if (payload && typeof payload === 'object') {
       renderPayload(metaSlug ? Object.assign({ view_slug: metaSlug }, payload) : payload);
     }
