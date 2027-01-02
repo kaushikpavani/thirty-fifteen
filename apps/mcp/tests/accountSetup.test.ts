@@ -5,11 +5,12 @@ import {
   runGetRideBrief,
   runGetSyncStatus,
   runGetTodayBrief,
+  runPickRideOption,
   runReportAccountStatus,
 } from '../lib/mcp/tools';
 
-describe('Chat-app ride account automation (zero-credential status flags)', () => {
-  it('lists Strava, Garmin Connect, Ride with GPS, and rider clubs with sensible defaults & host instructions', async () => {
+describe('Chat-app ride account automation (universal up front, just-in-time clubs)', () => {
+  it('lists ONLY universal accounts (Strava, Garmin Connect, Ride with GPS) up front — never hardcodes Cascade', async () => {
     const store = createMemoryStore('u-acct', 'rider@example.com');
     await store.upsertProfile({
       display_name: 'Redmond Rider',
@@ -23,17 +24,47 @@ describe('Chat-app ride account automation (zero-credential status flags)', () =
     const res = await runGetAccountSetup(store);
     expect(res.view).toBe('account-setup');
     expect(res.text).toContain("If the Pedal Crew card rendered above, don't restate it.");
-    expect(res.text).toContain('NEVER ask the rider for passwords in chat text');
+    expect(res.text).toContain('Do NOT ask for club site logins up front');
 
     const sc = res.structuredContent as {
       services: Array<{ service: string; status: string; default_selected: boolean; linking_step?: string | null }>;
       automation_paths: { garmin_route_path: string; ride_pull_path: string };
     };
-    const keys = sc.services.map((s) => s.service);
-    expect(keys).toEqual(['strava', 'garmin_connect', 'ride_with_gps', 'cascade_bicycle_club']);
+    expect(sc.services.map((s) => s.service)).toEqual(['strava', 'garmin_connect', 'ride_with_gps']);
     expect(sc.services.find((s) => s.service === 'garmin_connect')?.default_selected).toBe(true);
     expect(sc.services.find((s) => s.service === 'ride_with_gps')?.linking_step).toContain('link Garmin Connect');
     expect(sc.automation_paths.garmin_route_path).toBe('needs_setup');
+  });
+
+  it('adds multiple clubs dynamically ONLY from memberships or picked club rides (just-in-time, not pre-checked)', async () => {
+    const store = createMemoryStore('u-clubs', 'clubs@example.com');
+    await store.upsertProfile({
+      city: 'Redmond, WA',
+      timezone: 'America/Los_Angeles',
+      onboarding_completed_at: '2027-01-01T00:00:00Z',
+    });
+    await store.upsertClubMembership({
+      club_name: 'Redmond Cycling Club',
+      club_url: 'https://redmondcyclingclub.org',
+      ride_types: ['road'],
+    });
+    await runPickRideOption(store, {
+      plan_date: '2027-01-02',
+      option_kind: 'organized',
+      title: 'CHEW 1 Steady',
+      organizer: 'Cascade Bicycle Club',
+      distance_mi: 42,
+      elevation_ft: 2100,
+    });
+
+    const res = await runGetAccountSetup(store);
+    const sc = res.structuredContent as {
+      services: Array<{ service: string; label: string; default_selected: boolean; just_in_time?: boolean }>;
+    };
+    const labels = sc.services.map((s) => s.label);
+    expect(labels).toEqual(['Strava', 'Garmin Connect', 'Ride with GPS', 'Redmond Cycling Club', 'Cascade Bicycle Club']);
+    expect(sc.services.find((s) => s.label === 'Redmond Cycling Club')?.default_selected).toBe(false);
+    expect(sc.services.find((s) => s.label === 'Cascade Bicycle Club')?.just_in_time).toBe(true);
   });
 
   it('chooses automation paths automatically from reported statuses (RWGPS linked -> Garmin fallback; Strava -> Garmin)', async () => {
@@ -44,7 +75,6 @@ describe('Chat-app ride account automation (zero-credential status flags)', () =
       onboarding_completed_at: '2027-01-01T00:00:00Z',
     });
 
-    // Only Garmin ready -> Garmin Connect GPX import & Garmin ride pulls
     await runReportAccountStatus(store, { service: 'garmin_connect', status: 'ready' });
     const afterGarmin = await runGetAccountSetup(store);
     expect((afterGarmin.structuredContent as { automation_paths: { garmin_route_path: string; ride_pull_path: string } }).automation_paths).toMatchObject({
@@ -52,7 +82,6 @@ describe('Chat-app ride account automation (zero-credential status flags)', () =
       ride_pull_path: 'garmin_connect',
     });
 
-    // RWGPS ready + linked to Garmin + Strava ready -> RWGPS Send-to-Garmin & Strava pulls
     await runReportAccountStatus(store, {
       service: 'ride_with_gps',
       status: 'ready',

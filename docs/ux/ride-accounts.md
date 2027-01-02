@@ -20,7 +20,7 @@ Each service row displays its **name**, **what it automates** (ride pulls, route
 - **Strava** — *Ride pulls* (default selected if the rider has Strava activities or no specific device preference yet)
 - **Garmin Connect** — *Ride pulls · Routes to Garmin* (default selected when the rider’s gear/history indicates a Garmin device or power/bike computer)
 - **Ride with GPS** — *Routes to Garmin* (default selected for road/gravel/organized riders so one-click Send to Garmin works)
-- **Rider’s Club Sites** (dynamically populated from `rider_club_memberships`, e.g. **Cascade Bicycle Club** — *Event sign-ups*; if the rider is in the Seattle/Redmond area or has Cascade in their clubs, Cascade Bicycle Club appears automatically).
+- **Rider’s Club Sites (just-in-time, never hardcoded):** Up front, the card lists **only** the three universal accounts (Strava, Garmin Connect, Ride with GPS). Club sites appear dynamically **only** when the rider has a membership (`add_club` / *"I ride with…"*) or has picked one of that club’s rides, sourced from the shared per-area `local_clubs` directory (multiple clubs supported; e.g. Cascade is simply a Seattle-area directory entry). Club sign-in is **just-in-time**: never asked up front — only when registering for a ride actually requires an account, because many club rides need no login.
 
 The rider checks/unchecks which services they want automated and taps **“Set up selected accounts”** (or **“Skip for now”**).
 

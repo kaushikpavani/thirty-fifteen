@@ -1,11 +1,13 @@
 /**
  * Zero-credential Chat-App Ride Account Automation.
  * Pedal Crew stores ONLY status flags (ready | needs_signin | not_used | not_set_up) and linked service names.
- * The rider's chat app owns browser sessions & secure credential vault logins — Pedal Crew never sees passwords, emails, or tokens.
+ * Up front, only universal accounts (Strava, Garmin Connect, Ride with GPS) are listed.
+ * Clubs appear only when the rider has a membership (add_club / "I ride with...") or picked a club ride,
+ * sourced from the shared per-area local_clubs directory; club sign-in is just-in-time only when registration requires it.
  */
 
 import type { ActivityRecord, RiderProfile } from '@pedalcrew/coach-core';
-import type { RiderClubMembershipRecord } from './rideOptions';
+import type { LocalClubRecord, RideOptionPickRecord, RiderClubMembershipRecord } from './rideOptions';
 
 export type RideAccountServiceStatus = 'ready' | 'needs_signin' | 'not_used' | 'not_set_up';
 export type RideAccountCapability = 'ride_pulls' | 'routes_to_garmin' | 'event_signups';
@@ -33,6 +35,7 @@ export interface AccountSetupServiceItem {
   linked_to: string[];
   checked_at: string | null;
   default_selected: boolean;
+  just_in_time?: boolean;
   signin_url: string;
   linking_step?: string | null;
   verify_check: string;
@@ -47,13 +50,12 @@ export interface AutomationPathSelection {
 const CAP_LABELS: Record<RideAccountCapability, string> = {
   ride_pulls: 'Ride pulls',
   routes_to_garmin: 'Routes to Garmin',
-  event_signups: 'Event sign-ups',
+  event_signups: 'Event sign-ups (just-in-time)',
 };
 
 export function slugifyClubService(name: string): string {
   const clean = name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
-  if (clean.includes('cascade')) return 'cascade_bicycle_club';
-  return clean ? `club_${clean.slice(0, 40)}` : 'club_site';
+  return clean ? `club_${clean.slice(0, 44)}` : 'club_site';
 }
 
 export function buildAccountSetupItems(input: {
@@ -61,9 +63,12 @@ export function buildAccountSetupItems(input: {
   activities: ActivityRecord[];
   memberships: RiderClubMembershipRecord[];
   savedStatuses: RideAccountStatusRecord[];
+  picks?: RideOptionPickRecord[];
+  localClubs?: LocalClubRecord[];
 }): AccountSetupServiceItem[] {
-  const { profile, activities, memberships, savedStatuses } = input;
+  const { profile, activities, memberships, savedStatuses, picks = [], localClubs = [] } = input;
   const byService = new Map(savedStatuses.map((s) => [s.service, s]));
+  const clubDirByName = new Map(localClubs.map((c) => [c.name.toLowerCase(), c]));
 
   const gearStr = JSON.stringify(profile.gear ?? {}).toLowerCase();
   const usesGarmin =
@@ -71,13 +76,12 @@ export function buildAccountSetupItems(input: {
     activities.some((a) => a.source === 'garmin');
   const usesStrava =
     activities.some((a) => a.source === 'strava') || !usesGarmin;
-  const isPnwArea = /redmond|seattle|bellevue|kirkland|issaquah|bothell|tacoma|wa\b|washington/i.test(
-    profile.city || ''
-  );
 
   const items: AccountSetupServiceItem[] = [];
 
-  const addItem = (base: Omit<AccountSetupServiceItem, 'capability_labels' | 'status' | 'linked_to' | 'checked_at'>) => {
+  const addItem = (
+    base: Omit<AccountSetupServiceItem, 'capability_labels' | 'status' | 'linked_to' | 'checked_at'>
+  ) => {
     const saved = byService.get(base.service);
     items.push({
       ...base,
@@ -88,6 +92,7 @@ export function buildAccountSetupItems(input: {
     });
   };
 
+  // Universal accounts only up front: Strava, Garmin Connect, Ride with GPS
   addItem({
     service: 'strava',
     label: 'Strava',
@@ -106,7 +111,8 @@ export function buildAccountSetupItems(input: {
     capabilities: ['ride_pulls', 'routes_to_garmin'],
     default_selected: usesGarmin || true,
     signin_url: 'https://connect.garmin.com/signin',
-    linking_step: 'Optional: if the rider also uses Strava, check Garmin Connect → Connected Apps → Strava auto-upload is on.',
+    linking_step:
+      'Optional: if the rider also uses Strava, check Garmin Connect → Connected Apps → Strava auto-upload is on.',
     verify_check: 'Garmin Connect activities page loads (connect.garmin.com/modern/activities).',
   });
 
@@ -117,46 +123,47 @@ export function buildAccountSetupItems(input: {
     capabilities: ['routes_to_garmin'],
     default_selected: profile.ride_type !== 'mtb',
     signin_url: 'https://ridewithgps.com/login',
-    linking_step: 'One-time link: Ride with GPS → Settings → Connected Services → link Garmin Connect so one-click "Send to Garmin" works.',
+    linking_step:
+      'One-time link: Ride with GPS → Settings → Connected Services → link Garmin Connect so one-click "Send to Garmin" works.',
     verify_check: 'Any RWGPS route page shows the "Send to Garmin" button available.',
   });
 
-  // Add active club memberships
+  // Dynamic club entries: ONLY from active rider memberships (add_club / "I ride with...") or picked club rides
   const addedClubs = new Set<string>();
-  for (const m of memberships) {
-    if (m.status === 'muted') continue;
-    const svc = slugifyClubService(m.club_name);
-    if (addedClubs.has(svc)) continue;
+  const registerClub = (name: string, explicitUrl?: string | null) => {
+    const cleanName = name.trim();
+    if (!cleanName) return;
+    const svc = slugifyClubService(cleanName);
+    if (addedClubs.has(svc)) return;
     addedClubs.add(svc);
-    const clubUrl = m.club_url || (svc === 'cascade_bicycle_club' ? 'https://cascade.org' : 'https://cascade.org');
+    const dirMatch = clubDirByName.get(cleanName.toLowerCase());
+    const clubUrl = explicitUrl || dirMatch?.url || '';
+    const saved = byService.get(svc);
     addItem({
       service: svc,
-      label: m.club_name,
+      label: cleanName,
       url: clubUrl,
       capabilities: ['event_signups'],
-      default_selected: true,
+      default_selected: saved?.status === 'ready' || saved?.status === 'needs_signin',
+      just_in_time: true,
       signin_url: clubUrl,
       linking_step: null,
-      verify_check: `${m.club_name} account/profile page loads signed in.`,
+      verify_check: `${cleanName} account page loads signed in (only needed if registering for a ride requires an account — many club rides need no login).`,
     });
+  };
+
+  for (const m of memberships) {
+    if (m.status === 'muted') continue;
+    registerClub(m.club_name, m.club_url);
   }
 
-  // Always offer Cascade Bicycle Club for Seattle/Redmond riders (or if already tracked in statuses)
-  if (!addedClubs.has('cascade_bicycle_club') && (isPnwArea || byService.has('cascade_bicycle_club'))) {
-    addedClubs.add('cascade_bicycle_club');
-    addItem({
-      service: 'cascade_bicycle_club',
-      label: 'Cascade Bicycle Club',
-      url: 'https://cascade.org',
-      capabilities: ['event_signups'],
-      default_selected: isPnwArea,
-      signin_url: 'https://cascade.org/user/login',
-      linking_step: null,
-      verify_check: 'Cascade Bicycle Club account page loads signed in.',
-    });
+  for (const p of picks) {
+    if (p.organizer && (p.option_kind === 'club' || p.option_kind === 'organized')) {
+      registerClub(p.organizer, p.registration_url || p.source_url);
+    }
   }
 
-  // Include any other custom saved club status
+  // Include any previously reported club status
   for (const saved of savedStatuses) {
     if (items.some((i) => i.service === saved.service)) continue;
     addItem({
@@ -165,6 +172,7 @@ export function buildAccountSetupItems(input: {
       url: saved.service_url || '',
       capabilities: saved.capabilities.length > 0 ? saved.capabilities : ['event_signups'],
       default_selected: saved.status === 'ready' || saved.status === 'needs_signin',
+      just_in_time: true,
       signin_url: saved.service_url || '',
       linking_step: null,
       verify_check: `${saved.service_label} account page loads signed in.`,
@@ -218,9 +226,10 @@ export function buildDailyBriefNeedsSigninNote(statuses: RideAccountStatusRecord
 }
 
 export const HOST_ACCOUNT_SETUP_INSTRUCTIONS = [
-  'Sign in once to each selected service in YOUR OWN browser using your own secure login form or credential vault. NEVER ask the rider for passwords in chat text, and NEVER send usernames, emails, passwords, cookies, or tokens to Pedal Crew.',
+  'Sign in once to each selected universal service (Strava, Garmin Connect, Ride with GPS) in YOUR OWN browser using your own secure login form or credential vault. NEVER ask the rider for passwords in chat text, and NEVER send usernames, emails, passwords, cookies, or tokens to Pedal Crew.',
+  'Do NOT ask for club site logins up front — many club rides need no account. Club sign-in is just-in-time: only when registering for a club/organized ride actually requires an account, ask the rider once right then via your secure login flow, remember it, and call report_account_status.',
   'Complete one-time linking that unlocks one-click automation: (a) Ride with GPS → Settings → Connected Services → link Garmin Connect so "Send to Garmin" works in one click; (b) optionally check Garmin Connect → Connected Apps → Strava auto-upload if the rider uses both.',
-  'Verify each service with a harmless read-only check (Strava dashboard loads with athlete name; Garmin Connect activities page loads; Ride with GPS shows "Send to Garmin" available; club site shows the signed-in account page).',
+  'Verify each service with a harmless read-only check (Strava dashboard loads with athlete name; Garmin Connect activities page loads; Ride with GPS shows "Send to Garmin" available).',
   'After verifying each service, call Pedal Crew report_account_status({ service, status: "ready" | "needs_signin" | "not_used", linked_to, checked_at }). Pedal Crew stores ONLY status flags.',
   'Re-auth only on failure: never nag on a schedule. If a future automation fails because a session expired, call report_account_status({ service, status: "needs_signin" }), ask the rider once to sign in again right then, retry, and report "ready".',
 ].join(' ');

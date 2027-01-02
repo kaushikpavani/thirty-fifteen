@@ -4160,14 +4160,17 @@ export async function runGetAccountSetup(
   store: PedalCrewStore,
   input: { services?: string[]; context?: string } = {}
 ): Promise<ToolOutput> {
-  const [profile, activities, memberships, savedStatuses] = await Promise.all([
+  const [profile, activities, memberships, savedStatuses, picks] = await Promise.all([
     store.getProfile(),
     store.listActivities(40),
     store.listClubMemberships(),
     store.listRideAccountStatuses(),
+    store.listRideOptionPicks({ limit: 30 }),
   ]);
+  const areaKey = profile.city ? normalizeCityKey(profile.city) : '';
+  const localClubs = areaKey ? await store.listLocalClubs(areaKey) : [];
 
-  const items = buildAccountSetupItems({ profile, activities, memberships, savedStatuses });
+  const items = buildAccountSetupItems({ profile, activities, memberships, savedStatuses, picks, localClubs });
   const filtered =
     input.services && input.services.length > 0
       ? items.map((item) => ({
