@@ -1715,6 +1715,40 @@ const CLIENT_SCRIPT = `
     ]);
   }
 
+
+  function renderPrescriptionBlock(pr, compact) {
+    if (!pr) return null;
+    const pills = [];
+    if (pr.recommended_pace_group && pr.recommended_pace_group.name) {
+      pills.push(h('span', { class: 'rx-pill group' }, 'Join ' + pr.recommended_pace_group.name + (pr.recommended_pace_group.speed_range ? ' (' + pr.recommended_pace_group.speed_range + ')' : '')));
+    }
+    if (pr.headline) {
+      pills.push(h('span', { class: 'rx-pill' }, pr.headline));
+    }
+    const lines = [];
+    if (!compact && Array.isArray(pr.blocks)) {
+      for (const b of pr.blocks.slice(0, 3)) {
+        lines.push(h('div', { class: 'rx-line' }, [h('strong', { style: 'color:var(--text);' }, b.label + ': '), b.detail]));
+      }
+    }
+    if (Array.isArray(pr.guardrails) && pr.guardrails.length > 0) {
+      const gList = compact ? pr.guardrails.slice(0, 1) : pr.guardrails.slice(0, 2);
+      for (const g of gList) {
+        lines.push(h('div', { class: 'rx-line' }, '• ' + g));
+      }
+    }
+    if (!compact && pr.fueling_cue) {
+      lines.push(h('div', { class: 'rx-line' }, [h('strong', { style: 'color:var(--text);' }, 'Fuel: '), pr.fueling_cue]));
+    }
+    if (pr.adherence_nudge) {
+      lines.push(h('div', { class: 'rx-line', style: 'color:#fcd34d;' }, 'Note: ' + pr.adherence_nudge));
+    }
+    return h('div', { class: 'rx-box' }, [
+      h('div', { class: 'rx-head' }, pills),
+      ...lines,
+    ]);
+  }
+
   function renderTodayBrief(p) {
     setPill(fmtDateShort(p.date) || 'Today', 'accent');
     const session = p.planned_session;
@@ -1732,6 +1766,7 @@ const CLIENT_SCRIPT = `
           fuel.day_type ? h('span', { class: 'pill gold' }, 'Fuel: ' + fmtLabel(fuel.day_type)) : null,
         ]),
         session && session.description ? h('p', { class: 'muted', style: 'margin-top:8px;color:var(--fg-2);' }, session.description) : null,
+        session && session.prescription ? renderPrescriptionBlock(session.prescription, false) : null,
       ]),
       h('div', { class: 'grid-2' }, [
         h('div', { class: 'tile' }, [
@@ -1801,6 +1836,15 @@ const CLIENT_SCRIPT = `
         h('h1', null, '7-Day Training Plan'),
         plan.summary ? h('p', { class: 'lead', style: 'margin-bottom:0;' }, plan.summary) : null,
       ]),
+      Array.isArray(p.picked) && p.picked.length > 0 ? h('div', { class: 'stack', style: 'gap:8px;' }, p.picked.map((pk) =>
+        h('div', { class: 'plan-card' }, [
+          h('div', { class: 'plan-head' }, [
+            h('h2', { class: 'plan-title' }, pk.plan_date + ' · ' + pk.title),
+            h('span', { class: 'kind-badge ' + (pk.option_kind || 'solo') }, pk.option_kind || 'ride'),
+          ]),
+          pk.prescription ? renderPrescriptionBlock(pk.prescription, false) : null,
+        ])
+      )) : null,
       days.length > 0 ? h('div', { class: 'day-list' }, days.map((d) => {
         const isChanged = changedDates.has(d.local_date);
         const cls = 'day-row' + (isChanged ? ' changed' : d.local_date === todayIso ? ' today' : '');
@@ -2683,6 +2727,8 @@ const CLIENT_SCRIPT = `
                 start_time: l.start_time || undefined,
                 start_location: l.start_location || undefined,
                 why_it_fits: l.why_it_fits || undefined,
+                segments: l.segments || undefined,
+                pace_groups: l.pace_groups || undefined,
               }));
               callServerTool(
                 'pick_ride_option',
@@ -2731,6 +2777,7 @@ const CLIENT_SCRIPT = `
                   ]),
                   stats ? h('div', { class: 'plan-leg-meta' }, stats + (l.organizer ? ' · ' + l.organizer : '')) : null,
                   l.why_it_fits ? h('div', { class: 'why-line' }, l.why_it_fits) : null,
+                  l.prescription ? renderPrescriptionBlock(l.prescription, true) : null,
                 ]);
               }),
               h('div', { class: 'ride-actions' }, [pickPlanBtn, regBtn]),
@@ -2762,6 +2809,8 @@ const CLIENT_SCRIPT = `
                   start_time: o.start_time || undefined,
                   start_location: o.start_location || undefined,
                   why_it_fits: o.why_it_fits || undefined,
+                  segments: o.segments || undefined,
+                  pace_groups: o.pace_groups || undefined,
                 },
                 'Pedal Crew: add "' + o.title + '" to my plan on ' + (o.workout_date || o.date || 'this weekend'),
                 {
@@ -2806,6 +2855,7 @@ const CLIENT_SCRIPT = `
               ]),
               stats ? h('div', { class: 'plan-leg-meta' }, stats + (o.organizer ? ' · ' + o.organizer : '')) : null,
               o.why_it_fits ? h('div', { class: 'why-line' }, o.why_it_fits) : null,
+              o.prescription ? renderPrescriptionBlock(o.prescription, true) : null,
               h('div', { class: 'ride-actions' }, [pickBtn, secondBtn]),
             ]);
           }))
@@ -3104,6 +3154,63 @@ export function renderMcpViewHtml(slug: McpViewSlug): string {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
+  }
+
+
+  .rx-box {
+    border: 1px solid rgba(52, 211, 153, 0.28);
+    background: rgba(52, 211, 153, 0.06);
+    border-radius: 10px;
+    padding: 8px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-top: 4px;
+  }
+  .rx-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--text);
+  }
+  .rx-pill {
+    display: inline-flex;
+    align-items: center;
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: rgba(52, 211, 153, 0.16);
+    color: #34d399;
+    border: 1px solid rgba(52, 211, 153, 0.35);
+  }
+  .rx-pill.group {
+    background: rgba(245, 158, 11, 0.16);
+    color: #fbbf24;
+    border-color: rgba(245, 158, 11, 0.35);
+  }
+  .rx-line {
+    font-size: 11.5px;
+    color: var(--muted);
+    line-height: 1.4;
+  }
+  .adherence-pill {
+    margin-top: 6px;
+    padding: 7px 10px;
+    border-radius: 9px;
+    font-size: 12px;
+    font-weight: 600;
+    border: 1px solid rgba(52, 211, 153, 0.35);
+    background: rgba(52, 211, 153, 0.10);
+    color: #6ee7b7;
+  }
+  .adherence-pill.over_cooked {
+    border-color: rgba(245, 158, 11, 0.45);
+    background: rgba(245, 158, 11, 0.12);
+    color: #fcd34d;
   }
 
 </style>

@@ -1,3 +1,5 @@
+import { buildRidePrescription, hasRepeatedOvercookedZ2 } from './prescription';
+import type { ActivityRecord, RecentAdherenceRecord } from './types';
 import type {
   EventRecord,
   FuelDayType,
@@ -157,7 +159,8 @@ export function generateWeeklyPlan(
   profile: RiderProfile,
   weekStartInput: string,
   events: EventRecord[] = [],
-  lockedByHumanCoach = false
+  lockedByHumanCoach = false,
+  opts?: { recentActivities?: ActivityRecord[]; recentAdherence?: RecentAdherenceRecord[] }
 ): TrainingPlan {
   const weekStart = isoWeekStart(weekStartInput);
   const targetHours = profile.weekly_hours_target ?? (profile.involvement === 'weekends_only' ? 3.5 : 6);
@@ -289,10 +292,35 @@ export function generateWeeklyPlan(
     }
   }
 
+  const recentActivities = opts?.recentActivities ?? [];
+  const recentAdherence = opts?.recentAdherence ?? [];
+  const overcookedZ2 = hasRepeatedOvercookedZ2(recentAdherence);
+
+  for (let i = 0; i < days.length; i++) {
+    const d = days[i];
+    if (d.workout_type === 'rest' || d.target_duration_min <= 0) continue;
+    const presc = buildRidePrescription({
+      profile,
+      recentActivities,
+      recentAdherence,
+      workoutType: d.workout_type,
+      durationMin: d.target_duration_min,
+      optionKind: 'plan_day',
+    });
+    days[i] = {
+      ...d,
+      prescription: presc,
+      ...(overcookedZ2 && (d.workout_type === 'easy' || d.workout_type === 'long')
+        ? { notes: `${d.notes ? d.notes + ' ' : ''}Recent endurance rides ran hot — keep flats capped or pick one pace group down.` }
+        : {}),
+    };
+  }
+
   const plannedHours = round1(days.reduce((sum, d) => sum + d.target_duration_min, 0) / 60);
   const rampCap = weeklyRampCapPct(profile.age_range);
   const mastersTag = masters ? `, masters recovery spacing · ≤${rampCap}%/wk ramp cap` : '';
-  const summary = `${plannedHours}h ${profile.philosophy.replace('_', '-')} week (${profile.involvement.replace('_', ' ')}${mastersTag})${weekEvents.size > 0 ? ` built around ${weekEvents.size} planned event${weekEvents.size > 1 ? 's' : ''}` : ''}.`;
+  const adherenceTag = overcookedZ2 ? ' · calmer Z2 pacing after recent hot endurance rides' : '';
+  const summary = `${plannedHours}h ${profile.philosophy.replace('_', '-')} week (${profile.involvement.replace('_', ' ')}${mastersTag}${adherenceTag})${weekEvents.size > 0 ? ` built around ${weekEvents.size} planned event${weekEvents.size > 1 ? 's' : ''}` : ''}.`;
 
   return {
     user_id: profile.user_id,

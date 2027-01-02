@@ -11,6 +11,7 @@ import type {
   PowerCurvePoint,
   RiderProfile,
   TrainingPlan,
+  AdherenceStatus,
 } from '@pedalcrew/coach-core';
 import type { ExportBundleInput } from '../dataRights/exportZip';
 import type {
@@ -115,6 +116,15 @@ export interface PedalCrewStore {
   }): Promise<RiderClubMembershipRecord>;
   listRideOptionPicks(opts?: { fromDate?: string; limit?: number }): Promise<RideOptionPickRecord[]>;
   saveRideOptionPick(input: Omit<RideOptionPickRecord, 'id' | 'user_id' | 'picked_at'>): Promise<RideOptionPickRecord>;
+  updateRideOptionPickAdherence(
+    pickId: string,
+    patch: {
+      adherence_status: AdherenceStatus;
+      adherence_summary: string;
+      adherence_detail: Record<string, unknown>;
+      matched_activity_id: string;
+    }
+  ): Promise<void>;
   getTrainingPlan(weekStart: string): Promise<TrainingPlan | null>;
   saveTrainingPlan(plan: TrainingPlan): Promise<TrainingPlan>;
   getPrefs(): Promise<DailyLoopPrefs>;
@@ -771,11 +781,27 @@ export function createSupabaseStore(
           why_it_fits: input.why_it_fits ?? null,
           plan_bundle_label: input.plan_bundle_label ?? null,
           event_id: input.event_id ?? null,
+          prescription: input.prescription ?? null,
         })
         .select()
         .single();
       if (error) throw new Error(`ride_option_picks insert failed: ${error.message}`);
       return data as RideOptionPickRecord;
+    },
+    async updateRideOptionPickAdherence(pickId, patch) {
+      const { error } = await supabase
+        .from('ride_option_picks')
+        .update({
+          adherence_status: patch.adherence_status,
+          adherence_summary: patch.adherence_summary,
+          adherence_detail: patch.adherence_detail,
+          matched_activity_id: patch.matched_activity_id,
+        })
+        .eq('id', pickId)
+        .eq('user_id', userId);
+      if (error) {
+        console.error('[pedal-crew] ride_option_picks adherence update failed:', error.message);
+      }
     },
     async exportAllUserData() {
       // Use service client (strictly scoped to userId) when available so 30/15 tables
@@ -1165,6 +1191,15 @@ export function createMemoryStore(
       };
       rideOptionPicks.unshift(rec);
       return rec;
+    },
+    async updateRideOptionPickAdherence(pickId, patch) {
+      const row = rideOptionPicks.find((r) => r.id === pickId);
+      if (row) {
+        row.adherence_status = patch.adherence_status;
+        row.adherence_summary = patch.adherence_summary;
+        row.adherence_detail = patch.adherence_detail;
+        row.matched_activity_id = patch.matched_activity_id;
+      }
     },
     async exportAllUserData() {
       const planRows = Array.from(plans.values()).map((p) => ({

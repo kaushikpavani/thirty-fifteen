@@ -3,6 +3,10 @@ import {
   KG_PER_LB,
   METERS_PER_MILE,
   buildFitFile,
+  buildRidePrescription,
+  type PaceGroup,
+  type RecentAdherenceRecord,
+  type RouteSegment,
   detectGoalConflicts,
   executeQueryData,
   formatDistance,
@@ -1430,6 +1434,17 @@ async function resolveOrInferRideType(
   return { profile, rideType: profile.ride_type ?? null, activities, memberships };
 }
 
+async function loadRecentAdherence(store: PedalCrewStore): Promise<RecentAdherenceRecord[]> {
+  const picks = await store.listRideOptionPicks({ limit: 30 });
+  return picks
+    .filter((p) => p.adherence_status === 'on_target' || p.adherence_status === 'over_cooked' || p.adherence_status === 'under_target')
+    .map((p) => ({
+      plan_date: p.plan_date,
+      status: p.adherence_status!,
+      workout_intent: p.workout_intent ?? null,
+    }));
+}
+
 async function ensurePlanForDateRange(
   store: PedalCrewStore,
   profile: Awaited<ReturnType<PedalCrewStore['getProfile']>>,
@@ -1438,8 +1453,14 @@ async function ensurePlanForDateRange(
   const weekStart = isoWeekStart(anchorIso);
   let plan = await store.getTrainingPlan(weekStart);
   if (!plan || !plan.days || plan.days.length === 0) {
-    const events = await store.listEvents();
-    plan = await store.saveTrainingPlan(generateWeeklyPlan(profile, weekStart, events));
+    const [events, recentActivities, recentAdherence] = await Promise.all([
+      store.listEvents(),
+      store.listActivities(40),
+      loadRecentAdherence(store),
+    ]);
+    plan = await store.saveTrainingPlan(
+      generateWeeklyPlan(profile, weekStart, events, false, { recentActivities, recentAdherence })
+    );
   }
   return plan;
 }
@@ -1589,6 +1610,7 @@ export async function runGetRideOptions(
         ? `Re-verify stale clubs (>30 days old): ${staleClubs.map((c) => c.name).join(', ')} and refresh them with add_club.`
         : `Open the saved club calendar URLs for ${effectiveCity} (${knownClubs.map((c) => c.name).join(', ')}) to find dated upcoming rides.`,
     `Match each option to the target plan workouts (${targetWorkouts.map((w) => `${w.local_date}: ${w.workout_title} ${w.target_duration_min}m`).join('; ')}). Check Strava route suggestions (in the rider’s logged-in browser) or Ride with GPS for popular ${rideType} solo routes.`,
+    'For organized/club rides, read the real pace levels and speed ranges directly from the event page (e.g. Cascade Easy/Leisurely/Steady/Moderate/Brisk mph ranges — never invent them) and pass them in pace_groups[]. For solo routes, pass notable climbs in segments[] (name, distance_mi, grade_pct) so Pedal Crew can place intervals and give guardrails.',
     includePlans
       ? `Call show_ride_options with ${desiredCount} alternative weekend plans in plans[] (e.g., Organized, Group/Club, Solo) plus individual options[] so the rider gets one-tap Pick buttons.`
       : `Call show_ride_options with ranked options[] mixing organized rides, club group rides, and solo routes.`,
@@ -1683,6 +1705,28 @@ export async function runShowRideOptions(
   const optRes = validateAndRankRideOptions(Array.isArray(input.options) ? input.options : [], ctx);
   const planRes = validateAndFilterWeekendPlans(input.plans, ctx);
   const totalRejectedRideType = optRes.rejected_ride_type_count + planRes.rejected_ride_type_count;
+  const recentAdherence = await loadRecentAdherence(store);
+  const workoutByDate = new Map(targetWorkouts.map((w) => [w.local_date, w]));
+  const attachPrescription = (o: (typeof optRes.accepted)[number]) => {
+    const w = (o.workout_date ? workoutByDate.get(o.workout_date) : undefined) ?? targetWorkouts[0];
+    const durMin = o.distance_mi && o.distance_mi > 0 ? Math.max(45, Math.round((o.distance_mi / 15) * 60)) : (w?.target_duration_min ?? 90);
+    o.prescription = buildRidePrescription({
+      profile,
+      recentActivities: activities,
+      recentAdherence,
+      workoutType: w?.workout_type ?? 'long',
+      durationMin: durMin,
+      optionKind: o.option_kind,
+      distanceMi: o.distance_mi,
+      elevationFt: o.elevation_ft,
+      segments: o.segments,
+      paceGroups: o.pace_groups,
+    });
+  };
+  for (const o of optRes.accepted) attachPrescription(o);
+  for (const pl of planRes.plans) {
+    for (const leg of pl.legs) attachPrescription(leg);
+  }
 
   // Persist dated organized/club options in local_ride_results for reuse
   const persistable = optRes.accepted.filter((o) => o.option_kind !== 'solo' && o.date && o.source_url);
@@ -1738,7 +1782,7 @@ export async function runShowRideOptions(
     );
     for (const pl of planRes.plans) {
       const legsStr = pl.legs
-        .map((l) => `${l.day_label}: ${l.title}${l.distance_mi != null ? ` (${l.distance_mi} mi)` : ''} — ${l.why_it_fits}`)
+        .map((l) => `${l.day_label}: ${l.title}${l.distance_mi != null ? ` (${l.distance_mi} mi)` : ''}${l.prescription?.recommended_pace_group ? ` [Join ${l.prescription.recommended_pace_group.name} ${l.prescription.recommended_pace_group.speed_range}]` : ''}${l.prescription ? ` (${l.prescription.headline})` : ''} — ${l.why_it_fits}`)
         .join(' | ');
       summaryParts.push(`• ${pl.label}: ${legsStr}`);
     }
@@ -1806,6 +1850,8 @@ export async function runPickRideOption(
     start_location?: string;
     workout_intent?: string;
     why_it_fits?: string;
+    segments?: RouteSegment[];
+    pace_groups?: PaceGroup[];
     plan_bundle_label?: string;
     legs?: Array<{
       plan_date: string;
@@ -1821,6 +1867,8 @@ export async function runPickRideOption(
       start_time?: string;
       start_location?: string;
       why_it_fits?: string;
+      segments?: RouteSegment[];
+      pace_groups?: PaceGroup[];
     }>;
     register_with_host?: boolean;
     save_route_to_device?: boolean;
@@ -1850,9 +1898,15 @@ export async function runPickRideOption(
             start_time: input.start_time,
             start_location: input.start_location,
             why_it_fits: input.why_it_fits,
+            segments: input.segments,
+            pace_groups: input.pace_groups,
           },
         ];
 
+  const [recentActivities, recentAdherence] = await Promise.all([
+    store.listActivities(40),
+    loadRecentAdherence(store),
+  ]);
   let nextMixPrefs = profile.ride_mix_prefs ?? {};
   const savedPicks = [];
   const nextActions: NextAction[] = [];
@@ -1878,11 +1932,26 @@ export async function runPickRideOption(
     // Update the matching plan day so the week plan reflects the picked ride
     const plan = await ensurePlanForDateRange(store, profile, leg.plan_date);
     const dayIdx = plan.days.findIndex((d) => d.local_date === leg.plan_date);
+    const existingDay = dayIdx >= 0 ? plan.days[dayIdx] : null;
+    const estMin =
+      leg.distance_mi != null && leg.distance_mi > 0
+        ? Math.max(30, Math.round((leg.distance_mi / 15) * 60))
+        : (existingDay?.target_duration_min ?? 90);
+    const intentType = existingDay && existingDay.workout_type !== 'rest' ? existingDay.workout_type : 'long';
+    const prescription = buildRidePrescription({
+      profile,
+      recentActivities,
+      recentAdherence,
+      workoutType: intentType,
+      durationMin: estMin,
+      optionKind: leg.option_kind,
+      distanceMi: leg.distance_mi ?? null,
+      elevationFt: leg.elevation_ft ?? null,
+      segments: leg.segments ?? null,
+      paceGroups: leg.pace_groups ?? null,
+    });
+
     if (dayIdx >= 0) {
-      const estMin =
-        leg.distance_mi != null && leg.distance_mi > 0
-          ? Math.max(30, Math.round((leg.distance_mi / 15) * 60))
-          : plan.days[dayIdx].target_duration_min;
       const updatedDays = [...plan.days];
       updatedDays[dayIdx] = {
         ...updatedDays[dayIdx],
@@ -1890,6 +1959,7 @@ export async function runPickRideOption(
         workout_type: leg.option_kind === 'organized' ? 'event' : updatedDays[dayIdx].workout_type === 'rest' ? 'long' : updatedDays[dayIdx].workout_type,
         target_duration_min: estMin,
         notes: leg.why_it_fits || updatedDays[dayIdx].notes,
+        prescription,
       };
       const totalHrs = Math.round((updatedDays.reduce((s, d) => s + d.target_duration_min, 0) / 60) * 10) / 10;
       updatedPlan = await store.saveTrainingPlan({
@@ -1909,10 +1979,11 @@ export async function runPickRideOption(
       registration_url: leg.registration_url ?? null,
       distance_mi: leg.distance_mi ?? null,
       elevation_ft: leg.elevation_ft ?? null,
-      workout_intent: input.workout_intent ?? null,
+      workout_intent: input.workout_intent ?? intentType,
       why_it_fits: leg.why_it_fits ?? null,
       plan_bundle_label: input.plan_bundle_label ?? null,
       event_id: eventId,
+      prescription,
     });
     savedPicks.push(pick);
     nextMixPrefs = bumpMixPrefs(nextMixPrefs, leg.option_kind);
@@ -1953,7 +2024,14 @@ export async function runPickRideOption(
   const label = input.plan_bundle_label || savedPicks.map((p) => p.title).join(' + ');
   const summaryLines = [
     `Added to your plan: ${label}.`,
-    ...savedPicks.map((p) => `• ${p.plan_date}: ${p.title} (${p.option_kind}${p.distance_mi != null ? `, ${p.distance_mi} mi` : ''})`),
+    ...savedPicks.map((p) => {
+      const pr = p.prescription;
+      const groupPart = pr?.recommended_pace_group ? ` · Join ${pr.recommended_pace_group.name} (${pr.recommended_pace_group.speed_range})` : '';
+      const targetPart = pr ? ` · How to ride: ${pr.headline}` : '';
+      const guardPart = pr?.guardrails?.[0] ? ` · ${pr.guardrails[0]}` : '';
+      const fuelPart = pr?.fueling_cue ? ` · Fuel: ${pr.fueling_cue}` : '';
+      return `• ${p.plan_date}: ${p.title} (${p.option_kind}${p.distance_mi != null ? `, ${p.distance_mi} mi` : ''})${groupPart}${targetPart}${guardPart}${fuelPart}`;
+    }),
   ];
 
   const out: ToolOutput = {
@@ -2133,7 +2211,13 @@ export async function runGetTodayBrief(store: PedalCrewStore, input: { date?: st
   let plan = await store.getTrainingPlan(weekStart);
   if (!plan || !plan.days || plan.days.length === 0) {
     // No saved week yet (e.g. first brief after Quick Setup): generate and save it so the brief is never empty.
-    plan = await store.saveTrainingPlan(generateWeeklyPlan(profile, weekStart, events));
+    const [recentActivities, recentAdherence] = await Promise.all([
+      store.listActivities(40),
+      loadRecentAdherence(store),
+    ]);
+    plan = await store.saveTrainingPlan(
+      generateWeeklyPlan(profile, weekStart, events, false, { recentActivities, recentAdherence })
+    );
   }
   const todayPlan = plan.days.find((d) => d.local_date === today) ?? plan.days[0];
   const fuelCue = getDayTypeFuelCue(todayPlan?.fuel_day_type ?? 'easy', profile.weight_kg, profile.sex);
@@ -2366,7 +2450,7 @@ export async function runGetPlan(store: PedalCrewStore, input: { week?: string }
   }
   const lines = [
     `Week of ${plan.week_start}: ${plan.summary}`,
-    ...plan.days.map((d) => `- ${d.local_date}: ${d.workout_title} (${d.target_duration_min}m, fuel: ${d.fuel_day_type})`),
+    ...plan.days.map((d) => `- ${d.local_date}: ${d.workout_title} (${d.target_duration_min}m${d.prescription ? `, how: ${d.prescription.headline}` : ''}, fuel: ${d.fuel_day_type})`),
   ];
   return {
     view: 'week-plan',
@@ -3062,13 +3146,26 @@ export async function runLogActivity(
 
   const buildNoteFor = async (act: import('@pedalcrew/coach-core').ActivityRecord | null) => {
     if (!act) return null;
-    const [goals, plan] = await Promise.all([
+    const [goals, plan, picks] = await Promise.all([
       store.listGoals(),
-      store.getTrainingPlan(isoWeekStart(todayIsoInTz(profile.timezone))),
+      store.getTrainingPlan(isoWeekStart(act.local_date)),
+      store.listRideOptionPicks({ limit: 30 }),
     ]);
     const tomorrow = addDaysIso(act.local_date, 1);
     const nextDay = plan?.days.find((d) => d.local_date === tomorrow) ?? null;
-    return buildPostRideNote(act, profile, goals, nextDay);
+    const matchedPick = picks.find((p) => p.plan_date === act.local_date && p.prescription) ?? null;
+    const planDayPresc = plan?.days.find((d) => d.local_date === act.local_date)?.prescription ?? null;
+    const activePresc = matchedPick?.prescription ?? planDayPresc ?? null;
+    const note = buildPostRideNote(act, profile, goals, nextDay, activePresc);
+    if (matchedPick && note.adherence_status && note.adherence_line) {
+      await store.updateRideOptionPickAdherence(matchedPick.id, {
+        adherence_status: note.adherence_status,
+        adherence_summary: note.adherence_line,
+        adherence_detail: note.adherence_detail ?? {},
+        matched_activity_id: act.id,
+      });
+    }
+    return note;
   };
 
   if (batch) {

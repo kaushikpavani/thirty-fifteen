@@ -5,6 +5,10 @@ import type {
   RideOptionKind,
   RideType,
   RideTypeSource,
+  AdherenceStatus,
+  PaceGroup,
+  RidePrescription,
+  RouteSegment,
 } from '@pedalcrew/coach-core';
 
 export const CLUB_STALE_DAYS = 30;
@@ -58,6 +62,11 @@ export interface RideOptionPickRecord {
   why_it_fits?: string | null;
   plan_bundle_label?: string | null;
   event_id?: string | null;
+  prescription?: RidePrescription | null;
+  adherence_status?: AdherenceStatus | null;
+  adherence_summary?: string | null;
+  adherence_detail?: Record<string, unknown> | null;
+  matched_activity_id?: string | null;
   picked_at?: string;
 }
 
@@ -89,6 +98,8 @@ export interface RideOptionInput {
   source_url?: string | null;
   why_it_fits?: string | null;
   notes?: string | null;
+  segments?: RouteSegment[] | null;
+  pace_groups?: PaceGroup[] | null;
 }
 
 export interface NormalizedRideOption {
@@ -114,6 +125,9 @@ export interface NormalizedRideOption {
   workout_type: string | null;
   fit_score: number;
   dedupe_key: string;
+  segments?: RouteSegment[];
+  pace_groups?: PaceGroup[];
+  prescription?: RidePrescription | null;
 }
 
 export interface WeekendPlanLegInput extends RideOptionInput {
@@ -599,6 +613,8 @@ export function validateAndRankRideOptions(
       workout_type: workout?.workout_type ?? null,
       fit_score: fitScore,
       dedupe_key: dedupeKey,
+      ...(Array.isArray(raw.segments) && raw.segments.length > 0 ? { segments: raw.segments } : {}),
+      ...(Array.isArray(raw.pace_groups) && raw.pace_groups.length > 0 ? { pace_groups: raw.pace_groups } : {}),
     });
   }
 

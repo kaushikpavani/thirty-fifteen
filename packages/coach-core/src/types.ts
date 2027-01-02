@@ -209,6 +209,73 @@ export interface EventRecord {
   status: 'planned' | 'completed' | 'cancelled';
 }
 
+
+export interface RouteSegment {
+  name: string;
+  distance_mi?: number | null;
+  distance_km?: number | null;
+  elevation_ft?: number | null;
+  elevation_m?: number | null;
+  grade_pct?: number | null;
+}
+
+export interface PaceGroup {
+  name: string;
+  min_mph?: number | null;
+  max_mph?: number | null;
+  min_kph?: number | null;
+  max_kph?: number | null;
+  description?: string | null;
+}
+
+export type PrescriptionMetricBasis = 'power' | 'power_estimated' | 'hr' | 'hr_estimated' | 'rpe_speed';
+export type AdherenceStatus = 'on_target' | 'over_cooked' | 'under_target';
+
+export interface RidePrescriptionBlock {
+  label: string;
+  detail: string;
+  segment_name?: string | null;
+}
+
+export interface RecommendedPaceGroup {
+  name: string;
+  speed_range: string;
+  min_mph?: number | null;
+  max_mph?: number | null;
+  reason: string;
+}
+
+export interface RidePrescription {
+  metric_basis: PrescriptionMetricBasis;
+  primary_zone: string;
+  headline: string;
+  target_range: {
+    label: string;
+    low?: number | null;
+    high?: number | null;
+    unit: string;
+    estimated?: boolean;
+  };
+  rpe_range: string;
+  blocks: RidePrescriptionBlock[];
+  recommended_pace_group?: RecommendedPaceGroup | null;
+  guardrails: string[];
+  fueling_cue: string;
+  adherence_nudge?: string | null;
+}
+
+export interface PrescriptionAdherence {
+  status: AdherenceStatus;
+  line: string;
+  detail: Record<string, unknown>;
+}
+
+export interface RecentAdherenceRecord {
+  plan_date: string;
+  status: AdherenceStatus;
+  workout_intent?: string | null;
+}
+
 export interface PlanDay {
   local_date: string;
   workout_title: string;
@@ -217,6 +284,7 @@ export interface PlanDay {
   fuel_day_type: FuelDayType;
   linked_event_id?: string | null;
   notes?: string | null;
+  prescription?: RidePrescription | null;
 }
 
 export interface TrainingPlan {

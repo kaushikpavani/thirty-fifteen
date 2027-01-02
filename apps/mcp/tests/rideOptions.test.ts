@@ -233,4 +233,82 @@ describe('Ride Options — routes, clubs, strict filtering & preference learning
     ]);
     expect(res.ride_type).toBe('mixed');
   });
+
+  it('generates prescriptions for Cascade pace groups & solo climbs, compares post-ride TCX vs prescription, and stores adherence', async () => {
+    const store = createMemoryStore('u-rx', 'rx@example.com', null, {
+      profile: { city: 'Redmond, WA', ride_type: 'road', ride_type_source: 'rider', ftp_w: 240, unit_system: 'imperial' },
+    });
+
+    // Seed a flat recent ride (~15.5 mph)
+    await runLogActivity(store, {
+      title: 'Lake Sammamish Loop',
+      local_date: '2026-12-30',
+      duration_min: 120,
+      distance: 31,
+      distance_unit: 'mi',
+      elevation_gain: 300,
+    });
+
+    const cascadeGroups = [
+      { name: 'Easy', max_mph: 10 },
+      { name: 'Leisurely', min_mph: 10, max_mph: 12 },
+      { name: 'Steady', min_mph: 12, max_mph: 14 },
+      { name: 'Moderate', min_mph: 14, max_mph: 16 },
+      { name: 'Brisk', min_mph: 16, max_mph: 18 },
+    ];
+
+    const picked = await runPickRideOption(store, {
+      plan_bundle_label: 'Cascade + Climb Weekend',
+      legs: [
+        {
+          plan_date: '2027-01-02',
+          option_kind: 'organized',
+          title: 'Cascade Eastside Endurance',
+          organizer: 'Cascade Bicycle Club',
+          distance_mi: 42,
+          elevation_ft: 2100,
+          pace_groups: cascadeGroups,
+        },
+        {
+          plan_date: '2027-01-03',
+          option_kind: 'solo',
+          title: 'Zoo Hill Intervals',
+          distance_mi: 26,
+          elevation_ft: 1900,
+          segments: [{ name: 'Zoo Hill', distance_mi: 1.8, elevation_ft: 620, grade_pct: 6.5 }],
+        },
+      ],
+    });
+
+    const picks = await store.listRideOptionPicks({ limit: 10 });
+    const satPick = picks.find((p) => p.plan_date === '2027-01-02');
+    const sunPick = picks.find((p) => p.plan_date === '2027-01-03');
+    expect(satPick?.prescription?.recommended_pace_group?.name).toBeTruthy();
+    expect(satPick?.prescription?.guardrails.length).toBeGreaterThan(0);
+    expect(sunPick?.prescription?.blocks.some((b) => b.segment_name === 'Zoo Hill')).toBe(true);
+    expect(picked.text).toContain('How to ride:');
+
+    // Upload a TCX file on 2027-01-02 that ran right inside Z2 (~160 W avg) -> on_target
+    const tcxPoints = Array.from({ length: 60 }, (_, i) => {
+      const sec = String(i).padStart(2, '0');
+      const dist = i * 6.5;
+      return `<Trackpoint><Time>2027-01-02T16:00:${sec}Z</Time><DistanceMeters>${dist}</DistanceMeters><HeartRateBpm><Value>138</Value></HeartRateBpm><Extensions><TPX xmlns="http://www.garmin.com/xmlschemas/ActivityExtension/v2"><Watts>160</Watts></TPX></Extensions></Trackpoint>`;
+    }).join('');
+    const tcxXml = `<?xml version="1.0" encoding="UTF-8"?><TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2"><Activities><Activity Sport="Biking"><Id>2027-01-02T16:00:00Z</Id><Lap StartTime="2027-01-02T16:00:00Z"><TotalTimeSeconds>3600</TotalTimeSeconds><DistanceMeters>24000</DistanceMeters><Track>${tcxPoints}</Track></Lap></Activity></Activities></TrainingCenterDatabase>`;
+
+    const logged = await runLogActivity(store, {
+      title: 'Cascade Eastside Endurance',
+      local_date: '2027-01-02',
+      source: 'strava',
+      file_format: 'tcx',
+      file_base64: Buffer.from(tcxXml, 'utf8').toString('base64'),
+    });
+
+    const prn = logged.structuredContent.post_ride_note as { adherence_status?: string; adherence_line?: string };
+    expect(prn.adherence_status).toBe('on_target');
+    expect(prn.adherence_line).toContain('Prescription check:');
+
+    const picksAfter = await store.listRideOptionPicks({ limit: 10 });
+    expect(picksAfter.find((p) => p.plan_date === '2027-01-02')?.adherence_status).toBe('on_target');
+  });
 });

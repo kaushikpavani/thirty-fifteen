@@ -85,6 +85,25 @@ function registerPedalCrewTool<InputShape extends z.ZodRawShape>(
 const CARD_TOOL_RULE =
   'When a card is shown, the card IS the answer: reply with at most one short sentence that adds something new (e.g. a coaching tip), never list or restate what is on the card, and never add extra option chips or suggested replies because the card holds the actions.';
 
+
+const RouteSegmentSchema = z.object({
+  name: z.string(),
+  distance_mi: z.number().optional(),
+  distance_km: z.number().optional(),
+  elevation_ft: z.number().optional(),
+  elevation_m: z.number().optional(),
+  grade_pct: z.number().optional(),
+});
+
+const PaceGroupSchema = z.object({
+  name: z.string(),
+  min_mph: z.number().optional(),
+  max_mph: z.number().optional(),
+  min_kph: z.number().optional(),
+  max_kph: z.number().optional(),
+  description: z.string().optional(),
+});
+
 const PlanDayWorkoutPatchSchema = z.object({
   title: z.string().max(120).optional(),
   type: z.enum(['rest', 'easy', 'moderate', 'hard', 'long', 'event', 'strength']).optional(),
@@ -664,6 +683,8 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
               source_url: z.string().optional(),
               why_it_fits: z.string().optional(),
               notes: z.string().optional(),
+              segments: z.array(RouteSegmentSchema).optional(),
+              pace_groups: z.array(PaceGroupSchema).optional(),
             })
           )
           .optional(),
@@ -694,6 +715,8 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
                   source_url: z.string().optional(),
                   why_it_fits: z.string().optional(),
                   notes: z.string().optional(),
+                  segments: z.array(RouteSegmentSchema).optional(),
+                  pace_groups: z.array(PaceGroupSchema).optional(),
                 })
               ),
             })
@@ -728,6 +751,8 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
         start_location: z.string().optional(),
         workout_intent: z.string().optional(),
         why_it_fits: z.string().optional(),
+        segments: z.array(RouteSegmentSchema).optional(),
+        pace_groups: z.array(PaceGroupSchema).optional(),
         plan_bundle_label: z.string().optional(),
         legs: z
           .array(
@@ -745,6 +770,8 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
               start_time: z.string().optional(),
               start_location: z.string().optional(),
               why_it_fits: z.string().optional(),
+              segments: z.array(RouteSegmentSchema).optional(),
+              pace_groups: z.array(PaceGroupSchema).optional(),
             })
           )
           .optional(),

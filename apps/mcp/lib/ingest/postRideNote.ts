@@ -1,9 +1,12 @@
 import {
+  evaluatePrescriptionAdherence,
   formatDistance,
   formatDurationHuman,
   type ActivityRecord,
   type GoalRecord,
   type PlanDay,
+  type AdherenceStatus,
+  type RidePrescription,
   type RiderProfile,
 } from '@pedalcrew/coach-core';
 
@@ -13,6 +16,9 @@ export interface PostRideNote {
   goal_impact: string;
   fuel_recovery: string;
   next_up?: string;
+  adherence_status?: AdherenceStatus;
+  adherence_line?: string;
+  adherence_detail?: Record<string, unknown>;
   plain_text: string;
 }
 
@@ -24,7 +30,8 @@ export function buildPostRideNote(
   activity: ActivityRecord,
   profile: Pick<RiderProfile, 'unit_system' | 'age_range' | 'sex' | 'weekly_hours_target'>,
   activeGoals: GoalRecord[] = [],
-  nextDayPlan: PlanDay | null = null
+  nextDayPlan: PlanDay | null = null,
+  prescription: RidePrescription | null = null
 ): PostRideNote {
   const unit = profile.unit_system === 'metric' ? 'metric' : 'imperial';
   const durationStr = formatDurationHuman(activity.duration_s);
@@ -98,8 +105,11 @@ export function buildPostRideNote(
     ? `Tomorrow on the plan: ${nextDayPlan.workout_title} (${nextDayPlan.target_duration_min} min).${nextDayPlan.workout_type === 'rest' ? ' Enjoy the recovery day.' : ''}`
     : undefined;
 
+  const adherence = prescription ? evaluatePrescriptionAdherence(activity, prescription, unit) : null;
+
   const plainLines = [
     `${headline}: ${statsLine}.`,
+    ...(adherence ? [adherence.line] : []),
     goalImpact,
     `Fuel & recovery: ${fuelRecovery}`,
     ...(nextUp ? [nextUp] : []),
@@ -111,6 +121,13 @@ export function buildPostRideNote(
     goal_impact: goalImpact,
     fuel_recovery: fuelRecovery,
     next_up: nextUp,
+    ...(adherence
+      ? {
+          adherence_status: adherence.status,
+          adherence_line: adherence.line,
+          adherence_detail: adherence.detail,
+        }
+      : {}),
     plain_text: plainLines.join('\n'),
   };
 }
@@ -120,6 +137,7 @@ export function buildPostRideEmailContent(note: PostRideNote): { subject: string
   const text = [
     note.headline,
     note.stats_line,
+    ...(note.adherence_line ? ['', note.adherence_line] : []),
     '',
     note.goal_impact,
     '',
