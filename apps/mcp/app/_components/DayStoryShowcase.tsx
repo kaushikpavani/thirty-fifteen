@@ -608,8 +608,11 @@ function PhoneFrame({
 
 export function DayStoryShowcase() {
   const [activeIndex, setActiveIndex] = useState(0);
+  const [mobileActiveIndex, setMobileActiveIndex] = useState(0);
+  const [mobileRevealed, setMobileRevealed] = useState<Record<number, boolean>>({ 0: true });
   const [reducedMotion, setReducedMotion] = useState(false);
   const stepRefs = useRef<Array<HTMLElement | null>>([]);
+  const mobileStepRefs = useRef<Array<HTMLElement | null>>([]);
 
   useEffect(() => {
     const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -647,6 +650,44 @@ export function DayStoryShowcase() {
       {
         rootMargin: '-28% 0px -36% 0px',
         threshold: [0, 0.2, 0.45, 0.7, 1],
+      }
+    );
+
+    for (const n of nodes) observer.observe(n);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const nodes = mobileStepRefs.current.filter((n): n is HTMLElement => Boolean(n));
+    if (!nodes.length) return;
+
+    const ratios = new Map<number, number>();
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          const idx = Number(entry.target.getAttribute('data-mobile-step-index'));
+          if (!Number.isNaN(idx)) {
+            ratios.set(idx, entry.isIntersecting ? entry.intersectionRatio : 0);
+            if (entry.isIntersecting && entry.intersectionRatio >= 0.18) {
+              setMobileRevealed((prev) => (prev[idx] ? prev : { ...prev, [idx]: true }));
+            }
+          }
+        }
+        let bestIdx = -1;
+        let bestScore = 0;
+        for (const [idx, r] of ratios.entries()) {
+          if (r > bestScore) {
+            bestScore = r;
+            bestIdx = idx;
+          }
+        }
+        if (bestIdx >= 0) {
+          setMobileActiveIndex(bestIdx);
+        }
+      },
+      {
+        rootMargin: '-12% 0px -18% 0px',
+        threshold: [0, 0.18, 0.4, 0.7],
       }
     );
 
@@ -753,23 +794,42 @@ export function DayStoryShowcase() {
           </div>
         </div>
 
-        {/* Mobile portrait stacked layout: each step shows its own phone scene above its text */}
+        {/* Mobile & tablet stacked layout (<= 1024px): text FIRST, bigger phone BELOW */}
         <div className="ds-mobile-list">
-          {STEPS.map((step, i) => (
-            <article key={step.id} className="ds-mobile-step">
-              <div className="ds-mobile-stage">
-                <AtmosphericBackdrop step={step} active={true} reducedMotion={reducedMotion} />
-                <div className="ds-mobile-phone-wrap">
-                  <PhoneFrame step={step} stepIndex={i} animate={false} />
+          {STEPS.map((step, i) => {
+            const isRevealed = reducedMotion || Boolean(mobileRevealed[i]);
+            const isMobileActive = i === mobileActiveIndex;
+            return (
+              <article
+                key={step.id}
+                data-mobile-step-index={i}
+                ref={(el) => {
+                  mobileStepRefs.current[i] = el;
+                }}
+                className={`ds-mobile-step ${isRevealed ? 'ds-mobile-step-visible' : ''}`}
+              >
+                <div className="ds-mobile-copy">
+                  <span className="ds-step-time font-mono">{step.fullTime}</span>
+                  <h3 className="ds-step-headline font-display">{step.headline}</h3>
+                  <p className="ds-step-body">{step.body}</p>
                 </div>
-              </div>
-              <div className="ds-mobile-copy">
-                <span className="ds-step-time font-mono">{step.fullTime}</span>
-                <h3 className="ds-step-headline font-display">{step.headline}</h3>
-                <p className="ds-step-body">{step.body}</p>
-              </div>
-            </article>
-          ))}
+                <div className="ds-mobile-stage">
+                  <AtmosphericBackdrop
+                    step={step}
+                    active={isMobileActive || isRevealed}
+                    reducedMotion={reducedMotion}
+                  />
+                  <div className="ds-mobile-phone-wrap">
+                    <PhoneFrame
+                      step={step}
+                      stepIndex={i}
+                      animate={!reducedMotion && isRevealed}
+                    />
+                  </div>
+                </div>
+              </article>
+            );
+          })}
         </div>
       </div>
     </section>
