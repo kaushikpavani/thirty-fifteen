@@ -61,6 +61,8 @@ export interface RiderProfile {
   my_clubs?: string[];
   verified_email_aliases?: string[];
   onboarding_completed_at?: string | null;
+  ftp_derived_version?: string | null;
+  ftp_derived_at?: string | null;
 }
 
 export interface ActivityRecord {
@@ -115,6 +117,8 @@ export interface ActivityRecord {
   raw_payload?: Record<string, unknown> | null;
   ingested_at?: string;
   actor?: AuditActor;
+  derived_version?: string | null;
+  derived_at?: string | null;
 }
 
 export interface PowerCurvePoint {
@@ -147,6 +151,72 @@ export interface DailyTrainingLoad {
   ctl: number;
   atl: number;
   tsb: number;
+  derived_version?: string | null;
+  derived_at?: string | null;
+}
+
+export type ObservationValueKind = 'numeric' | 'json' | 'text' | 'boolean';
+export type ObservationSpanKind = 'instant' | 'interval';
+export type ObservationAggregation = 'sum' | 'avg' | 'last' | 'min' | 'max' | 'duration' | 'none';
+
+export interface ObservationTypeRecord {
+  code: string;
+  category: string;
+  label: string;
+  value_kind: ObservationValueKind;
+  span_kind: ObservationSpanKind;
+  aggregation: ObservationAggregation;
+  canonical_unit?: string | null;
+  allowed_units?: Record<string, { scale: number; offset?: number }>;
+  component_schema?: Record<string, unknown> | null;
+  min_value?: number | null;
+  max_value?: number | null;
+  description?: string | null;
+}
+
+export interface ObservationRecord {
+  id: string;
+  user_id: string;
+  type_code: string;
+  start_at: string;
+  end_at?: string | null;
+  local_date: string;
+  value_num?: number | null;
+  value_json?: Record<string, unknown> | null;
+  value_text?: string | null;
+  value_bool?: boolean | null;
+  unit?: string | null;
+  original_value?: number | null;
+  original_unit?: string | null;
+  source: string;
+  source_record_id?: string | null;
+  device?: string | null;
+  confidence: number;
+  is_primary: boolean;
+  dedupe_key: string;
+  legacy_measurement_id?: string | null;
+  raw_payload?: Record<string, unknown> | null;
+  raw_file_path?: string | null;
+  metadata?: Record<string, unknown>;
+  actor?: AuditActor;
+  ingested_at?: string;
+  schema_version?: number;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface SourcePriorityRecord {
+  type_code: string;
+  source_order: string[];
+  overlap_window_minutes: number;
+  updated_at?: string;
+}
+
+export interface UserSourcePriorityRecord {
+  user_id: string;
+  type_code: string;
+  source_order: string[];
+  updated_at?: string;
 }
 
 export interface MeasurementRecord {

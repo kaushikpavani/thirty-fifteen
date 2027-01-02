@@ -169,20 +169,41 @@ export async function syncIntervalsIcu(
   let importedWellness = 0;
   for (const w of wellnessDto) {
     const rows: Array<Record<string, unknown>> = [];
+    const startAt = `${w.id}T08:00:00.000Z`;
+    const pushObs = (type_code: string, value_num: number, unit: string) => {
+      rows.push({
+        user_id: userId,
+        type_code,
+        start_at: startAt,
+        local_date: w.id,
+        value_num,
+        unit,
+        original_value: value_num,
+        original_unit: unit,
+        source: 'intervals_icu',
+        source_record_id: `${w.id}:${type_code}`,
+        confidence: 0.85,
+        is_primary: true,
+        dedupe_key: `intervals_icu:${type_code}:rec:${w.id}`,
+        raw_payload: w,
+        actor: 'system',
+        schema_version: 1,
+      });
+    };
     if (typeof w.weight === 'number' && w.weight > 20) {
-      rows.push({ user_id: userId, local_date: w.id, type_code: 'weight_kg', value: w.weight, unit: 'kg', source: 'intervals_icu' });
+      pushObs('weight_kg', w.weight, 'kg');
     }
     if (typeof w.restingHR === 'number' && w.restingHR > 25) {
-      rows.push({ user_id: userId, local_date: w.id, type_code: 'resting_hr_bpm', value: w.restingHR, unit: 'bpm', source: 'intervals_icu' });
+      pushObs('resting_hr_bpm', w.restingHR, 'bpm');
     }
     if (typeof w.hrv === 'number' && w.hrv > 5) {
-      rows.push({ user_id: userId, local_date: w.id, type_code: 'hrv_ms', value: w.hrv, unit: 'ms', source: 'intervals_icu' });
+      pushObs('hrv_ms', w.hrv, 'ms');
     }
     if (typeof w.sleepSecs === 'number' && w.sleepSecs > 600) {
-      rows.push({ user_id: userId, local_date: w.id, type_code: 'sleep_hours', value: Math.round((w.sleepSecs / 3600) * 100) / 100, unit: 'h', source: 'intervals_icu' });
+      pushObs('sleep_hours', Math.round((w.sleepSecs / 3600) * 100) / 100, 'h');
     }
     if (rows.length > 0) {
-      await supabase.from('measurements').insert(rows);
+      await supabase.from('observations').upsert(rows, { onConflict: 'user_id,dedupe_key' });
       importedWellness += rows.length;
     }
   }

@@ -7,6 +7,8 @@ import type {
   EventRecord,
   GoalRecord,
   MeasurementRecord,
+  ObservationRecord,
+  ObservationTypeRecord,
   PlanDay,
   PowerCurvePoint,
   RiderProfile,
@@ -14,6 +16,11 @@ import type {
   AdherenceStatus,
   RideRouteData,
   WeatherSnapshot,
+} from '@pedalcrew/coach-core';
+import {
+  DERIVED_METRICS_VERSION,
+  recomputeActivityDerivedMetrics,
+  recomputeDailyTrainingLoadSeries,
 } from '@pedalcrew/coach-core';
 import type { ExportBundleInput } from '../dataRights/exportZip';
 import type {
@@ -29,6 +36,32 @@ import type { PreRideBrief } from '@pedalcrew/coach-core';
 import { buildPreRideBriefEmail } from '../dailyLoop/preRideEmail';
 import { sendGuardedEmail } from '../dailyLoop/resend';
 import { appBaseUrl } from './config';
+import {
+  buildObservationDedupeKey,
+  DEFAULT_SOURCE_PRIORITIES,
+  observationsOverlap,
+  pickPrimaryObservationId,
+  type CanonicalObservationInput,
+} from '../ingest/adapters';
+
+function observationToMeasurement(o: ObservationRecord): MeasurementRecord {
+  return {
+    id: o.id,
+    user_id: o.user_id,
+    local_date: o.local_date,
+    recorded_at: o.start_at,
+    type_code: o.type_code,
+    value: o.value_num ?? null,
+    unit: o.unit ?? null,
+    text_value: o.value_text ?? null,
+    source: o.source,
+    source_record_id: o.source_record_id ?? null,
+    raw_payload: o.raw_payload ?? null,
+    ingested_at: o.ingested_at,
+    metadata: o.metadata,
+    actor: o.actor,
+  };
+}
 
 export interface DailyLoopPrefs {
   user_id: string;
@@ -104,6 +137,12 @@ export interface PedalCrewStore {
   revokeIntervalsOAuth(): Promise<{ revokedRemote: boolean }>;
   listPowerCurve(): Promise<PowerCurvePoint[]>;
   listDailyLoad(): Promise<DailyTrainingLoad[]>;
+  listObservations(opts?: { typeCode?: string; primaryOnly?: boolean; limit?: number }): Promise<ObservationRecord[]>;
+  upsertObservations(items: CanonicalObservationInput[]): Promise<{ saved: ObservationRecord[]; deduped: number; primaryChanged: number }>;
+  listObservationTypes(): Promise<ObservationTypeRecord[]>;
+  getSourcePriorities(): Promise<Record<string, { source_order: string[]; overlap_window_minutes: number }>>;
+  setUserSourcePriority(typeCode: string, sourceOrder: string[]): Promise<void>;
+  recomputeDerivedMetrics(): Promise<{ activitiesUpdated: number; loadDaysUpdated: number; derivedVersion: string }>;
   listMeasurements(limit?: number): Promise<MeasurementRecord[]>;
   insertMeasurement(m: Omit<MeasurementRecord, 'id' | 'recorded_at'>): Promise<MeasurementRecord>;
   listGoals(): Promise<GoalRecord[]>;
@@ -376,56 +415,219 @@ export function createSupabaseStore(
         .limit(365);
       return (data ?? []) as DailyTrainingLoad[];
     },
-    async listMeasurements(limit = 500) {
-      const { data } = await supabase
-        .from('measurements')
+    async listObservationTypes() {
+      const { data } = await supabase.from('observation_types').select('*').order('code', { ascending: true });
+      return (data ?? []) as ObservationTypeRecord[];
+    },
+    async getSourcePriorities() {
+      const merged: Record<string, { source_order: string[]; overlap_window_minutes: number }> = { ...DEFAULT_SOURCE_PRIORITIES };
+      const [{ data: globalRows }, { data: userRows }] = await Promise.all([
+        supabase.from('source_priorities').select('*'),
+        supabase.from('user_source_priorities').select('*').eq('user_id', userId),
+      ]);
+      for (const r of (globalRows ?? []) as Array<{ type_code: string; source_order: string[]; overlap_window_minutes: number }>) {
+        merged[r.type_code] = { source_order: r.source_order, overlap_window_minutes: r.overlap_window_minutes ?? 720 };
+      }
+      for (const r of (userRows ?? []) as Array<{ type_code: string; source_order: string[] }>) {
+        merged[r.type_code] = {
+          source_order: r.source_order,
+          overlap_window_minutes: merged[r.type_code]?.overlap_window_minutes ?? 720,
+        };
+      }
+      return merged;
+    },
+    async setUserSourcePriority(typeCode, sourceOrder) {
+      const { error } = await supabase
+        .from('user_source_priorities')
+        .upsert(
+          { user_id: userId, type_code: typeCode, source_order: sourceOrder, updated_at: new Date().toISOString() },
+          { onConflict: 'user_id,type_code' }
+        );
+      if (error) throw new Error(error.message);
+    },
+    async listObservations(opts) {
+      const limit = opts?.limit ?? 500;
+      let q = supabase
+        .from('observations')
         .select('*')
         .eq('user_id', userId)
-        .order('local_date', { ascending: false })
+        .order('start_at', { ascending: false })
         .limit(limit);
-      return (data ?? []) as MeasurementRecord[];
+      if (opts?.typeCode) q = q.eq('type_code', opts.typeCode);
+      if (opts?.primaryOnly) q = q.eq('is_primary', true);
+      const { data } = await q;
+      return (data ?? []) as ObservationRecord[];
     },
-    async insertMeasurement(m) {
-      if (m.source_record_id) {
+    async upsertObservations(items) {
+      if (items.length === 0) return { saved: [], deduped: 0, primaryChanged: 0 };
+      const priorities = await this.getSourcePriorities();
+      const saved: ObservationRecord[] = [];
+      let deduped = 0;
+      let primaryChanged = 0;
+      const nowIso = new Date().toISOString();
+
+      for (const item of items) {
         const { data: existing } = await supabase
-          .from('measurements')
+          .from('observations')
           .select('*')
           .eq('user_id', userId)
-          .eq('source', m.source)
-          .eq('source_record_id', m.source_record_id)
+          .eq('dedupe_key', item.dedupe_key)
           .maybeSingle();
+
+        let row: ObservationRecord;
         if (existing) {
+          deduped++;
           const { data: updated, error: upErr } = await supabase
-            .from('measurements')
+            .from('observations')
             .update({
-              value: m.value ?? null,
-              unit: m.unit ?? null,
-              text_value: m.text_value ?? null,
-              raw_payload: m.raw_payload ?? null,
-              metadata: m.metadata ?? {},
-              ingested_at: new Date().toISOString(),
-              updated_at: new Date().toISOString(),
+              start_at: item.start_at,
+              end_at: item.end_at ?? null,
+              local_date: item.local_date,
+              value_num: item.value_num ?? null,
+              value_json: item.value_json ?? null,
+              value_text: item.value_text ?? null,
+              value_bool: item.value_bool ?? null,
+              unit: item.unit ?? null,
+              original_value: item.original_value ?? null,
+              original_unit: item.original_unit ?? null,
+              device: item.device ?? (existing as ObservationRecord).device ?? null,
+              confidence: item.confidence,
+              raw_payload: item.raw_payload ?? (existing as ObservationRecord).raw_payload ?? null,
+              raw_file_path: item.raw_file_path ?? (existing as ObservationRecord).raw_file_path ?? null,
+              metadata: item.metadata ?? {},
+              ingested_at: nowIso,
+              updated_at: nowIso,
             })
-            .eq('id', (existing as MeasurementRecord).id)
+            .eq('id', (existing as ObservationRecord).id)
             .select('*')
             .single();
           if (upErr) throw new Error(upErr.message);
-          return updated as MeasurementRecord;
+          row = updated as ObservationRecord;
+        } else {
+          const { data: inserted, error: insErr } = await supabase
+            .from('observations')
+            .insert({
+              user_id: userId,
+              type_code: item.type_code,
+              start_at: item.start_at,
+              end_at: item.end_at ?? null,
+              local_date: item.local_date,
+              value_num: item.value_num ?? null,
+              value_json: item.value_json ?? null,
+              value_text: item.value_text ?? null,
+              value_bool: item.value_bool ?? null,
+              unit: item.unit ?? null,
+              original_value: item.original_value ?? null,
+              original_unit: item.original_unit ?? null,
+              source: item.source,
+              source_record_id: item.source_record_id ?? null,
+              device: item.device ?? null,
+              confidence: item.confidence,
+              is_primary: true,
+              dedupe_key: item.dedupe_key,
+              raw_payload: item.raw_payload ?? null,
+              raw_file_path: item.raw_file_path ?? null,
+              metadata: item.metadata ?? {},
+              actor: item.actor ?? 'rider',
+              ingested_at: nowIso,
+              schema_version: item.schema_version ?? 1,
+            })
+            .select('*')
+            .single();
+          if (insErr) throw new Error(insErr.message);
+          row = inserted as ObservationRecord;
         }
+
+        // Resolve is_primary across overlapping observations of the same type_code
+        const prio = priorities[item.type_code] ?? { source_order: [], overlap_window_minutes: 720 };
+        const { data: peers } = await supabase
+          .from('observations')
+          .select('*')
+          .eq('user_id', userId)
+          .eq('type_code', item.type_code)
+          .gte('local_date', item.local_date)
+          .lte('local_date', item.local_date);
+        const allPeers = ((peers ?? []) as ObservationRecord[]).filter((p) =>
+          observationsOverlap(p, row, prio.overlap_window_minutes)
+        );
+        if (allPeers.length > 1) {
+          const winnerId = pickPrimaryObservationId(allPeers, prio.source_order);
+          for (const peer of allPeers) {
+            const shouldBePrimary = peer.id === winnerId;
+            if (peer.is_primary !== shouldBePrimary) {
+              await supabase
+                .from('observations')
+                .update({ is_primary: shouldBePrimary, updated_at: nowIso })
+                .eq('id', peer.id);
+              primaryChanged++;
+              if (peer.id === row.id) row = { ...row, is_primary: shouldBePrimary };
+            }
+          }
+        }
+        saved.push(row);
       }
-      const { data, error } = await supabase
-        .from('measurements')
-        .insert({
-          ...m,
-          user_id: userId,
-          ingested_at: m.ingested_at ?? new Date().toISOString(),
-          actor: m.actor ?? 'rider',
+      return { saved, deduped, primaryChanged };
+    },
+    async recomputeDerivedMetrics() {
+      const [prof, acts] = await Promise.all([this.getProfile(), this.listActivities(2000)]);
+      const nowIso = new Date().toISOString();
+      let activitiesUpdated = 0;
+      const thresholds = {
+        ftp_w: prof.ftp_w ?? null,
+        lthr_bpm: prof.lthr_bpm ?? null,
+        max_hr_bpm: prof.max_hr_bpm ?? null,
+        resting_hr_bpm: prof.resting_hr_bpm ?? null,
+      };
+      const updatedActs: ActivityRecord[] = [];
+      for (const act of acts) {
+        const { patch, power_curve } = recomputeActivityDerivedMetrics(act, thresholds, undefined, nowIso);
+        const savedAct = await this.updateActivity(act.id, patch, power_curve);
+        updatedActs.push(savedAct);
+        activitiesUpdated++;
+      }
+      const loadRows = recomputeDailyTrainingLoadSeries(userId, updatedActs, nowIso);
+      if (loadRows.length > 0) {
+        await supabase.from('daily_training_load').upsert(loadRows, { onConflict: 'user_id,local_date' });
+      }
+      if (prof.ftp_w != null) {
+        await this.upsertProfile({ ftp_derived_version: DERIVED_METRICS_VERSION, ftp_derived_at: nowIso });
+      }
+      return { activitiesUpdated, loadDaysUpdated: loadRows.length, derivedVersion: DERIVED_METRICS_VERSION };
+    },
+    async listMeasurements(limit = 500) {
+      const obs = await this.listObservations({ primaryOnly: true, limit });
+      return obs.map(observationToMeasurement);
+    },
+    async insertMeasurement(m) {
+      const startAt = new Date().toISOString();
+      const { saved } = await this.upsertObservations([
+        {
+          type_code: m.type_code,
+          start_at: startAt,
+          end_at: null,
+          local_date: m.local_date,
+          value_num: m.value ?? null,
+          value_text: m.text_value ?? null,
+          unit: m.unit ?? null,
+          original_value: m.value ?? null,
+          original_unit: m.unit ?? null,
+          source: m.source,
+          source_record_id: m.source_record_id ?? null,
+          confidence: m.source === 'manual' ? 0.5 : 0.85,
+          dedupe_key: buildObservationDedupeKey({
+            source: m.source,
+            type_code: m.type_code,
+            source_record_id: m.source_record_id ?? null,
+            start_at: startAt,
+            local_date: m.local_date,
+          }),
+          raw_payload: m.raw_payload ?? null,
           metadata: m.metadata ?? {},
-        })
-        .select('*')
-        .single();
-      if (error) throw new Error(error.message);
-      return data as MeasurementRecord;
+          actor: m.actor ?? 'rider',
+          schema_version: 1,
+        },
+      ]);
+      return observationToMeasurement(saved[0]);
     },
     async listGoals() {
       const { data } = await supabase
@@ -942,7 +1144,9 @@ export function createSupabaseStore(
         activity_laps,
         activity_streams,
         daily_training_load,
-        measurements,
+        observations,
+        user_source_priorities,
+        observation_types,
         goals,
         events,
         training_plans,
@@ -969,7 +1173,9 @@ export function createSupabaseStore(
         fetchTable('activity_laps'),
         fetchTable('activity_streams'),
         fetchTable('daily_training_load'),
-        fetchTable('measurements'),
+        fetchTable('observations'),
+        fetchTable('user_source_priorities'),
+        supabase.from('observation_types').select('*').then((r) => (r.data ?? []) as Record<string, unknown>[]),
         fetchTable('goals'),
         fetchTable('events'),
         fetchTable('training_plans'),
@@ -999,7 +1205,9 @@ export function createSupabaseStore(
         activity_laps,
         activity_streams,
         daily_training_load,
-        measurements,
+        observations,
+        user_source_priorities,
+        observation_types,
         goals,
         events,
         training_plans,
@@ -1048,7 +1256,9 @@ export function createMemoryStore(
   let prefs = DEFAULT_PREFS(userId);
   const activities: ActivityRecord[] = [];
   const powerCurve: PowerCurvePoint[] = [];
-  const measurements: MeasurementRecord[] = [];
+  const observations: ObservationRecord[] = [];
+  const userPriorities = new Map<string, string[]>();
+  const dailyLoad: DailyTrainingLoad[] = [];
   const goals: GoalRecord[] = [];
   const events: EventRecord[] = [];
   const localRideResults: LocalRideResultRecord[] = [];
@@ -1114,12 +1324,132 @@ export function createMemoryStore(
       return { revokedRemote: false };
     },
     async listPowerCurve() { return [...powerCurve]; },
-    async listDailyLoad() { return []; },
-    async listMeasurements() { return [...measurements]; },
+    async listDailyLoad() { return [...dailyLoad]; },
+    async listObservationTypes() { return []; },
+    async getSourcePriorities() {
+      const merged: Record<string, { source_order: string[]; overlap_window_minutes: number }> = { ...DEFAULT_SOURCE_PRIORITIES };
+      for (const [tc, order] of userPriorities.entries()) {
+        merged[tc] = { source_order: order, overlap_window_minutes: merged[tc]?.overlap_window_minutes ?? 720 };
+      }
+      return merged;
+    },
+    async setUserSourcePriority(typeCode, sourceOrder) {
+      userPriorities.set(typeCode, [...sourceOrder]);
+    },
+    async listObservations(opts) {
+      let rows = [...observations];
+      if (opts?.typeCode) rows = rows.filter((o) => o.type_code === opts.typeCode);
+      if (opts?.primaryOnly) rows = rows.filter((o) => o.is_primary);
+      rows.sort((a, b) => b.start_at.localeCompare(a.start_at));
+      return opts?.limit ? rows.slice(0, opts.limit) : rows;
+    },
+    async upsertObservations(items) {
+      const priorities = await this.getSourcePriorities();
+      const saved: ObservationRecord[] = [];
+      let deduped = 0;
+      let primaryChanged = 0;
+      const nowIso = new Date().toISOString();
+
+      for (const item of items) {
+        const existingIdx = observations.findIndex((o) => o.dedupe_key === item.dedupe_key);
+        let row: ObservationRecord;
+        if (existingIdx >= 0) {
+          deduped++;
+          row = {
+            ...observations[existingIdx],
+            ...item,
+            id: observations[existingIdx].id,
+            user_id: userId,
+            ingested_at: nowIso,
+            updated_at: nowIso,
+          };
+          observations[existingIdx] = row;
+        } else {
+          row = {
+            ...item,
+            id: nextId('obs'),
+            user_id: userId,
+            is_primary: true,
+            ingested_at: nowIso,
+            created_at: nowIso,
+            updated_at: nowIso,
+          };
+          observations.unshift(row);
+        }
+
+        const prio = priorities[item.type_code] ?? { source_order: [], overlap_window_minutes: 720 };
+        const peers = observations.filter(
+          (o) => o.type_code === item.type_code && observationsOverlap(o, row, prio.overlap_window_minutes)
+        );
+        if (peers.length > 1) {
+          const winnerId = pickPrimaryObservationId(peers, prio.source_order);
+          for (const peer of peers) {
+            const shouldBePrimary = peer.id === winnerId;
+            if (peer.is_primary !== shouldBePrimary) {
+              peer.is_primary = shouldBePrimary;
+              primaryChanged++;
+            }
+          }
+          row = peers.find((p) => p.id === row.id) ?? row;
+        }
+        saved.push({ ...row });
+      }
+      return { saved, deduped, primaryChanged };
+    },
+    async recomputeDerivedMetrics() {
+      const nowIso = new Date().toISOString();
+      const thresholds = {
+        ftp_w: profile.ftp_w ?? null,
+        lthr_bpm: profile.lthr_bpm ?? null,
+        max_hr_bpm: profile.max_hr_bpm ?? null,
+        resting_hr_bpm: profile.resting_hr_bpm ?? null,
+      };
+      for (let i = 0; i < activities.length; i++) {
+        const { patch } = recomputeActivityDerivedMetrics(activities[i], thresholds, undefined, nowIso);
+        activities[i] = { ...activities[i], ...patch };
+      }
+      const series = recomputeDailyTrainingLoadSeries(userId, activities, nowIso);
+      dailyLoad.length = 0;
+      dailyLoad.push(...series);
+      if (profile.ftp_w != null) {
+        profile = { ...profile, ftp_derived_version: DERIVED_METRICS_VERSION, ftp_derived_at: nowIso };
+      }
+      return { activitiesUpdated: activities.length, loadDaysUpdated: series.length, derivedVersion: DERIVED_METRICS_VERSION };
+    },
+    async listMeasurements(limit = 500) {
+      const obs = await this.listObservations({ primaryOnly: true, limit });
+      return obs.map(observationToMeasurement);
+    },
     async insertMeasurement(m) {
-      const saved: MeasurementRecord = { ...m, id: nextId('meas'), user_id: userId, recorded_at: new Date().toISOString() };
-      measurements.unshift(saved);
-      return saved;
+      const startAt = new Date().toISOString();
+      const { saved } = await this.upsertObservations([
+        {
+          type_code: m.type_code,
+          start_at: startAt,
+          end_at: null,
+          local_date: m.local_date,
+          value_num: m.value ?? null,
+          value_text: m.text_value ?? null,
+          unit: m.unit ?? null,
+          original_value: m.value ?? null,
+          original_unit: m.unit ?? null,
+          source: m.source,
+          source_record_id: m.source_record_id ?? null,
+          confidence: m.source === 'manual' ? 0.5 : 0.85,
+          dedupe_key: buildObservationDedupeKey({
+            source: m.source,
+            type_code: m.type_code,
+            source_record_id: m.source_record_id ?? null,
+            start_at: startAt,
+            local_date: m.local_date,
+          }),
+          raw_payload: m.raw_payload ?? null,
+          metadata: m.metadata ?? {},
+          actor: m.actor ?? 'rider',
+          schema_version: 1,
+        },
+      ]);
+      return observationToMeasurement(saved[0]);
     },
     async listGoals() { return [...goals]; },
     async upsertGoal(g) {
@@ -1392,8 +1722,10 @@ export function createMemoryStore(
         activity_power_curve: powerCurve as unknown as Record<string, unknown>[],
         activity_laps: [],
         activity_streams: Array.from(activityStreams.values()),
-        daily_training_load: [],
-        measurements: measurements as unknown as Record<string, unknown>[],
+        daily_training_load: dailyLoad as unknown as Record<string, unknown>[],
+        observations: observations as unknown as Record<string, unknown>[],
+        user_source_priorities: Array.from(userPriorities.entries()).map(([type_code, source_order]) => ({ user_id: userId, type_code, source_order })),
+        observation_types: [],
         goals: goals as unknown as Record<string, unknown>[],
         events: events as unknown as Record<string, unknown>[],
         training_plans: planRows as unknown as Record<string, unknown>[],
@@ -1418,7 +1750,9 @@ export function createMemoryStore(
     },
     async deleteAccount() {
       activities.length = 0;
-      measurements.length = 0;
+      observations.length = 0;
+      userPriorities.clear();
+      dailyLoad.length = 0;
       goals.length = 0;
       events.length = 0;
       localRideResults.length = 0;

@@ -27,20 +27,21 @@ function readAllMigrations(): { name: string; sql: string }[] {
  * Extracts every `create table [if not exists] public.<name> (...)` from all SQL migrations.
  */
 function discoverPublicTables(allSql: string): { name: string; isUserOwned: boolean }[] {
-  const results: { name: string; isUserOwned: boolean }[] = [];
-  const seen = new Set<string>();
-  const re = /create\s+table\s+(?:if\s+not\s+exists\s+)?public\.([a-z0-9_]+)\s*\(([\s\S]*?)\);/gi;
+  const byName = new Map<string, boolean>();
+  const re = /(?:create\s+table\s+(?:if\s+not\s+exists\s+)?public\.([a-z0-9_]+)\s*\(([\s\S]*?)\);|drop\s+table\s+(?:if\s+exists\s+)?public\.([a-z0-9_]+)\s*;)/gi;
   let match: RegExpExecArray | null;
   while ((match = re.exec(allSql)) !== null) {
-    const name = match[1].toLowerCase();
-    const body = match[2].toLowerCase();
-    if (seen.has(name)) continue;
-    seen.add(name);
-    const hasUserId = /\buser_id\s+uuid\b/.test(body);
-    const hasAuthIdPk = /\bid\s+uuid\s+primary\s+key\s+references\s+auth\.users\b/.test(body);
-    results.push({ name, isUserOwned: hasUserId || hasAuthIdPk });
+    if (match[1]) {
+      const name = match[1].toLowerCase();
+      const body = match[2].toLowerCase();
+      const hasUserId = /\buser_id\s+uuid\b/.test(body);
+      const hasAuthIdPk = /\bid\s+uuid\s+primary\s+key\s+references\s+auth\.users\b/.test(body);
+      byName.set(name, hasUserId || hasAuthIdPk);
+    } else if (match[3]) {
+      byName.delete(match[3].toLowerCase());
+    }
   }
-  return results;
+  return Array.from(byName.entries()).map(([name, isUserOwned]) => ({ name, isUserOwned }));
 }
 
 describe('Backend Data Rights, Provenance & RLS Coverage Guard', () => {
@@ -72,7 +73,9 @@ describe('Backend Data Rights, Provenance & RLS Coverage Guard', () => {
       activity_laps: [],
       activity_streams: [],
       daily_training_load: [],
-      measurements: [],
+      observations: [],
+      user_source_priorities: [],
+      observation_types: [],
       goals: [],
       events: [],
       training_plans: [],
@@ -182,7 +185,7 @@ describe('Backend Data Rights, Provenance & RLS Coverage Guard', () => {
     const expRes = await runExportMyData(store);
     const counts = (expRes.structuredContent as { counts: Record<string, number> }).counts;
     expect(counts.activities).toBe(1);
-    expect(counts.measurements).toBe(1);
+    expect(counts.observations).toBe(1);
     expect(counts.audit_events).toBeGreaterThanOrEqual(4); // first_connect, activity_logged, measurement_logged, export_requested
   });
 });

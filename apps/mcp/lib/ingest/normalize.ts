@@ -1,5 +1,6 @@
 import {
   computeActivityMetrics,
+  DERIVED_METRICS_VERSION,
   type ActivityRecord,
   type ActivitySource,
   type AuditActor,
@@ -132,6 +133,8 @@ export function normalizeActivityIngest(
       raw_payload: raw.raw_payload ?? null,
       ingested_at: raw.ingested_at ?? new Date().toISOString(),
       actor: raw.actor ?? 'rider',
+      derived_version: DERIVED_METRICS_VERSION,
+      derived_at: new Date().toISOString(),
     },
     power_curve: computed.power_curve,
   };

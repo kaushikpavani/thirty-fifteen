@@ -45,6 +45,7 @@ import {
   type QueryDataInput,
 } from '@pedalcrew/coach-core';
 import { normalizeActivityIngest } from '../ingest/normalize';
+import { normalizeObservationsForSource } from '../ingest/adapters';
 import {
   decodeBase64ActivityBytes,
   estimateSilentEffortFromGeometry,
@@ -3602,19 +3603,29 @@ export async function runLogActivity(
   return out;
 }
 
-// 10. log_measurement
+// 10. log_measurement (unified observation ingest — supports single readings, source payloads, and batch observations[])
 export async function runLogMeasurement(
   store: PedalCrewStore,
   input: {
-    type_code: string;
+    type_code?: string;
     value?: number;
     unit?: string;
     text_value?: string;
     notes?: string;
+    components?: Record<string, unknown>;
+    value_json?: Record<string, unknown>;
+    value_bool?: boolean;
+    start_at?: string;
+    end_at?: string;
     local_date?: string;
     source?: string;
     source_record_id?: string;
+    device?: string;
+    confidence?: number | 'clinical' | 'measured' | 'estimated' | 'self_reported';
     raw_payload?: Record<string, unknown>;
+    raw_file_path?: string;
+    payload?: Record<string, unknown>;
+    observations?: Array<Record<string, unknown>>;
     metadata?: Record<string, unknown>;
     actor?: 'rider' | 'host_assistant' | 'system';
     client_id?: string;
@@ -3625,34 +3636,47 @@ export async function runLogMeasurement(
 
   const profile = await store.getProfile();
   const localDate = input.local_date ?? todayIsoInTz(profile.timezone);
-  let value = input.value ?? null;
-  let unit = input.unit ?? null;
-
-  if (input.type_code === 'weight_kg' && value != null && (unit === 'lb' || unit === 'lbs')) {
-    value = Math.round(value * KG_PER_LB * 100) / 100;
-    unit = 'kg';
-  }
-
   const resolvedSource = input.source ?? 'manual';
   const resolvedActor = input.actor ?? (resolvedSource !== 'manual' ? 'host_assistant' : 'rider');
 
-  const saved = await store.insertMeasurement({
-    user_id: store.userId,
-    local_date: localDate,
-    type_code: input.type_code,
-    value,
-    unit,
-    text_value: input.text_value ?? input.notes ?? null,
-    source: resolvedSource,
-    source_record_id: input.source_record_id ?? input.client_id ?? null,
-    raw_payload: input.raw_payload ?? (input as unknown as Record<string, unknown>),
-    ingested_at: new Date().toISOString(),
-    metadata: input.metadata ?? {},
+  const adapterPayload: Record<string, unknown> = input.payload
+    ? {
+        ...input.payload,
+        ...(input.local_date ? { local_date: input.local_date } : {}),
+        ...(input.source_record_id ? { source_record_id: input.source_record_id } : {}),
+        ...(input.device ? { device: input.device } : {}),
+        ...(input.raw_file_path ? { raw_file_path: input.raw_file_path } : {}),
+      }
+    : (input as unknown as Record<string, unknown>);
+
+  const canonicalItems = normalizeObservationsForSource(resolvedSource, adapterPayload, {
+    defaultLocalDate: localDate,
+    defaultStartAt: input.start_at ?? new Date().toISOString(),
     actor: resolvedActor,
+    device: input.device ?? null,
+    rawFilePath: input.raw_file_path ?? null,
   });
 
-  if (input.type_code === 'weight_kg' && value != null) {
-    await store.upsertProfile({ weight_kg: value });
+  if (canonicalItems.length === 0) {
+    throw new Error('No valid observations could be normalized from input. Provide type_code, observations[], or a source payload.');
+  }
+
+  // Preserve explicit raw_payload when provided on top-level single calls
+  if (input.raw_payload) {
+    for (const item of canonicalItems) {
+      item.raw_payload = input.raw_payload;
+    }
+  }
+
+  const { saved, deduped, primaryChanged } = await store.upsertObservations(canonicalItems);
+  const first = saved[0];
+
+  // Update rider profile weight when a primary weight observation is logged
+  const weightObs = saved.find(
+    (o) => (o.type_code === 'weight_kg' || o.type_code === 'weight') && o.is_primary && o.value_num != null
+  );
+  if (weightObs && weightObs.value_num != null) {
+    await store.upsertProfile({ weight_kg: weightObs.value_num });
   }
 
   await store.recordAuditEvent({
@@ -3660,16 +3684,51 @@ export async function runLogMeasurement(
     source: resolvedSource,
     actor: resolvedActor,
     tool_name: 'log_measurement',
-    entity_type: 'measurements',
-    entity_id: saved.id,
-    detail: { type_code: saved.type_code, local_date: saved.local_date, has_raw_payload: Boolean(saved.raw_payload) },
+    entity_type: 'observations',
+    entity_id: first.id,
+    detail: {
+      count: saved.length,
+      type_codes: saved.map((o) => o.type_code),
+      local_date: first.local_date,
+      deduped,
+      primary_changed: primaryChanged,
+      has_raw_payload: Boolean(first.raw_payload),
+    },
   });
+
+  // Legacy-shaped alias for existing callers expecting structuredContent.measurement
+  const compatMeasurement = {
+    id: first.id,
+    user_id: first.user_id,
+    local_date: first.local_date,
+    recorded_at: first.start_at,
+    type_code: first.type_code,
+    value: first.value_num ?? null,
+    unit: first.unit ?? null,
+    text_value: first.value_text ?? null,
+    source: first.source,
+    source_record_id: first.source_record_id ?? null,
+    raw_payload: first.raw_payload ?? null,
+    ingested_at: first.ingested_at,
+    metadata: first.metadata,
+    actor: first.actor,
+  };
+
+  const summaryText =
+    saved.length === 1
+      ? `Logged ${first.type_code} on ${first.local_date}${first.value_num != null ? `: ${first.value_num} ${first.unit ?? ''}` : ''}${first.value_text ? ` — ${first.value_text}` : ''}.`
+      : `Logged ${saved.length} observations (${saved.map((o) => o.type_code).join(', ')}) from ${resolvedSource} on ${first.local_date}.`;
 
   const out: ToolOutput = {
     view: 'activity-logged',
     cardText: 'Logged. Looks right, or tell me what to change.',
-    text: `Logged ${saved.type_code} on ${saved.local_date}${saved.value != null ? `: ${saved.value} ${saved.unit ?? ''}` : ''}${saved.text_value ? ` — ${saved.text_value}` : ''}.`,
-    structuredContent: { measurement: saved },
+    text: summaryText,
+    structuredContent: {
+      measurement: compatMeasurement,
+      observations: saved,
+      deduped,
+      primary_changed: primaryChanged,
+    },
   };
   await store.saveIdempotent('log_measurement', input.client_id, out);
   return out;
@@ -4069,7 +4128,7 @@ export async function runExportMyData(store: PedalCrewStore): Promise<ToolOutput
       tables_included: [...USER_OWNED_TABLES],
       counts: {
         activities: bundle.activities.length,
-        measurements: bundle.measurements.length,
+        observations: bundle.observations.length,
         goals: bundle.goals.length,
         events: bundle.events.length,
         training_plans: bundle.training_plans.length,

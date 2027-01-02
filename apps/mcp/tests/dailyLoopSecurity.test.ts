@@ -155,7 +155,7 @@ describe('Charts, crypto, Intervals.icu mapping, and export ZIP', () => {
       activity_laps: [],
       activity_streams: [],
       daily_training_load: [],
-      measurements: [{ id: 'm1', type_code: 'weight_kg', value: 78 }],
+      observations: [{ id: 'm1', type_code: 'weight_kg', value: 78 }],
       goals: [],
       events: [],
       training_plans: [],

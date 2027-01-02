@@ -15,7 +15,9 @@ export interface ExportBundleInput {
   activity_laps: Record<string, unknown>[];
   activity_streams: Record<string, unknown>[];
   daily_training_load: Record<string, unknown>[];
-  measurements: Record<string, unknown>[];
+  observations: Record<string, unknown>[];
+  user_source_priorities?: Record<string, unknown>[];
+  observation_types?: Record<string, unknown>[];
   goals: Record<string, unknown>[];
   events: Record<string, unknown>[];
   training_plans: Record<string, unknown>[];
@@ -75,7 +77,9 @@ export function buildExportDocument(bundle: ExportBundleInput): Record<string, u
     activity_laps: bundle.activity_laps,
     activity_streams: bundle.activity_streams ?? [],
     daily_training_load: bundle.daily_training_load,
-    measurements: bundle.measurements,
+    observations: bundle.observations,
+    user_source_priorities: bundle.user_source_priorities ?? [],
+    observation_types: bundle.observation_types ?? [],
     goals: bundle.goals,
     events: bundle.events,
     training_plans: bundle.training_plans,
@@ -115,7 +119,7 @@ export function buildUserExportZip(bundle: ExportBundleInput): Uint8Array {
     '',
     'Files included:',
     '- data.json: Complete structured JSON export of all ${USER_OWNED_TABLES.length} user-owned tables across Pedal Crew and 30/15 Coach, including raw source payloads and your append-only audit event log.',
-    '- CSV tables: activities.csv, activity_power_curve.csv, activity_laps.csv, daily_training_load.csv, measurements.csv, goals.csv, events.csv, training_plans.csv, plan_days.csv, audit_events.csv, thirty_fifteen_workout_sessions.csv.',
+    '- CSV tables: activities.csv, activity_power_curve.csv, activity_laps.csv, daily_training_load.csv, observations.csv, goals.csv, events.csv, training_plans.csv, plan_days.csv, audit_events.csv, thirty_fifteen_workout_sessions.csv.',
     '',
     'Privacy notes:',
     '- Raw inbound email bodies are never stored by Pedal Crew and therefore are not present in this archive.',
@@ -129,7 +133,7 @@ export function buildUserExportZip(bundle: ExportBundleInput): Uint8Array {
     'activity_power_curve.csv': strToU8(toCsv(bundle.activity_power_curve)),
     'activity_laps.csv': strToU8(toCsv(bundle.activity_laps)),
     'daily_training_load.csv': strToU8(toCsv(bundle.daily_training_load)),
-    'measurements.csv': strToU8(toCsv(bundle.measurements)),
+    'observations.csv': strToU8(toCsv(bundle.observations)),
     'goals.csv': strToU8(toCsv(bundle.goals)),
     'events.csv': strToU8(toCsv(bundle.events)),
     'local_ride_results.csv': strToU8(toCsv(bundle.local_ride_results)),

@@ -14,7 +14,8 @@ export const PEDAL_CREW_USER_TABLES = [
   'activity_laps',
   'activity_streams',
   'daily_training_load',
-  'measurements',
+  'observations',
+  'user_source_priorities',
   'goals',
   'events',
   'training_plans',
@@ -48,7 +49,7 @@ export const USER_OWNED_TABLES = [
 export type UserOwnedTableName = (typeof USER_OWNED_TABLES)[number];
 
 /** Shared read-only reference / catalog tables (not user-owned). */
-export const CATALOG_TABLES = ['measurement_types', 'mcp_view_telemetry', 'local_clubs'] as const;
+export const CATALOG_TABLES = ['observation_types', 'source_priorities', 'mcp_view_telemetry', 'local_clubs'] as const;
 
 /** Maps every user-owned table to its top-level key inside data.json of export_my_data. */
 export const EXPORT_KEY_BY_TABLE: Record<UserOwnedTableName, string> = {
@@ -58,7 +59,8 @@ export const EXPORT_KEY_BY_TABLE: Record<UserOwnedTableName, string> = {
   activity_laps: 'activity_laps',
   activity_streams: 'activity_streams',
   daily_training_load: 'daily_training_load',
-  measurements: 'measurements',
+  observations: 'observations',
+  user_source_priorities: 'user_source_priorities',
   goals: 'goals',
   events: 'events',
   training_plans: 'training_plans',

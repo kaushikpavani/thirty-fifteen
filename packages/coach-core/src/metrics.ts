@@ -1,6 +1,13 @@
 import type { ActivityRecord, AgeRange, DailyTrainingLoad, LoadMethod, PowerCurvePoint, RiderProfile } from './types';
 import { round1, round2 } from './copy';
 
+/**
+ * Monotonic version tag stamped on derived activity metrics (NP, IF, TSS, hrTSS, TRIMP,
+ * power/HR zones, eFTP) and daily_training_load (CTL/ATL/TSB) so formula upgrades can
+ * identify stale rows and recompute cleanly from raw inputs.
+ */
+export const DERIVED_METRICS_VERSION = 'v2';
+
 export const CANONICAL_PDC_DURATIONS = [
   5, 10, 15, 30, 60, 120, 180, 300, 480, 600, 900, 1200, 1800, 2400, 3600, 5400, 7200,
 ] as const;
@@ -518,4 +525,122 @@ export function isMastersAgeRange(ageRange?: AgeRange | null): boolean {
  */
 export function weeklyRampCapPct(ageRange?: AgeRange | null): number {
   return isMastersAgeRange(ageRange) ? 6 : 10;
+}
+
+export interface RecomputedActivityPatch {
+  avg_speed_mps: number | null;
+  avg_power_w: number | null;
+  np_w: number | null;
+  if_ratio: number | null;
+  tss: number | null;
+  peak_5s_w: number | null;
+  peak_1m_w: number | null;
+  peak_5m_w: number | null;
+  peak_20m_w: number | null;
+  peak_60m_w: number | null;
+  eftp_w: number | null;
+  hr_tss: number | null;
+  trimp: number | null;
+  efficiency_factor: number | null;
+  aerobic_decoupling_pct: number | null;
+  session_rpe_load: number | null;
+  primary_load: number | null;
+  load_method: LoadMethod;
+  power_zone_seconds: Record<string, number> | null;
+  hr_zone_seconds: Record<string, number> | null;
+  derived_version: string;
+  derived_at: string;
+}
+
+/**
+ * Recomputes all derived metrics for an existing activity from its stored summary fields
+ * and optional 1 Hz streams, tagging the result with DERIVED_METRICS_VERSION and derived_at.
+ */
+export function recomputeActivityDerivedMetrics(
+  activity: Pick<
+    ActivityRecord,
+    | 'duration_s'
+    | 'moving_s'
+    | 'distance_m'
+    | 'elevation_gain_m'
+    | 'rpe'
+    | 'avg_power_w'
+    | 'np_w'
+    | 'avg_hr_bpm'
+    | 'max_hr_bpm'
+    | 'avg_cadence_rpm'
+    | 'has_gps'
+  >,
+  thresholds: RiderThresholds,
+  streams?: {
+    power_stream?: number[] | null;
+    hr_stream?: number[] | null;
+    cadence_stream?: number[] | null;
+  },
+  nowIso: string = new Date().toISOString()
+): { patch: RecomputedActivityPatch; power_curve: Array<{ duration_s: number; watts: number }> } {
+  const computed = computeActivityMetrics(
+    {
+      duration_s: activity.duration_s,
+      moving_s: activity.moving_s,
+      distance_m: activity.distance_m,
+      elevation_gain_m: activity.elevation_gain_m,
+      rpe: activity.rpe,
+      avg_power_w: activity.avg_power_w,
+      np_w: activity.np_w,
+      avg_hr_bpm: activity.avg_hr_bpm,
+      max_hr_bpm: activity.max_hr_bpm,
+      avg_cadence_rpm: activity.avg_cadence_rpm,
+      has_gps: activity.has_gps,
+      power_stream: streams?.power_stream ?? null,
+      hr_stream: streams?.hr_stream ?? null,
+      cadence_stream: streams?.cadence_stream ?? null,
+    },
+    thresholds
+  );
+
+  return {
+    patch: {
+      avg_speed_mps: computed.avg_speed_mps,
+      avg_power_w: computed.avg_power_w,
+      np_w: computed.np_w,
+      if_ratio: computed.if_ratio,
+      tss: computed.tss,
+      peak_5s_w: computed.peak_5s_w,
+      peak_1m_w: computed.peak_1m_w,
+      peak_5m_w: computed.peak_5m_w,
+      peak_20m_w: computed.peak_20m_w,
+      peak_60m_w: computed.peak_60m_w,
+      eftp_w: computed.eftp_w,
+      hr_tss: computed.hr_tss,
+      trimp: computed.trimp,
+      efficiency_factor: computed.efficiency_factor,
+      aerobic_decoupling_pct: computed.aerobic_decoupling_pct,
+      session_rpe_load: computed.session_rpe_load,
+      primary_load: computed.primary_load,
+      load_method: computed.load_method,
+      power_zone_seconds: computed.power_zone_seconds,
+      hr_zone_seconds: computed.hr_zone_seconds,
+      derived_version: DERIVED_METRICS_VERSION,
+      derived_at: nowIso,
+    },
+    power_curve: computed.power_curve,
+  };
+}
+
+/**
+ * Recomputes daily_training_load (CTL/ATL/TSB) from primary activities and tags each
+ * row with DERIVED_METRICS_VERSION and derived_at.
+ */
+export function recomputeDailyTrainingLoadSeries(
+  userId: string,
+  activities: Pick<ActivityRecord, 'local_date' | 'duration_s' | 'distance_m' | 'primary_load' | 'load_method' | 'is_primary'>[],
+  nowIso: string = new Date().toISOString()
+): DailyTrainingLoad[] {
+  const primary = activities.filter((a) => a.is_primary !== false);
+  return computeDailyTrainingLoad(userId, primary).map((row) => ({
+    ...row,
+    derived_version: DERIVED_METRICS_VERSION,
+    derived_at: nowIso,
+  }));
 }
