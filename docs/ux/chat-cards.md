@@ -26,10 +26,16 @@
 - Four capability tiles: Reach your goals · Plain-English answers · Find local group rides · Your stats, your accounts (zero passwords/keys).
 - Actions: **Get started (30 sec)** (calls `get_onboarding({ step: "questions" })` in-place via `tools/call`, falling back to `ui/message`) | **Skip setup for now** (calls `get_onboarding({ step: "done" })`).
 
-### Step 1 — Quick Setup (`ui://pedalcrew/onboarding-questions`, 1 card)
-Five short, plain-English questions, all optional:
-1. **What's your main cycling goal?** (Default: *Ride my first 60-mile ride*; options: *Ride my first 60-mile ride* / *Finish a 100-mile century* / *Raise my FTP / get faster* / *Train for a specific event* — picking "Train for a specific event" shows an optional event free-text field; if the rider names an event with a known date or the host looks up its date, the target date question is skipped automatically).
-2. **When is your target date?** (Default: *In ~12 weeks*; options: *In ~12 weeks* / *This summer* / *No fixed date*). Automatically hidden/skipped when the goal's event date is already known.
+### Step 1 — Quick Setup (`ui://pedalcrew/onboarding-questions`, 1 card, about 20 seconds)
+Short, plain-English questions. The goal is bike-neutral (works for road, gravel and mountain riders) and has **no default**:
+1. **What do you want from riding?** (**no default selected**; chips):
+   - *Ride farther* — a big day: a first 50 or 100 miles, an all-day gravel loop. Shows a follow-up **How far?** with chips in the rider's units: *30 miles / 50 miles / 100 miles / An all-day adventure* (metric: *50 km / 80 km / 160 km / An all-day adventure*). How far? is hidden for every other goal and must be answered before auto-advance when shown.
+   - *Get faster* — speed, power, climbing.
+   - *Train for an event* — race, gran fondo, gravel event, MTB race, charity ride. Shows the optional event name & date text box; if the text names a date (e.g. *STP 2027, Jul 10*), the target date question is skipped and the date is saved as the goal deadline.
+   - *Get fitter & healthier* — fitness, weight, energy.
+   - *Ride more & enjoy it* — consistency and fun; picking it skips the target date question.
+   - Each tap shows one short warm line under the chips: *Ride farther* → “Love it — let’s build up to your big day.” · *Get faster* → “Love it — let’s build your engine.” · *Train for an event* → “Great — let’s get you to the start line ready.” · *Get fitter & healthier* → “Nice — steady riding adds up fast.” · *Ride more & enjoy it* → “Perfect — more good rides, no pressure.”
+2. **When is your target date?** (Default: *In ~12 weeks*; options: *In ~12 weeks* / *This summer* / *No fixed date*). Hidden when the event date is known or the goal is *Ride more & enjoy it*.
 3. **How much can you ride each week?** Combined days + hours chips:
    - *3 days · 4 h* (`days_per_week: "3 days"`, `weekly_hours_target: 4`)
    - *3–4 days · 5 h* [default] (`days_per_week: "3–4 days"`, `weekly_hours_target: 5`)
@@ -41,15 +47,28 @@ Five short, plain-English questions, all optional:
 5. **Sex** (Optional, **no default selected**; options: *Female* / *Male* / *Prefer not to say*).
    - *Why we ask:* "Tunes fueling, iron and recovery guidance and comparison norms."
 
+**Goal mapping (coach-core `goals.ts`):** the saved goal title is the chip label (plus the How far? answer, e.g. *Ride farther · 50 miles*), and `goals.measure` stores the coach goal kind:
+
+| Onboarding goal | `goals.measure` | Plan effect |
+|---|---|---|
+| Ride farther | `distance` (+ `measure_params.target_distance`, `distance_unit`, or `adventure`) | Weekend long ride becomes “Long Ride — Build Toward {distance}” |
+| Get faster | `performance` | Long ride adds optional short climbs/pickups |
+| Train for an event | `event` | Event-oriented default week; event taper when the event is on the calendar |
+| Get fitter & healthier | `fitness` | Hard days become comfortably hard tempo |
+| Ride more & enjoy it | `consistency` | No hard days; steady, low-pressure riding |
+
+Legacy stored titles stay valid: *Ride my first 60-mile ride* / *Finish a 100-mile century* → `distance` (60 / 100 mi), *Raise my FTP / get faster* → `performance`, *Train for a specific event* → `event`; any other saved free-text title is treated as an event goal. When `rider_profiles.ride_type` is `gravel` or `mtb`, long rides are named “Gravel …” / “Trail …” and MTB hard days become trail efforts. Editing setup updates the existing main goal instead of adding a duplicate, and regenerates the current week (unless locked by a human coach).
+
 ### In-Card Selection & Auto-Advance Behavior
-- **Defaults count as answered; skipped age/sex never block:** Goal, target date, and weekly time start with sensible defaults so one tap on **"Looks right — finish setup"** works immediately even if age range and sex are left unselected.
-- **Auto-advance when all visible questions are tapped:** Tapping chips records choices without sending premature messages. Once every visible choice question in the card has been tapped (and optional free-text is not focused), the card shows a visible **600 ms** `Finishing setup…` beat (cancellable by tapping another chip) and submits `set_profile({ onboarding_step: "complete", ... })` automatically.
+- **Defaults count as answered; skipped age/sex never block:** Target date and weekly time start with sensible defaults; the goal has no default and must be tapped (or the rider taps **"Looks right — finish setup"**, which saves no goal). Age range and sex are optional and never block **"Looks right — finish setup"**.
+- **Auto-advance when all visible questions are tapped:** Tapping chips records choices without sending premature messages. Once every visible choice question in the card has a value — including the goal, and *How far?* when *Ride farther* is picked (and age/sex, as before) — and optional free-text is not focused, the card shows a visible **600 ms** `Finishing setup…` beat (cancellable by tapping another chip) and submits `set_profile({ onboarding_step: "complete", ... })` automatically.
 - **Inferred units & level:** The card reads `hostContext.locale` from `ui/initialize` (falling back to rider timezone on the server: US → miles, otherwise km) so units never require a setup question. Riding level defaults sensibly and adapts from goal + logged rides.
 - **Direct `tools/call` first, `ui/message` fallback:** On hosts supporting SEP-1865 view-initiated `tools/call`, the card calls `set_profile` directly and renders **All set** in place. Otherwise it sends one unambiguous `ui/message` (`Pedal Crew setup: save my setup answers (...) and finish setup.`).
 - **Backward compatibility:** `get_onboarding` accepts `step: "questions"` and keeps `questions_1` / `questions_2` as aliases so older cached hosts never break.
 
 ### Step 2 — You're All Set + Ride Sources + Push Daily Routine (`ui://pedalcrew/onboarding-done`)
 - Summary chips (goal, weekly commitment, age range if provided, sex if provided, inferred units) + small **Edit answers** button.
+- **Your first ride this week** tile directly below the chips and above the buttons: the plan's first key day (first non-rest day on or after today this week, else next week's first ride), e.g. *Saturday: Long Ride — Build Toward 50 miles · 100 min* plus its one-line note. The current week is generated with the saved goal and ride type when setup completes. The chat text does not repeat it.
 - Primary CTA: **Set up daily morning routine** (returns `recommended_routine` for hosted chat app recurring tasks; Pedal Crew daily morning emails remain an additional push channel).
 - **Ride source action buttons** (moved from onboarding questions onto All set):
   - **Log rides here in chat**

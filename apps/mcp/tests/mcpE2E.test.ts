@@ -321,7 +321,7 @@ describe('Card results do not repeat card data in text content', () => {
     const q1Sc = (q1._meta as Record<string, unknown>)['pedalcrew/view'] as { step_number: number; questions: Array<{ optional: boolean; why: string; default_display: string }> };
     expect((q1.structuredContent as Record<string, unknown>).questions).toBeUndefined();
     expect(q1Sc.step_number).toBe(1);
-    expect(q1Sc.questions.length).toBe(5);
+    expect(q1Sc.questions.length).toBe(6);
     for (const q of q1Sc.questions) {
       expect(q.optional).toBe(true);
       expect(q.why.length).toBeGreaterThan(10);
@@ -459,7 +459,8 @@ describe('Card results do not repeat card data in text content', () => {
       free_text_prompt?: { title: string; hint: string };
     };
     const labels = q2Sc.questions.map((q) => q.label);
-    expect(labels).toContain('What’s your main cycling goal?');
+    expect(labels).toContain('What do you want from riding?');
+    expect(labels).toContain('How far?');
     expect(labels).toContain('When is your target date?');
     expect(labels).toContain('How much can you ride each week?');
     expect(labels).toContain('Age range');

@@ -7,7 +7,14 @@
  * and set_profile payload rules used in the view.
  */
 
-import type { AgeRange, RiderSex, UnitSystem } from '@pedalcrew/coach-core';
+import {
+  ONBOARDING_GOAL_LABEL,
+  classifyGoal,
+  type AgeRange,
+  type OnboardingGoalId,
+  type RiderSex,
+  type UnitSystem,
+} from '@pedalcrew/coach-core';
 
 export interface OnboardingOption {
   label: string;
@@ -47,6 +54,74 @@ export const WEEKLY_COMMITMENT_MAP: Record<string, WeeklyCommitmentSpec> = {
   weekends_4h: { days_per_week: 'Weekends only', weekly_hours_target: 4, involvement: 'weekends_only', label: 'Weekends only · 4 h' },
 };
 
+export const GOAL_RESPONSES: Record<OnboardingGoalId, string> = {
+  ride_farther: 'Love it — let’s build up to your big day.',
+  get_faster: 'Love it — let’s build your engine.',
+  train_event: 'Great — let’s get you to the start line ready.',
+  fitter_healthier: 'Nice — steady riding adds up fast.',
+  ride_enjoy: 'Perfect — more good rides, no pressure.',
+};
+
+export const DISTANCE_CHOICES: Record<UnitSystem, Array<{ label: string; value: string; short_label: string }>> = {
+  imperial: [
+    { label: '30 miles', value: '30mi', short_label: '30 miles' },
+    { label: '50 miles', value: '50mi', short_label: '50 miles' },
+    { label: '100 miles', value: '100mi', short_label: '100 miles' },
+    { label: 'An all-day adventure', value: 'adventure', short_label: 'all-day adventure' },
+  ],
+  metric: [
+    { label: '50 km', value: '50km', short_label: '50 km' },
+    { label: '80 km', value: '80km', short_label: '80 km' },
+    { label: '160 km', value: '160km', short_label: '160 km' },
+    { label: 'An all-day adventure', value: 'adventure', short_label: 'all-day adventure' },
+  ],
+};
+
+/** Normalizes a goal chip value (new ids, labels, or legacy road-oriented labels) to an onboarding goal id. */
+export function normalizeGoalChoice(value?: string | number | null): OnboardingGoalId | null {
+  if (value == null) return null;
+  const v = String(value).trim();
+  if (!v) return null;
+  if (v === 'ride_farther' || v === 'get_faster' || v === 'train_event' || v === 'fitter_healthier' || v === 'ride_enjoy') return v;
+  const c = classifyGoal({ title: v });
+  if (c.onboarding_id) return c.onboarding_id;
+  // A free-text goal saved earlier (e.g. an event name) shows under "Train for an event".
+  return 'train_event';
+}
+
+function distanceChoiceLabel(value: string | number | undefined): string | null {
+  if (value == null) return null;
+  const v = String(value);
+  for (const list of [DISTANCE_CHOICES.imperial, DISTANCE_CHOICES.metric]) {
+    const hit = list.find((c) => c.value === v);
+    if (hit) return hit.label;
+  }
+  return null;
+}
+
+/**
+ * Goal title saved for a selection: bike-neutral labels, with the "How far?" answer
+ * appended for "Ride farther" (e.g. "Ride farther · 50 miles"). Event text wins for events.
+ */
+export function goalTitleForSelection(
+  goalValue: string | number | undefined,
+  customGoal: string,
+  distanceValue: string | number | undefined
+): string | null {
+  const id = normalizeGoalChoice(goalValue);
+  const custom = (customGoal || '').trim();
+  if (id === 'train_event') return custom || (goalValue != null && !['train_event', 'Train for a specific event'].includes(String(goalValue)) ? String(goalValue) : ONBOARDING_GOAL_LABEL.train_event);
+  if (!id) return custom || null;
+  if (id === 'ride_farther') {
+    const legacy = String(goalValue ?? '').trim();
+    if (/^ride my first 60-mile ride$/i.test(legacy)) return legacy;
+    if (/^finish a 100-mile century$/i.test(legacy)) return legacy;
+    const d = distanceChoiceLabel(distanceValue);
+    return d ? `${ONBOARDING_GOAL_LABEL.ride_farther} · ${d}` : ONBOARDING_GOAL_LABEL.ride_farther;
+  }
+  return ONBOARDING_GOAL_LABEL[id];
+}
+
 export interface OnboardingSelectionState {
   /** Choice question IDs present in the card. */
   choiceQuestionIds: string[];
@@ -66,6 +141,8 @@ export interface OnboardingSelectionState {
   inferredUnits?: UnitSystem;
   /** True once a submit has been fired for the current card. */
   submitted: boolean;
+  /** Server asked to keep target_date hidden (saved event with a deadline). */
+  skipTargetDateLocked?: boolean;
 }
 
 function normalizeOption(opt: string | OnboardingOption): OnboardingOption {
@@ -146,14 +223,9 @@ export function createOnboardingSelectionState(
   }
 
   const initialCustomGoal = opts?.initialCustomGoal || '';
-  const hiddenQuestionIds: string[] = [];
-  if (opts?.skipTargetDate || hasKnownEventDate(initialCustomGoal)) {
-    if (choiceQuestionIds.includes('target_date')) hiddenQuestionIds.push('target_date');
-  }
-
-  return {
+  const state: OnboardingSelectionState = {
     choiceQuestionIds,
-    hiddenQuestionIds,
+    hiddenQuestionIds: [],
     values,
     labels,
     touched: [],
@@ -161,7 +233,26 @@ export function createOnboardingSelectionState(
     freeTextFocused: false,
     inferredUnits: inferUnitSystemFromLocale(opts?.hostLocale),
     submitted: false,
+    skipTargetDateLocked: Boolean(opts?.skipTargetDate),
   };
+  state.hiddenQuestionIds = computeHiddenQuestions(state);
+  return state;
+}
+
+/**
+ * Conditional questions: "How far?" shows only for "Ride farther"; target date is hidden
+ * for "Ride more & enjoy it", when a saved event already has a deadline, or when the
+ * event text names a date.
+ */
+export function computeHiddenQuestions(state: OnboardingSelectionState): string[] {
+  const hidden: string[] = [];
+  const goalId = normalizeGoalChoice(state.values.goal);
+  if (state.choiceQuestionIds.includes('goal_distance') && goalId !== 'ride_farther') hidden.push('goal_distance');
+  if (state.choiceQuestionIds.includes('target_date')) {
+    const eventDate = goalId === 'train_event' && hasKnownEventDate(state.freeText.custom_goal);
+    if (goalId === 'ride_enjoy' || state.skipTargetDateLocked || eventDate) hidden.push('target_date');
+  }
+  return hidden;
 }
 
 export function selectOnboardingOption(
@@ -173,12 +264,14 @@ export function selectOnboardingOption(
   const touched = state.touched.includes(questionId)
     ? state.touched
     : [...state.touched, questionId];
-  return {
+  const next: OnboardingSelectionState = {
     ...state,
     values: { ...state.values, [questionId]: value },
     labels: { ...state.labels, [questionId]: label },
     touched,
   };
+  next.hiddenQuestionIds = computeHiddenQuestions(next);
+  return next;
 }
 
 export function setOnboardingFreeText(
@@ -186,19 +279,9 @@ export function setOnboardingFreeText(
   field: string,
   text: string
 ): OnboardingSelectionState {
-  const nextFree = { ...state.freeText, [field]: text };
-  let hiddenQuestionIds = state.hiddenQuestionIds;
-  if (field === 'custom_goal' && state.choiceQuestionIds.includes('target_date')) {
-    const skip = hasKnownEventDate(text);
-    const hasHidden = hiddenQuestionIds.includes('target_date');
-    if (skip && !hasHidden) hiddenQuestionIds = [...hiddenQuestionIds, 'target_date'];
-    else if (!skip && hasHidden) hiddenQuestionIds = hiddenQuestionIds.filter((id) => id !== 'target_date');
-  }
-  return {
-    ...state,
-    freeText: nextFree,
-    hiddenQuestionIds,
-  };
+  const next: OnboardingSelectionState = { ...state, freeText: { ...state.freeText, [field]: text } };
+  next.hiddenQuestionIds = computeHiddenQuestions(next);
+  return next;
 }
 
 export function setOnboardingFreeTextFocused(
@@ -222,8 +305,9 @@ export function canSubmitOnboarding(state: OnboardingSelectionState): boolean {
 /**
  * Auto-advance triggers once the rider has interacted with the card (touched.length > 0)
  * AND every visible choice question either has a default or has been tapped.
- * Unanswered no-default optional questions (age_range, sex) do not prematurely fire auto-advance,
- * and do not block manual "Looks right — finish setup".
+ * The goal has no default, and "How far?" (visible only for "Ride farther") must be answered.
+ * Age range and sex stay optional: leaving them unanswered never blocks manual
+ * "Looks right — finish setup".
  */
 export function shouldAutoAdvanceOnboarding(state: OnboardingSelectionState): boolean {
   if (state.submitted || state.freeTextFocused) return false;
@@ -237,7 +321,7 @@ export function buildSetProfileArgs(
   state: OnboardingSelectionState
 ): Record<string, unknown> {
   const customGoal = (state.freeText.custom_goal || '').trim();
-  const rawGoal = customGoal || String(state.values.goal || 'Ride my first 60-mile ride');
+  const rawGoal = goalTitleForSelection(state.values.goal, customGoal, state.values.goal_distance);
   const skipTarget = state.hiddenQuestionIds.includes('target_date');
   const rawDeadline = skipTarget ? '' : String(state.values.target_date || '');
 
@@ -246,11 +330,15 @@ export function buildSetProfileArgs(
 
   const args: Record<string, unknown> = {
     onboarding_step: 'complete',
-    goal_title: rawGoal.slice(0, 120),
     weekly_hours_target: commit.weekly_hours_target,
     days_per_week: commit.days_per_week,
     involvement: commit.involvement,
   };
+  if (rawGoal) {
+    args.goal_title = rawGoal.slice(0, 120);
+    const goalId = normalizeGoalChoice(state.values.goal);
+    if (goalId) args.goal_kind = goalId;
+  }
 
   if (/^\d{4}-\d{2}-\d{2}$/.test(rawDeadline)) {
     args.goal_deadline = rawDeadline;
@@ -277,7 +365,7 @@ export function buildCompactOnboardingMessage(
   state: OnboardingSelectionState
 ): string {
   const customGoal = (state.freeText.custom_goal || '').trim();
-  const goalLabel = customGoal || state.labels.goal || String(state.values.goal || '60-mile ride');
+  const goalLabel = goalTitleForSelection(state.values.goal, customGoal, state.values.goal_distance) || 'not set yet';
   const skipTarget = state.hiddenQuestionIds.includes('target_date');
   const targetLabel = skipTarget
     ? 'from event'

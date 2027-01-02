@@ -367,6 +367,7 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
         my_clubs: z.array(z.string()).optional(),
         onboarding_step: z.enum(['set_1', 'set_2', 'complete']).optional(),
         goal_title: z.string().max(120).optional(),
+        goal_kind: z.enum(['ride_farther', 'get_faster', 'train_event', 'fitter_healthier', 'ride_enjoy']).optional().describe('Quick Setup goal choice (bike-neutral outcome goal)'),
         goal_deadline: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
         client_id: z.string().max(120).optional(),
       },

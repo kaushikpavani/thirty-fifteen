@@ -13,6 +13,7 @@ import type {
 import { isoWeekStart } from './query';
 import { round1 } from './copy';
 import { isMastersAgeRange, weeklyRampCapPct } from './metrics';
+import { distanceLabel, goalPlanContext, type GoalPlanContext } from './goals';
 
 function addDays(isoDate: string, days: number): string {
   const d = new Date(`${isoDate}T00:00:00Z`);
@@ -160,7 +161,7 @@ export function generateWeeklyPlan(
   weekStartInput: string,
   events: EventRecord[] = [],
   lockedByHumanCoach = false,
-  opts?: { recentActivities?: ActivityRecord[]; recentAdherence?: RecentAdherenceRecord[] }
+  opts?: { recentActivities?: ActivityRecord[]; recentAdherence?: RecentAdherenceRecord[]; goals?: GoalRecord[] }
 ): TrainingPlan {
   const weekStart = isoWeekStart(weekStartInput);
   const targetHours = profile.weekly_hours_target ?? (profile.involvement === 'weekends_only' ? 3.5 : 6);
@@ -262,6 +263,10 @@ export function generateWeeklyPlan(
     }
   }
 
+  // Goal + ride-type shaping (bike-neutral onboarding goals)
+  const goalCtx = goalPlanContext(opts?.goals, profile.ride_type ?? null);
+  if (goalCtx) applyGoalAndRideType(days, goalCtx);
+
   const masters = isMastersAgeRange(profile.age_range);
   if (masters) {
     // Masters (50+): avoid back-to-back hard/long sessions and keep at most one high-intensity day
@@ -319,8 +324,9 @@ export function generateWeeklyPlan(
   const plannedHours = round1(days.reduce((sum, d) => sum + d.target_duration_min, 0) / 60);
   const rampCap = weeklyRampCapPct(profile.age_range);
   const mastersTag = masters ? `, masters recovery spacing · ≤${rampCap}%/wk ramp cap` : '';
+  const goalTag = goalCtx ? primaryGoalTag(goalCtx) : null;
   const adherenceTag = overcookedZ2 ? ' · calmer Z2 pacing after recent hot endurance rides' : '';
-  const summary = `${plannedHours}h ${profile.philosophy.replace('_', '-')} week (${profile.involvement.replace('_', ' ')}${mastersTag}${adherenceTag})${weekEvents.size > 0 ? ` built around ${weekEvents.size} planned event${weekEvents.size > 1 ? 's' : ''}` : ''}.`;
+  const summary = `${plannedHours}h ${profile.philosophy.replace('_', '-')} week${goalTag ? ` · ${goalTag}` : ''} (${profile.involvement.replace('_', ' ')}${mastersTag}${adherenceTag})${weekEvents.size > 0 ? ` built around ${weekEvents.size} planned event${weekEvents.size > 1 ? 's' : ''}` : ''}.`;
 
   return {
     user_id: profile.user_id,
@@ -332,6 +338,96 @@ export function generateWeeklyPlan(
     locked_by_human_coach: lockedByHumanCoach,
     days,
   };
+}
+
+function primaryGoalTag(ctx: GoalPlanContext): string | null {
+  switch (ctx.kind) {
+    case 'distance': {
+      const d = distanceLabel(ctx.distance);
+      return d ? `building toward ${d}` : ctx.adventure ? 'building toward an all-day adventure' : 'building toward a big day';
+    }
+    case 'performance':
+      return 'focused on getting faster';
+    case 'fitness':
+      return 'focused on fitness';
+    case 'consistency':
+      return 'easy, enjoyable riding';
+    default:
+      return null;
+  }
+}
+
+function rideNoun(rt: GoalPlanContext['ride_type']): string {
+  if (rt === 'gravel') return 'Gravel';
+  if (rt === 'mtb') return 'Trail';
+  return '';
+}
+
+/**
+ * Shapes generated days to the rider's goal kind and stored ride type.
+ * Only renames/retunes non-event days; durations and day placement stay the same
+ * so masters spacing and event tapers still apply afterwards.
+ */
+function applyGoalAndRideType(days: PlanDay[], ctx: GoalPlanContext): void {
+  const noun = rideNoun(ctx.ride_type);
+  const surface =
+    ctx.ride_type === 'gravel'
+      ? ' Gravel roads are fine — pace by effort, not speed.'
+      : ctx.ride_type === 'mtb'
+        ? ' Trail time counts — ride by effort, not speed.'
+        : '';
+  for (let i = 0; i < days.length; i++) {
+    const d = days[i];
+    if (d.workout_type === 'event' || d.workout_type === 'rest') continue;
+    let title = d.workout_title;
+    let type: WorkoutType = d.workout_type;
+    let fuel: FuelDayType = d.fuel_day_type;
+    let note = d.notes ?? '';
+
+    if (ctx.kind === 'distance' && type === 'long') {
+      const target = distanceLabel(ctx.distance);
+      title = target ? `Long Ride — Build Toward ${target}` : ctx.adventure ? 'Long Ride — Build Toward Your All-Day Adventure' : 'Long Ride — Build Endurance';
+      note = target
+        ? `Steady endurance at a conversational pace; this is the ride that grows toward ${target}. Fuel early and practice eating on the bike.`
+        : 'Steady endurance at a conversational pace; time in the saddle is what builds your big day. Fuel early.';
+    } else if (ctx.kind === 'performance' && type === 'long' && ctx.ride_type !== 'mtb') {
+      note = `${note} Add 2–3 short climbs or pickups at a strong, controlled effort if you feel good.`.trim();
+    } else if (ctx.kind === 'fitness') {
+      if (type === 'hard') {
+        title = 'Tempo Intervals (comfortably hard)';
+        type = 'moderate';
+        fuel = 'moderate';
+        note = 'Controlled, comfortably hard efforts (RPE 6–7) — strong fitness gains without digging too deep.';
+      } else if (type === 'long') {
+        note = 'Relaxed, steady endurance — the best ride of the week for fitness and energy.';
+      }
+    } else if (ctx.kind === 'consistency') {
+      if (type === 'hard') {
+        title = 'Steady Endurance Ride';
+        type = 'easy';
+        fuel = 'easy';
+        note = 'No pressure — steady, conversational riding. Showing up is the win.';
+      } else if (type === 'moderate') {
+        title = 'Easy Endurance Ride';
+        type = 'easy';
+        fuel = 'easy';
+        note = 'Keep it relaxed and enjoyable.';
+      } else if (type === 'long') {
+        title = 'Long Ride Somewhere You Enjoy';
+        note = 'Pick a route or group you like; conversational pace, stop for coffee if you want.';
+      }
+    }
+
+    if (noun) {
+      if (type === 'long' && !title.startsWith(noun)) title = `${noun} ${title}`;
+      if (ctx.ride_type === 'mtb' && type === 'hard' && /VO2|Intervals/.test(title)) {
+        title = 'Trail Efforts / Climb Repeats';
+      }
+    }
+    if (surface && (type === 'long' || type === 'easy')) note = `${note}${surface}`.trim();
+
+    days[i] = { ...d, workout_title: title, workout_type: type, fuel_day_type: fuel, notes: note };
+  }
 }
 
 // ============================================================================

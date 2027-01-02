@@ -586,6 +586,22 @@ const SHARED_CSS = `
   .inline-input::placeholder {
     color: var(--muted);
   }
+  .goal-response {
+    display: none;
+    margin-top: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--accent);
+    line-height: 1.4;
+  }
+  .goal-response.visible { display: block; }
+  .first-ride {
+    border: 1px solid var(--accent-border);
+    background: var(--accent-soft);
+    border-radius: var(--radius-sm);
+    padding: 12px 14px;
+  }
+  .first-ride h2 { margin: 2px 0 4px; font-size: 16px; }
   .saving-bar {
     display: none;
     flex-direction: column;
@@ -978,6 +994,11 @@ const CLIENT_SCRIPT = `
   let hostInfo = { name: null, version: null };
   let hostCapabilities = null;
   let hostLocale = null;
+  function currentHostLocale() {
+    if (hostLocale) return hostLocale;
+    if (hostContext && typeof hostContext.locale === 'string') return hostContext.locale;
+    return null;
+  }
 
   function inferUnitsFromLocale(locale) {
     if (!locale || typeof locale !== 'string') return null;
@@ -1380,9 +1401,32 @@ const CLIENT_SCRIPT = `
       }
     }
 
-    if ((p.skip_target_date || hasEventDate(freeText.custom_goal)) && choiceQuestionIds.includes('target_date')) {
-      hiddenQuestionIds.add('target_date');
+    function goalIdOf(v) {
+      if (v === undefined || v === null || v === '') return null;
+      const s = String(v).trim().toLowerCase();
+      if (s === 'ride_farther' || s === 'get_faster' || s === 'train_event' || s === 'fitter_healthier' || s === 'ride_enjoy') return s;
+      if (s.indexOf('ride farther') === 0 || s === 'ride my first 60-mile ride' || s === 'finish a 100-mile century') return 'ride_farther';
+      if (s.indexOf('get faster') === 0 || s === 'raise my ftp / get faster') return 'get_faster';
+      if (s.indexOf('get fitter') === 0) return 'fitter_healthier';
+      if (s.indexOf('ride more') === 0) return 'ride_enjoy';
+      return 'train_event';
     }
+
+    function recomputeHidden() {
+      const gid = goalIdOf(values.goal);
+      if (choiceQuestionIds.includes('goal_distance')) {
+        if (gid === 'ride_farther') hiddenQuestionIds.delete('goal_distance');
+        else hiddenQuestionIds.add('goal_distance');
+      }
+      if (choiceQuestionIds.includes('target_date')) {
+        const eventDate = gid === 'train_event' && hasEventDate(freeText.custom_goal);
+        if (gid === 'ride_enjoy' || p.skip_target_date || eventDate) hiddenQuestionIds.add('target_date');
+        else hiddenQuestionIds.delete('target_date');
+      }
+    }
+    recomputeHidden();
+
+    const unitsNow = inferUnitsFromLocale(currentHostLocale()) || p.unit_system || 'imperial';
 
     const savingLabelEl = h('span', null, 'Finishing setup…');
     const savingHintEl = h('span', { class: 'saving-bar-hint' }, 'Tap any chip to change');
@@ -1395,6 +1439,15 @@ const CLIENT_SCRIPT = `
     let primaryBtn;
     let skipBtn;
     let customGoalWrap = null;
+    let goalResponseEl = null;
+    function updateGoalResponse(optValue) {
+      if (!goalResponseEl) return;
+      const gq = questions.find((x) => x.id === 'goal');
+      const gopts = gq && Array.isArray(gq.options) ? gq.options.map((o) => typeof o === 'string' ? { label: o, value: o } : o) : [];
+      const hit = gopts.find((o) => (o.value !== undefined ? o.value : o.label) === optValue);
+      goalResponseEl.textContent = hit && hit.response ? hit.response : '';
+      goalResponseEl.classList.toggle('visible', Boolean(hit && hit.response));
+    }
     let eventDateHintEl = null;
     const rowById = {};
 
@@ -1410,34 +1463,49 @@ const CLIENT_SCRIPT = `
     activeCleanup = cancelAutoAdvance;
 
     function syncTargetDateVisibility() {
-      const skip = Boolean(p.skip_target_date) || hasEventDate(freeText.custom_goal);
-      if (skip) hiddenQuestionIds.add('target_date');
-      else hiddenQuestionIds.delete('target_date');
-      if (rowById.target_date) {
-        rowById.target_date.style.display = skip ? 'none' : '';
+      recomputeHidden();
+      for (const id of ['target_date', 'goal_distance']) {
+        if (rowById[id]) rowById[id].style.display = hiddenQuestionIds.has(id) ? 'none' : '';
+      }
+      if (customGoalWrap) {
+        customGoalWrap.style.display = goalIdOf(values.goal) === 'train_event' ? 'block' : 'none';
       }
       if (eventDateHintEl) {
-        eventDateHintEl.style.display = skip ? 'block' : 'none';
+        const gid = goalIdOf(values.goal);
+        eventDateHintEl.style.display = gid === 'train_event' && hiddenQuestionIds.has('target_date') && hasEventDate(freeText.custom_goal) ? 'block' : 'none';
       }
       requestAnimationFrame(notifySize);
     }
 
     function buildArgs() {
       const customGoal = (freeText.custom_goal || '').trim();
-      const rawGoal = customGoal || String(values.goal || 'Ride my first 60-mile ride');
+      const gid = goalIdOf(values.goal);
+      let rawGoal = null;
+      if (gid === 'train_event') rawGoal = customGoal || (labels.goal && values.goal !== 'train_event' && values.goal !== 'Train for a specific event' ? String(values.goal) : 'Train for an event');
+      else if (gid === 'ride_farther') {
+        const legacy = String(values.goal || '');
+        if (/^ride my first 60-mile ride$/i.test(legacy) || /^finish a 100-mile century$/i.test(legacy)) rawGoal = legacy;
+        else rawGoal = labels.goal_distance ? 'Ride farther · ' + labels.goal_distance : 'Ride farther';
+      } else if (gid === 'get_faster') rawGoal = 'Get faster';
+      else if (gid === 'fitter_healthier') rawGoal = 'Get fitter & healthier';
+      else if (gid === 'ride_enjoy') rawGoal = 'Ride more & enjoy it';
+      else if (customGoal) rawGoal = customGoal;
       const skipTarget = hiddenQuestionIds.has('target_date');
       const rawDeadline = skipTarget ? '' : String(values.target_date || '');
       const commitKey = String(values.weekly_commitment || '3_4d_5h');
       const commit = COMMIT_MAP[commitKey] || COMMIT_MAP['3_4d_5h'];
-      const inferredUnits = inferUnitsFromLocale(hostLocale);
+      const inferredUnits = inferUnitsFromLocale(currentHostLocale());
 
       const args = {
         onboarding_step: 'complete',
-        goal_title: rawGoal.slice(0, 120),
         weekly_hours_target: commit.weekly_hours_target,
         days_per_week: commit.days_per_week,
         involvement: commit.involvement,
       };
+      if (rawGoal) {
+        args.goal_title = rawGoal.slice(0, 120);
+        if (gid) args.goal_kind = gid;
+      }
       if (/^\\d{4}-\\d{2}-\\d{2}$/.test(rawDeadline)) {
         args.goal_deadline = rawDeadline;
       }
@@ -1455,14 +1523,19 @@ const CLIENT_SCRIPT = `
 
     function buildCompactFallback() {
       const customGoal = (freeText.custom_goal || '').trim();
-      const goalLabel = customGoal || labels.goal || String(values.goal || '60-mile ride');
+      const fgid = goalIdOf(values.goal);
+      let goalLabel = 'not set yet';
+      if (fgid === 'train_event') goalLabel = customGoal || 'Train for an event';
+      else if (fgid === 'ride_farther') goalLabel = labels.goal_distance ? 'Ride farther · ' + labels.goal_distance : (labels.goal || 'Ride farther');
+      else if (fgid) goalLabel = labels.goal || fgid;
+      else if (customGoal) goalLabel = customGoal;
       const skipTarget = hiddenQuestionIds.has('target_date');
       const targetLabel = skipTarget ? 'from event' : (labels.target_date || String(values.target_date || 'No fixed date'));
       const weeklyLabel = labels.weekly_commitment || '3–4 days · 5 h';
       const parts = ['goal=' + goalLabel, 'target=' + targetLabel, 'weekly=' + weeklyLabel];
       if (labels.age_range) parts.push('age=' + labels.age_range);
       if (labels.sex) parts.push('sex=' + labels.sex);
-      const inferredUnits = inferUnitsFromLocale(hostLocale);
+      const inferredUnits = inferUnitsFromLocale(currentHostLocale());
       if (inferredUnits) parts.push('units=' + inferredUnits);
       return 'Pedal Crew setup: save my setup answers (' + parts.join(', ') + ') and finish setup.';
     }
@@ -1513,7 +1586,10 @@ const CLIENT_SCRIPT = `
     }
 
     const qItems = questions.map((q) => {
-      const opts = Array.isArray(q.options) ? q.options : [];
+      let opts = Array.isArray(q.options) ? q.options : [];
+      if (q.id === 'goal_distance' && q.options_by_unit && Array.isArray(q.options_by_unit[unitsNow])) {
+        opts = q.options_by_unit[unitsNow];
+      }
       const hasDef = values[q.id] !== undefined && values[q.id] !== null;
       const statusPill = h('span', { class: 'pill' }, q.chip || (hasDef ? 'Default' : 'Optional'));
       const chipBtns = [];
@@ -1546,9 +1622,9 @@ const CLIENT_SCRIPT = `
                 if (primaryBtn && touched.size > 0) {
                   primaryBtn.textContent = 'Finish setup';
                 }
-                if (q.id === 'goal' && customGoalWrap) {
-                  customGoalWrap.style.display = optValue === 'Train for a specific event' ? 'block' : 'none';
-                  requestAnimationFrame(notifySize);
+                if (q.id === 'goal') {
+                  syncTargetDateVisibility();
+                  updateGoalResponse(optValue);
                 }
                 maybeScheduleAutoAdvance();
               },
@@ -1590,9 +1666,15 @@ const CLIENT_SCRIPT = `
           }
         });
         customGoalWrap = h('div', {
-          style: (values.goal === 'Train for a specific event' || freeText.custom_goal) ? 'display:block;' : 'display:none;',
+          style: goalIdOf(values.goal) === 'train_event' ? 'display:block;' : 'display:none;',
         }, [inputEl, eventDateHintEl]);
-        extraInput = customGoalWrap;
+        const savedGoalOpt = opts.map((o) => typeof o === 'string' ? { label: o, value: o } : o).find((o) => o.value === values.goal);
+        goalResponseEl = h('div', {
+          class: 'goal-response' + (savedGoalOpt && savedGoalOpt.response ? ' visible' : ''),
+          role: 'status',
+          'aria-live': 'polite',
+        }, savedGoalOpt && savedGoalOpt.response ? savedGoalOpt.response : '');
+        extraInput = h('div', null, [goalResponseEl, customGoalWrap]);
       }
 
       const row = h('li', {
@@ -1638,7 +1720,7 @@ const CLIENT_SCRIPT = `
       h('div', null, [
         h('p', { class: 'kicker' }, p.kicker || 'Quick setup · 30 sec'),
         h('h1', null, p.title || 'Quick setup'),
-        h('p', { class: 'lead' }, p.subtitle || 'All optional. Pick your answers to finish automatically — or tap “Looks right” to keep these defaults.'),
+        h('p', { class: 'lead' }, p.subtitle || 'Tap your answers and I’ll finish automatically.'),
       ]),
       h('ul', { class: 'q-list' }, qItems),
       savingBarEl,
@@ -1692,6 +1774,13 @@ const CLIENT_SCRIPT = `
       chips.length > 0
         ? h('div', { class: 'chip-row', style: 'align-items:center;' }, [...chips.map((c) => h('span', { class: 'pill' }, c)), editBtn])
         : h('div', { class: 'chip-row' }, [editBtn]),
+      p.first_ride_idea && p.first_ride_idea.headline
+        ? h('div', { class: 'first-ride' }, [
+            h('p', { class: 'kicker' }, 'Your first ride this week'),
+            h('h2', null, p.first_ride_idea.headline),
+            p.first_ride_idea.detail ? h('p', { class: 'muted', style: 'color:var(--fg-2);font-size:13px;' }, p.first_ride_idea.detail) : null,
+          ])
+        : null,
       h('div', null, [
         h('h2', null, 'How should I get your rides?'),
         h('div', { class: 'actions', style: 'margin-top:6px;' }, [

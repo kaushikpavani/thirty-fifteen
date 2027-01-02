@@ -24,6 +24,14 @@ import {
   loadMethodLabel,
   resolveMaxHrBpm,
   weeklyRampCapPct,
+  classifyGoal,
+  ONBOARDING_GOAL_LABEL,
+  ONBOARDING_GOAL_KIND,
+  type OnboardingGoalId,
+  type GoalRecord,
+  type PlanDay,
+  type RiderProfile,
+  type UnitSystem,
   type AgeRange,
   type RiderSex,
   type RideOptionKind,
@@ -65,7 +73,11 @@ import {
   type SingleRideType,
   type WeekendPlanOptionInput,
 } from './rideOptions';
-import { inferUnitSystemFromTimezone } from './onboardingState';
+import {
+  DISTANCE_CHOICES,
+  GOAL_RESPONSES,
+  inferUnitSystemFromTimezone,
+} from './onboardingState';
 
 export interface ToolOutput<T = Record<string, unknown>> {
   text: string;
@@ -545,26 +557,39 @@ export function buildOnboardingQuestions(
     age_range?: AgeRange | null;
     sex?: RiderSex | null;
     availability?: Record<string, unknown> | null;
+    unit_system?: UnitSystem | null;
+    timezone?: string | null;
   },
-  existingGoal?: { title?: string | null; deadline?: string | null } | null
+  existingGoal?: { title?: string | null; deadline?: string | null; measure?: string | null; measure_params?: Record<string, unknown> | null } | null
 ) {
   const defaultDeadline = addDaysIso(todayIso, 84);
   const summerDeadline = summerDeadlineIso(todayIso);
 
-  const presetGoals = [
-    { label: 'Ride my first 60-mile ride', value: 'Ride my first 60-mile ride', short_label: '60-mile ride' },
-    { label: 'Finish a 100-mile century', value: 'Finish a 100-mile century', short_label: '100-mile century' },
-    { label: 'Raise my FTP / get faster', value: 'Raise my FTP / get faster', short_label: 'Raise FTP' },
-    { label: 'Train for a specific event', value: 'Train for a specific event', short_label: 'Specific event' },
+  const presetGoals: Array<{ id: OnboardingGoalId; label: string; short_label: string; response: string }> = [
+    { id: 'ride_farther', label: 'Ride farther', short_label: 'Ride farther', response: GOAL_RESPONSES.ride_farther },
+    { id: 'get_faster', label: 'Get faster', short_label: 'Get faster', response: GOAL_RESPONSES.get_faster },
+    { id: 'train_event', label: 'Train for an event', short_label: 'Event', response: GOAL_RESPONSES.train_event },
+    { id: 'fitter_healthier', label: 'Get fitter & healthier', short_label: 'Fitter & healthier', response: GOAL_RESPONSES.fitter_healthier },
+    { id: 'ride_enjoy', label: 'Ride more & enjoy it', short_label: 'Ride more & enjoy it', response: GOAL_RESPONSES.ride_enjoy },
   ];
   const existingTitle = existingGoal?.title?.trim() || '';
-  const matchedPresetGoal = presetGoals.find((g) => g.value.toLowerCase() === existingTitle.toLowerCase());
-  const defaultGoalValue = matchedPresetGoal
-    ? matchedPresetGoal.value
-    : existingTitle
-      ? 'Train for a specific event'
-      : 'Ride my first 60-mile ride';
-  const initialCustomGoal = existingTitle && !matchedPresetGoal ? existingTitle : '';
+  const existingClass = existingTitle ? classifyGoal({ title: existingTitle, measure: existingGoal?.measure ?? null, measure_params: existingGoal?.measure_params ?? null }) : null;
+  // No default goal for new riders; a saved goal is preselected when editing.
+  const savedGoalId: OnboardingGoalId | null = existingClass ? existingClass.onboarding_id ?? 'train_event' : null;
+  const legacyPreset = /^(ride my first 60-mile ride|finish a 100-mile century|raise my ftp \/ get faster|train for a specific event)$/i.test(existingTitle);
+  const initialCustomGoal =
+    existingTitle && savedGoalId === 'train_event' && existingTitle.toLowerCase() !== 'train for an event' && !/^train for a specific event$/i.test(existingTitle)
+      ? existingTitle
+      : '';
+  const savedDistanceChoice = (() => {
+    if (savedGoalId !== 'ride_farther' || !existingClass) return null;
+    if (existingClass.adventure) return 'adventure';
+    const d = existingClass.distance;
+    if (!d) return null;
+    if (/^ride my first 60-mile ride$/i.test(existingTitle) || /^finish a 100-mile century$/i.test(existingTitle)) return null;
+    return `${d.value}${d.unit}`;
+  })();
+  void legacyPreset;
 
   const existingDeadline = existingGoal?.deadline?.trim() || '';
   const defaultTargetValue =
@@ -582,6 +607,10 @@ export function buildOnboardingQuestions(
     typeof avail.days_per_week === 'string' ? avail.days_per_week : null,
     profile?.involvement ?? null
   );
+
+  const units: UnitSystem =
+    profile?.unit_system ?? inferUnitSystemFromTimezone(profile?.timezone ?? 'America/Los_Angeles');
+  const distanceChoices = DISTANCE_CHOICES[units];
 
   const savedAge = profile?.age_range ?? null;
   const savedSex = profile?.sex ?? null;
@@ -611,29 +640,43 @@ export function buildOnboardingQuestions(
   return {
     step_number: 1,
     total_steps: 1,
-    kicker: 'Quick setup · 30 sec',
+    kicker: 'Quick setup · about 20 sec',
     title: 'Quick setup',
-    subtitle: 'All optional. Pick your answers to finish automatically — or tap “Looks right” to keep these defaults.',
-    accept_message: 'Pedal Crew setup: save my setup answers (goal=60-mile ride, target=~12 weeks, weekly=3–4 days · 5 h) and finish setup.',
+    subtitle: 'Tap your answers and I’ll finish automatically.',
+    accept_message: 'Pedal Crew setup: save my setup answers (target=~12 weeks, weekly=3–4 days · 5 h) and finish setup.',
+    unit_system: units,
     skip_message: 'Pedal Crew setup: skip onboarding and mark me all set (call get_onboarding with step="done").',
     initial_custom_goal: initialCustomGoal,
     skip_target_date: Boolean(initialCustomGoal && existingDeadline),
     questions: [
       {
         id: 'goal',
-        label: 'What’s your main cycling goal?',
+        label: 'What do you want from riding?',
         optional: true,
-        has_default: true,
-        chip: 'Default',
-        default_value: defaultGoalValue,
-        default_display: existingTitle || defaultGoalValue,
+        has_default: Boolean(savedGoalId),
+        chip: savedGoalId ? 'Saved' : 'Pick one',
+        default_value: savedGoalId,
+        default_display: savedGoalId ? ONBOARDING_GOAL_LABEL[savedGoalId] : 'Pick one',
         options: presetGoals.map((g) => ({
           label: g.label,
-          value: g.value,
+          value: g.id,
           short_label: g.short_label,
-          is_default: g.value === defaultGoalValue,
+          response: g.response,
+          is_default: g.id === savedGoalId,
         })),
-        why: 'Shapes your weekly workouts and tracks real progress toward something you care about.',
+        why: 'Shapes your weekly workouts around what you actually want.',
+      },
+      {
+        id: 'goal_distance',
+        label: 'How far?',
+        optional: true,
+        has_default: Boolean(savedDistanceChoice),
+        chip: savedDistanceChoice ? 'Saved' : 'Pick one',
+        default_value: savedDistanceChoice,
+        default_display: savedDistanceChoice ?? 'Pick one',
+        options: distanceChoices.map((c) => ({ ...c, is_default: c.value === savedDistanceChoice })),
+        options_by_unit: DISTANCE_CHOICES,
+        why: 'Sets how long your weekend ride grows.',
       },
       {
         id: 'target_date',
@@ -763,7 +806,155 @@ export function buildRecommendedRoutines(
   ];
 }
 
-function buildAllSetOutput(
+const MONTHS: Record<string, number> = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, sept: 9, oct: 10, nov: 11, dec: 12 };
+
+/** Pulls a YYYY-MM-DD date out of event text like "STP 2027, July 10", "2027-07-10" or "7/10/2027". */
+export function parseEventDateFromText(text: string, todayIso: string): string | null {
+  const iso = /\b(\d{4})-(\d{2})-(\d{2})\b/.exec(text);
+  if (iso) return iso[0];
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const md = /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b(?:,?\s+(\d{4}))?/i.exec(text);
+  const slash = /\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/.exec(text);
+  let month: number | null = null;
+  let day: number | null = null;
+  let year: number | null = null;
+  if (md) {
+    month = MONTHS[md[1].toLowerCase()];
+    day = Number(md[2]);
+    year = md[3] ? Number(md[3]) : null;
+  } else if (slash) {
+    month = Number(slash[1]);
+    day = Number(slash[2]);
+    year = slash[3] ? Number(slash[3]) : null;
+  }
+  if (!month || !day || month > 12 || day > 31) return null;
+  if (year != null && year < 100) year += 2000;
+  if (year == null) {
+    const yearInText = /\b(20\d{2})\b/.exec(text);
+    if (yearInText) year = Number(yearInText[1]);
+    else {
+      year = Number(todayIso.slice(0, 4));
+      const candidate = `${year}-${pad(month)}-${pad(day)}`;
+      if (candidate < todayIso) year += 1;
+    }
+  }
+  return `${year}-${pad(month)}-${pad(day)}`;
+}
+
+/**
+ * Saves the rider's main goal with its coach goal kind (goals.measure) and, for
+ * "Ride farther", the target distance. Updates the existing priority-1 goal instead
+ * of adding duplicates when the rider edits setup. Legacy titles keep working.
+ */
+async function saveOnboardingGoal(
+  store: PedalCrewStore,
+  goalTitle: string,
+  goalDeadline: string | null,
+  goalKindHint: string | null
+): Promise<void> {
+  const profile = await store.getProfile();
+  const today = todayIsoInTz(profile.timezone);
+  const title = goalTitle.trim().slice(0, 120);
+  const hintId = goalKindHint && goalKindHint in ONBOARDING_GOAL_KIND ? (goalKindHint as OnboardingGoalId) : null;
+  const classified = classifyGoal({ title, measure_params: hintId ? { onboarding_goal: hintId } : {} });
+  const kind = hintId ? ONBOARDING_GOAL_KIND[hintId] : classified.kind;
+  const params: Record<string, unknown> = {};
+  const onboardingId = hintId ?? classified.onboarding_id;
+  if (onboardingId) params.onboarding_goal = onboardingId;
+  if (kind === 'distance') {
+    if (classified.distance) {
+      params.target_distance = classified.distance.value;
+      params.distance_unit = classified.distance.unit;
+    }
+    if (classified.adventure) params.adventure = true;
+  }
+  let deadline = goalDeadline;
+  if (!deadline && kind === 'event') deadline = parseEventDateFromText(title, today);
+  const targetMeters =
+    kind === 'distance' && classified.distance
+      ? Math.round(classified.distance.value * (classified.distance.unit === 'km' ? 1000 : METERS_PER_MILE))
+      : null;
+
+  const goals = await store.listGoals();
+  const existing = goals.find((g) => g.status === 'active' && g.priority === 1) ?? null;
+  await store.upsertGoal({
+    ...(existing ? { id: existing.id } : {}),
+    title,
+    measure: kind,
+    measure_params: params,
+    baseline: null,
+    target: targetMeters,
+    deadline,
+    priority: 1,
+    why: null,
+    status: 'active',
+  });
+}
+
+/** Regenerates the current week so the plan reflects the goal just saved (unless a human coach locked it). */
+async function refreshCurrentWeekPlan(store: PedalCrewStore, profile: RiderProfile): Promise<void> {
+  const today = todayIsoInTz(profile.timezone);
+  const weekStart = isoWeekStart(today);
+  const existing = await store.getTrainingPlan(weekStart);
+  if (existing?.locked_by_human_coach) return;
+  const [events, goals] = await Promise.all([store.listEvents(), store.listGoals()]);
+  const plan = generateWeeklyPlan(profile, weekStart, events, false, { goals });
+  await store.saveTrainingPlan(existing?.id ? { ...plan, id: existing.id } : plan);
+}
+
+const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+function weekdayName(iso: string): string {
+  return WEEKDAY_NAMES[new Date(`${iso}T12:00:00Z`).getUTCDay()];
+}
+
+export interface FirstRideIdea {
+  local_date: string;
+  day_label: string;
+  workout_title: string;
+  target_duration_min: number;
+  workout_type: string;
+  headline: string;
+  detail: string | null;
+}
+
+/** First key day = first non-rest day on or after today this week, else next week's first ride day. */
+async function buildFirstRideIdea(store: PedalCrewStore, profile: RiderProfile, goals: GoalRecord[]): Promise<FirstRideIdea | null> {
+  const today = todayIsoInTz(profile.timezone);
+  const weekStart = isoWeekStart(today);
+  let plan = await store.getTrainingPlan(weekStart);
+  if (!plan || !plan.days || plan.days.length === 0) {
+    const events = await store.listEvents();
+    plan = await store.saveTrainingPlan(generateWeeklyPlan(profile, weekStart, events, false, { goals }));
+  }
+  const isRide = (d: PlanDay) => d.workout_type !== 'rest' && d.target_duration_min > 0;
+  let day = plan.days.find((d) => d.local_date >= today && isRide(d)) ?? null;
+  let nextWeek = false;
+  if (!day) {
+    const nextStart = addDaysIso(weekStart, 7);
+    let next = await store.getTrainingPlan(nextStart);
+    if (!next || !next.days || next.days.length === 0) {
+      const events = await store.listEvents();
+      next = await store.saveTrainingPlan(generateWeeklyPlan(profile, nextStart, events, false, { goals }));
+    }
+    day = next.days.find(isRide) ?? null;
+    nextWeek = true;
+  }
+  if (!day) return null;
+  const dayLabel = day.local_date === today ? 'Today' : `${weekdayName(day.local_date)}${nextWeek ? ' next week' : ''}`;
+  return {
+    local_date: day.local_date,
+    day_label: dayLabel,
+    workout_title: day.workout_title,
+    target_duration_min: day.target_duration_min,
+    workout_type: day.workout_type,
+    headline: `${dayLabel}: ${day.workout_title} · ${day.target_duration_min} min`,
+    detail: day.notes ?? null,
+  };
+}
+
+async function buildAllSetOutput(
+  store: PedalCrewStore,
   profile: {
     display_name?: string | null;
     timezone?: string;
@@ -777,7 +968,7 @@ function buildAllSetOutput(
     availability?: Record<string, unknown> | null;
   },
   goals: Array<{ title: string; deadline?: string | null; status: string }>
-): ToolOutput {
+): Promise<ToolOutput> {
   const activeGoal = goals.find((g) => g.status === 'active');
   const avail = (profile.availability && typeof profile.availability === 'object' ? profile.availability : {}) as Record<string, unknown>;
   const hoursStr = `${profile.weekly_hours_target ?? 5} h/wk`;
@@ -813,6 +1004,7 @@ function buildAllSetOutput(
       recommended_routines: buildRecommendedRoutines(profile.timezone ?? 'America/Los_Angeles', '07:00', 'Strava (or Garmin Connect as fallback)', profile.city),
       intervals_oauth_configured: isIntervalsOAuthConfigured(),
       intervals_connect_url: `${appBaseUrl()}/connect/intervals`,
+      first_ride_idea: await buildFirstRideIdea(store, profile as unknown as RiderProfile, goals as unknown as GoalRecord[]),
     },
   };
 }
@@ -904,7 +1096,7 @@ export async function runGetOnboarding(
   const saved = profile.onboarding_completed_at
     ? profile
     : await store.upsertProfile({ onboarding_completed_at: new Date().toISOString() });
-  return buildAllSetOutput(saved, goals);
+  return buildAllSetOutput(store, saved, goals);
 }
 
 // 16 & 18. find_local_rides + show_local_rides
@@ -1453,13 +1645,14 @@ async function ensurePlanForDateRange(
   const weekStart = isoWeekStart(anchorIso);
   let plan = await store.getTrainingPlan(weekStart);
   if (!plan || !plan.days || plan.days.length === 0) {
-    const [events, recentActivities, recentAdherence] = await Promise.all([
+    const [events, recentActivities, recentAdherence, planGoals] = await Promise.all([
       store.listEvents(),
       store.listActivities(40),
       loadRecentAdherence(store),
+      store.listGoals(),
     ]);
     plan = await store.saveTrainingPlan(
-      generateWeeklyPlan(profile, weekStart, events, false, { recentActivities, recentAdherence })
+      generateWeeklyPlan(profile, weekStart, events, false, { recentActivities, recentAdherence, goals: planGoals })
     );
   }
   return plan;
@@ -2211,12 +2404,13 @@ export async function runGetTodayBrief(store: PedalCrewStore, input: { date?: st
   let plan = await store.getTrainingPlan(weekStart);
   if (!plan || !plan.days || plan.days.length === 0) {
     // No saved week yet (e.g. first brief after Quick Setup): generate and save it so the brief is never empty.
-    const [recentActivities, recentAdherence] = await Promise.all([
+    const [recentActivities, recentAdherence, planGoals] = await Promise.all([
       store.listActivities(40),
       loadRecentAdherence(store),
+      store.listGoals(),
     ]);
     plan = await store.saveTrainingPlan(
-      generateWeeklyPlan(profile, weekStart, events, false, { recentActivities, recentAdherence })
+      generateWeeklyPlan(profile, weekStart, events, false, { recentActivities, recentAdherence, goals: planGoals })
     );
   }
   const todayPlan = plan.days.find((d) => d.local_date === today) ?? plan.days[0];
@@ -2446,7 +2640,7 @@ export async function runGetPlan(store: PedalCrewStore, input: { week?: string }
   const weekStart = isoWeekStart(targetDate);
   let plan = await store.getTrainingPlan(weekStart);
   if (!plan || !plan.days || plan.days.length === 0) {
-    plan = await store.saveTrainingPlan(generateWeeklyPlan(profile, weekStart, events));
+    plan = await store.saveTrainingPlan(generateWeeklyPlan(profile, weekStart, events, false, { goals: await store.listGoals() }));
   }
   const lines = [
     `Week of ${plan.week_start}: ${plan.summary}`,
@@ -2485,8 +2679,10 @@ export async function runSetProfile(
     weekly_notes,
     days_per_week,
     ride_source_preference,
+    goal_kind: _goalKind,
     ...patch
   } = input;
+  void _goalKind;
 
   const existing = await store.getProfile();
   const availPatch: Record<string, unknown> = {
@@ -2526,23 +2722,16 @@ export async function runSetProfile(
   });
 
   if (goal_title) {
-    await store.upsertGoal({
-      title: goal_title,
-      measure: 'event',
-      measure_params: {},
-      baseline: null,
-      target: null,
-      deadline: goal_deadline ?? null,
-      priority: 1,
-      why: null,
-      status: 'active',
-    });
+    await saveOnboardingGoal(store, goal_title, goal_deadline ?? null, typeof _goalKind === 'string' ? _goalKind : null);
   }
 
   let out: ToolOutput;
   if (onboarding_step === 'set_1' || onboarding_step === 'set_2' || onboarding_step === 'complete') {
+    if (onboarding_step === 'complete') {
+      await refreshCurrentWeekPlan(store, saved);
+    }
     const goals = await store.listGoals();
-    out = buildAllSetOutput(saved, goals);
+    out = await buildAllSetOutput(store, saved, goals);
   } else {
     out = {
       view: 'onboarding-defaults',
@@ -2645,7 +2834,7 @@ export async function runAddEvent(
   // Regenerate that week's plan with automatic pre-event taper
   const allEvents = await store.listEvents();
   const weekStart = isoWeekStart(saved.event_date);
-  const updatedPlan = await store.saveTrainingPlan(generateWeeklyPlan(profile, weekStart, allEvents));
+  const updatedPlan = await store.saveTrainingPlan(generateWeeklyPlan(profile, weekStart, allEvents, false, { goals: await store.listGoals() }));
 
   const nextActions: NextAction[] = saved.source_url
     ? [{ type: 'register_for_event', url: saved.source_url, event_title: saved.title, event_date: saved.event_date }]
@@ -2755,7 +2944,7 @@ export async function runAdjustPlan(
     targetDate = input.week;
   }
   const weekStart = isoWeekStart(targetDate);
-  const plan = (await store.getTrainingPlan(weekStart)) ?? generateWeeklyPlan(profile, weekStart, events);
+  const plan = (await store.getTrainingPlan(weekStart)) ?? generateWeeklyPlan(profile, weekStart, events, false, { goals });
 
   let structuredOps: PlanDayOperation[] | undefined = Array.isArray(input.changes) ? input.changes : undefined;
   if (!structuredOps && input.move_day) {
