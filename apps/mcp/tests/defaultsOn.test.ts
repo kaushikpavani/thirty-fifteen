@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createMemoryStore } from '../lib/mcp/store';
-import { runGetOnboarding, runSetPreferences, runSetProfile } from '../lib/mcp/tools';
+import { formatToolResult, runGetOnboarding, runSetPreferences, runSetProfile } from '../lib/mcp/tools';
 import { renderMcpViewHtml } from '../lib/mcp/views';
 
 describe('Pedal Crew defaults-on after onboarding & card button reliability', () => {
@@ -25,6 +25,11 @@ describe('Pedal Crew defaults-on after onboarding & card button reliability', ()
     expect(res.text).toMatch(/morning routine off/i);
     expect(res.text).toMatch(/delete\/disable these scheduled routine\(s\).*morning_brief/i);
     expect((res.structuredContent as { host_delete_routines?: string[] }).host_delete_routines).toEqual(['morning_brief']);
+
+    // Verify model-visible formatted MCP result retains host_delete_routines & instructions
+    const formattedPref = formatToolResult(res);
+    expect((formattedPref.content[0] as { text: string }).text).toMatch(/morning_brief/);
+    expect((formattedPref.structuredContent as { host_delete_routines?: string[] }).host_delete_routines).toEqual(['morning_brief']);
 
     const after = await store.getPrefs();
     expect(after.email_fallback_enabled).toBe(false);
@@ -66,6 +71,12 @@ describe('Pedal Crew defaults-on after onboarding & card button reliability', ()
       expect(r.default_on).toBe(true);
       expect(r.requires_rider_ok).toBe(false);
     }
+
+    // Verify model-visible formatted MCP result retains host instructions & defaults_on
+    const formattedDone = formatToolResult(done);
+    expect((formattedDone.content[0] as { text: string }).text).toMatch(/WITHOUT ASKING/i);
+    expect((formattedDone.content[0] as { text: string }).text).toContain('get_account_setup');
+    expect((formattedDone.structuredContent as { defaults_on?: Record<string, string> }).defaults_on?.morning_brief).toContain('7:00 AM');
 
     // get_onboarding({ step: 'done' }) matches the same defaults-on shape
     const again = await runGetOnboarding(store, { step: 'done' });
