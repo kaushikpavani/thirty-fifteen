@@ -5,6 +5,7 @@
 
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { BRAND, type RoutePoint } from '@pedalcrew/coach-core';
+import { getChartSigningSecret } from '../security/secrets';
 
 export interface RouteMapPayload {
   title: string;
@@ -23,11 +24,7 @@ export interface RouteGpxPayload {
 }
 
 function routeSecret(): string {
-  return (
-    process.env.CHART_SIGNING_SECRET?.trim() ||
-    process.env.CRON_SECRET?.trim() ||
-    'pedalcrew-dev-chart-secret'
-  );
+  return getChartSigningSecret();
 }
 
 function signPayload(obj: unknown): string {

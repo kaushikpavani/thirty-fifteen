@@ -1,11 +1,8 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
+import { getCredentialsEncryptionKey } from '../security/secrets';
 
 function deriveKey(): Buffer {
-  const raw =
-    process.env.CREDENTIALS_ENCRYPTION_KEY?.trim() ||
-    process.env.CRON_SECRET?.trim() ||
-    'pedalcrew-local-dev-key-change-in-prod';
-  return createHash('sha256').update(raw).digest();
+  return createHash('sha256').update(getCredentialsEncryptionKey()).digest();
 }
 
 export function encryptSecret(plaintext: string): string {

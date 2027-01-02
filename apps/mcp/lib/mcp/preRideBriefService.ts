@@ -188,7 +188,7 @@ export async function buildLivePreRideBrief(
   };
 
   // Distance & elevation
-  let distanceM: number | null =
+  const distanceM: number | null =
     input.distance_mi != null
       ? Math.round(input.distance_mi * METERS_PER_MILE)
       : input.distance_km != null
@@ -199,7 +199,7 @@ export async function buildLivePreRideBrief(
             ? Math.round(pick.distance_mi * METERS_PER_MILE)
             : event?.distance_m ?? null;
 
-  let elevationGainM: number | null =
+  const elevationGainM: number | null =
     input.elevation_ft != null
       ? Math.round(input.elevation_ft / FT_PER_METER)
       : input.elevation_m != null

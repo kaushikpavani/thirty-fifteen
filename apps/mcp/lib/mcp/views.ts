@@ -1,4 +1,5 @@
 import { BRAND } from '@pedalcrew/coach-core';
+import { signViewTelemetryToken } from '../security/secrets';
 import { PEDAL_CREW_LOGO_DATA_URI } from './logoDataUri';
 
 export const MCP_VIEW_SLUGS = [
@@ -1068,6 +1069,7 @@ const SHARED_CSS = `
 const CLIENT_SCRIPT = `
 (function () {
   const SLUG = document.body.dataset.view;
+  const TELEMETRY_TOKEN = document.body.dataset.telemetryToken || '';
   const contentEl = document.getElementById('content');
   const pillEl = document.getElementById('status-pill');
 
@@ -1107,6 +1109,7 @@ const CLIENT_SCRIPT = `
       const params = new URLSearchParams();
       params.set('event', String(event));
       params.set('view_slug', String(SLUG || ''));
+      if (TELEMETRY_TOKEN) params.set('telemetry_token', TELEMETRY_TOKEN);
       if (hostInfo.name) params.set('host_name', hostInfo.name);
       if (hostInfo.version) params.set('host_version', hostInfo.version);
       if (hostCapabilities) {
@@ -2050,7 +2053,7 @@ const CLIENT_SCRIPT = `
 
   function renderWhatsNewLine(wn) {
     if (!wn || !wn.line) return null;
-    const cleanText = String(wn.line).replace(/^New:\s*/i, '');
+    const cleanText = String(wn.line).replace(/^New:\\s*/i, '');
     return h('div', { class: 'whats-new-line' }, [
       h('span', { class: 'whats-new-badge' }, 'What’s new'),
       h('span', null, cleanText),
@@ -2216,7 +2219,9 @@ const CLIENT_SCRIPT = `
   function renderWeekPlan(p) {
     const plan = p.plan || p;
     const days = Array.isArray(plan.days) ? plan.days : [];
-    const todayIso = p.today || plan.today || new Date().toISOString().slice(0, 10);
+    const localNow = new Date();
+    const localTodayFallback = localNow.getFullYear() + '-' + String(localNow.getMonth() + 1).padStart(2, '0') + '-' + String(localNow.getDate()).padStart(2, '0');
+    const todayIso = p.today || plan.today || localTodayFallback;
     const changedDates = new Set(
       Array.isArray(p.changed_dates)
         ? p.changed_dates
@@ -3889,7 +3894,7 @@ export function renderMcpViewHtml(slug: McpViewSlug): string {
   .quick-q-confirmed { font-size: 12.5px; color: var(--ok, #34d399); font-weight: 500; margin: 0; }
 </style>
 </head>
-<body data-view="${escapeHtml(slug)}">
+<body data-view="${escapeHtml(slug)}" data-telemetry-token="${escapeHtml(signViewTelemetryToken(slug))}">
   <main class="shell" aria-label="${escapeHtml(def.title)}">
     <header class="hdr">
       <div class="brand-lockup">

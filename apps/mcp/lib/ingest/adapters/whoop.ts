@@ -4,7 +4,6 @@ import {
   buildObservationDedupeKey,
   deriveLocalDate,
   roundTo,
-  type AdapterContext,
   type CanonicalObservationInput,
   type ObservationAdapter,
 } from './types';

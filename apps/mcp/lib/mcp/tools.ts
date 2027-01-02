@@ -7,7 +7,6 @@ import {
 } from './profileFields';
 import {
   BRAND,
-  KG_PER_LB,
   METERS_PER_MILE,
   buildFitFile,
   addCalendarDays,
@@ -15,7 +14,6 @@ import {
   formatRelativeDayLabel,
   riderLocalDate,
   buildPreRideBriefSummaryText,
-  type PreRideBrief,
   type PaceGroup,
   type RecentAdherenceRecord,
   type RouteSegment,
@@ -72,7 +70,6 @@ import { buildLivePreRideBrief, type RideDetailPatchInput } from './preRideBrief
 import {
   buildAccountSetupItems,
   buildDailyBriefNeedsSigninNote,
-  resolveWearableBodyCheckSource,
   HOST_ACCOUNT_SETUP_INSTRUCTIONS,
   resolveAutomationPaths,
   type RideAccountCapability,
@@ -126,13 +123,7 @@ export interface ToolOutput<T = Record<string, unknown>> {
 }
 
 function todayIsoInTz(tz: string): string {
-  try {
-    return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(
-      new Date()
-    );
-  } catch {
-    return new Date().toISOString().slice(0, 10);
-  }
+  return riderLocalDate(tz);
 }
 
 export const DEFAULT_CARD_TEXT =
@@ -808,18 +799,6 @@ export function buildOnboardingQuestions(
       },
     ],
   };
-}
-
-/** Backward-compatible alias for buildOnboardingQuestions. */
-export function buildOnboardingSet1(
-  todayIso: string,
-  existing?: { goal_title?: string | null; goal_deadline?: string | null; weekly_hours_target?: number | null }
-) {
-  return buildOnboardingQuestions(
-    todayIso,
-    { weekly_hours_target: existing?.weekly_hours_target ?? 5 },
-    existing?.goal_title ? { title: existing.goal_title, deadline: existing.goal_deadline ?? null } : null
-  );
 }
 
 export function buildEveningRideCheckRoutine(
@@ -1499,17 +1478,6 @@ export async function runFindLocalRides(
 
   const rideType = input.ride_type?.trim() || 'group cycling rides';
   const yearMonth = today.slice(0, 7);
-  const areaClubs = await store.listLocalClubs(normalizeCityKey(effectiveCity));
-  const riderTypeForLocal = profile.ride_type ?? normalizeRideType(input.ride_type);
-  const matchingAreaClubs = areaClubs
-    .filter((c) => clubMatchesRideType(c.ride_types, riderTypeForLocal))
-    .map((c) => ({
-      name: c.name,
-      url: c.url,
-      calendar_url: c.calendar_url ?? c.url,
-      ride_types: c.ride_types,
-      stale: isClubStale(c.last_verified_at),
-    }));
   const searchQueries = [
     `${effectiveCity} cycling club ride calendar ${yearMonth}`,
     `${rideType} near ${effectiveCity} calendar ${today.slice(0, 4)}`,

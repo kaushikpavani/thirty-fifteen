@@ -96,7 +96,9 @@ describe('Pre-Ride Briefing (MCP + route map + GPX + HTML email)', () => {
     expect(sc.brief.weather?.headwind_note).toContain('Headwind');
     expect(sc.next_actions.length).toBe(1);
 
-    const email = buildPreRideBriefEmail(sc.brief, { settingsUrl: 'https://heypedalcrew.com/settings' });
+    const email = buildPreRideBriefEmail(sc.brief);
+    expect(email.html).not.toContain('/settings');
+    expect(email.text).not.toContain('/settings');
     expect(email.subject).toContain('Cascade Saturday Steady');
     expect(email.html).toContain('Where it goes:');
     expect(email.html).toContain('Download GPX (for Garmin)');
@@ -109,7 +111,9 @@ describe('Pre-Ride Briefing (MCP + route map + GPX + HTML email)', () => {
       'imperial'
     );
     expect(change.changed).toBe(true);
-    const alertEmail = buildMorningWeatherUpdateEmail(sc.brief, change, { settingsUrl: 'https://heypedalcrew.com/settings' });
+    const alertEmail = buildMorningWeatherUpdateEmail(sc.brief, change);
+    expect(alertEmail.html).not.toContain('/settings');
+    expect(alertEmail.text).not.toContain('/settings');
     expect(alertEmail.subject).toContain('Morning weather update');
   });
 

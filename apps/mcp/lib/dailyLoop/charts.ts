@@ -5,6 +5,7 @@
 
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { BRAND } from '@pedalcrew/coach-core';
+import { getChartSigningSecret } from '../security/secrets';
 
 export interface ChartTokenPayload {
   title: string;
@@ -16,11 +17,7 @@ export interface ChartTokenPayload {
 }
 
 function chartSecret(): string {
-  return (
-    process.env.CHART_SIGNING_SECRET?.trim() ||
-    process.env.CRON_SECRET?.trim() ||
-    'pedalcrew-dev-chart-secret'
-  );
+  return getChartSigningSecret();
 }
 
 export function signChartToken(payload: Omit<ChartTokenPayload, 'exp'>, ttlDays = 30): string {

@@ -1,11 +1,8 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { getUploadTokenSecret } from '../security/secrets';
 
 function signingSecret(): string {
-  return (
-    process.env.CREDENTIALS_ENCRYPTION_KEY?.trim() ||
-    process.env.CRON_SECRET?.trim() ||
-    'pedalcrew-local-dev-upload-secret'
-  );
+  return getUploadTokenSecret();
 }
 
 export interface ActivityUploadTokenPayload {

@@ -5,7 +5,7 @@
  * 2. Day-before pre-ride briefing rich HTML email (~18:00 local for tomorrow's key rides:
  *    picked options, planned events, or long/event plan days) + morning-of weather delta alert
  *    (~90 min before rollout, quiet unless rain/wind/temp shifted materially).
- * 3. Sunday 18:00 local weekly insight email (with signed PNG trend chart + /insights link + cycling digest).
+ * 3. Sunday 18:00 local weekly insight email (with signed PNG trend chart + cycling digest).
  */
 
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -81,7 +81,6 @@ export async function runHourlyDailyLoop(supabase: SupabaseClient, now = new Dat
 
   const { data: profiles } = await supabase.from('rider_profiles').select('*').not('email', 'is', null);
   const riders = (profiles ?? []) as RiderProfile[];
-  const settingsUrl = `${appBaseUrl()}/settings`;
 
   for (const rider of riders) {
     if (!rider.email) continue;
@@ -154,7 +153,7 @@ export async function runHourlyDailyLoop(supabase: SupabaseClient, now = new Dat
       const { brief, weatherSnapshot, pickId, eventId, alreadyBriefEmailed } = await buildLivePreRideBrief(store, { date: tomorrowIso });
 
       if (brief.is_key_ride && !alreadyBriefEmailed) {
-        const email = buildPreRideBriefEmail(brief, { settingsUrl });
+        const email = buildPreRideBriefEmail(brief);
         const res = await sendGuardedEmail({
           supabase,
           userId: rider.user_id,
@@ -205,7 +204,7 @@ export async function runHourlyDailyLoop(supabase: SupabaseClient, now = new Dat
       const inWindow = minsUntilStart != null && minsUntilStart >= 60 && minsUntilStart <= 120;
 
       if (brief.is_key_ride && inWindow && brief.morning_weather_change?.changed) {
-        const email = buildMorningWeatherUpdateEmail(brief, brief.morning_weather_change, { settingsUrl });
+        const email = buildMorningWeatherUpdateEmail(brief, brief.morning_weather_change);
         const res = await sendGuardedEmail({
           supabase,
           userId: rider.user_id,
@@ -258,7 +257,7 @@ export async function runHourlyDailyLoop(supabase: SupabaseClient, now = new Dat
         `Week in review (${weekAgoIso} to ${clock.isoDate}): ${weekActs.length} rides, ${formatDurationHuman(totalSec)}, ${formatDistance(totalDist, rider.unit_system)}.`,
         `Load tracking: ${loadMethodLabel(loadMethod)}.`,
         `Trend chart: ${chartUrl}`,
-        `Interactive insights: ${appBaseUrl()}/insights`,
+        'Ask Pedal Crew in chat for progress, trends, or any question about your rides.',
         digest.length > 0 ? '\nWeekly Cycling Digest:\n' + digest.map((d) => `• ${d.title}: ${d.summary}`).join('\n') : '',
         '\nWeekend ride options: ask Pedal Crew in chat to "suggest three plans for this weekend" anytime, or turn on the Wednesday evening Weekend Preview routine.',
         '\nReply directly to log a ride, update your weight, or adjust next week.',
@@ -272,7 +271,7 @@ export async function runHourlyDailyLoop(supabase: SupabaseClient, now = new Dat
         to: rider.email,
         subject: `[${BRAND.name}] Your Weekly Cycling Insights (${clock.isoDate})`,
         text,
-        html: `<p><strong>Week in review:</strong> ${weekActs.length} rides · ${formatDurationHuman(totalSec)} · ${formatDistance(totalDist, rider.unit_system)}</p><p><img src="${chartUrl}" alt="Weekly Ride Duration" width="600" style="max-width:100%;border-radius:10px" /></p><p><a href="${appBaseUrl()}/insights">Open interactive insights →</a></p><p style="color:#334155;font-size:14px"><strong>Weekend ride options:</strong> ask Pedal Crew in chat to &ldquo;suggest three plans for this weekend&rdquo; anytime, or turn on the Wednesday evening Weekend Preview routine.</p><p style="color:#64748b;font-size:13px">Reply directly to this email to log a ride or adjust next week.</p>`,
+        html: `<p><strong>Week in review:</strong> ${weekActs.length} rides · ${formatDurationHuman(totalSec)} · ${formatDistance(totalDist, rider.unit_system)}</p><p><img src="${chartUrl}" alt="Weekly Ride Duration" width="600" style="max-width:100%;border-radius:10px" /></p><p style="color:#334155;font-size:14px">Ask Pedal Crew in chat anytime for progress charts, trends, or questions about your rides.</p><p style="color:#334155;font-size:14px"><strong>Weekend ride options:</strong> ask Pedal Crew in chat to &ldquo;suggest three plans for this weekend&rdquo; anytime, or turn on the Wednesday evening Weekend Preview routine.</p><p style="color:#64748b;font-size:13px">Reply directly to this email to log a ride or adjust next week.</p>`,
         kind: 'weekly_insight',
         idempotencyKey: `weekly/${rider.user_id}/${clock.isoDate}`,
       });

@@ -37,7 +37,6 @@ import type { RideAccountCapability, RideAccountServiceStatus, RideAccountStatus
 import type { PreRideBrief } from '@pedalcrew/coach-core';
 import { buildPreRideBriefEmail } from '../dailyLoop/preRideEmail';
 import { sendGuardedEmail } from '../dailyLoop/resend';
-import { appBaseUrl } from './config';
 import {
   buildObservationDedupeKey,
   DEFAULT_SOURCE_PRIORITIES,
@@ -1069,7 +1068,7 @@ export function createSupabaseStore(
       if (!to) return { sent: false, to: null, skippedReason: 'no_email_on_account' };
       const bucket10m = Math.floor(Date.now() / 600_000);
       const idempotencyKey = `pre-ride-ondemand/${userId}/${brief.date}/${bucket10m}`;
-      const email = buildPreRideBriefEmail(brief, { settingsUrl: `${appBaseUrl()}/settings` });
+      const email = buildPreRideBriefEmail(brief);
       const client = supabase;
       const res = await sendGuardedEmail({
         supabase: client,

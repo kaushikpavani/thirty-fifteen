@@ -1,6 +1,8 @@
+import js from '@eslint/js';
+import tsPlugin from '@typescript-eslint/eslint-plugin';
 import tsParser from '@typescript-eslint/parser';
 
-const nextStubPlugin = {
+const nextCompatPlugin = {
   rules: {
     'no-img-element': { create: () => ({}) },
   },
@@ -10,10 +12,15 @@ export default [
   {
     ignores: ['.next/**', 'node_modules/**'],
   },
+  js.configs.recommended,
   {
     files: ['**/*.{ts,tsx}'],
     plugins: {
-      '@next/next': nextStubPlugin,
+      '@typescript-eslint': tsPlugin,
+      '@next/next': nextCompatPlugin,
+    },
+    linterOptions: {
+      reportUnusedDisableDirectives: 'off',
     },
     languageOptions: {
       parser: tsParser,
@@ -23,7 +30,19 @@ export default [
         ecmaFeatures: { jsx: true },
       },
     },
-    rules: {},
+    rules: {
+      ...tsPlugin.configs.recommended.rules,
+      'no-undef': 'off',
+      '@typescript-eslint/no-unused-vars': [
+        'error',
+        { argsIgnorePattern: '^_', varsIgnorePattern: '^_', caughtErrorsIgnorePattern: '^_' },
+      ],
+      '@typescript-eslint/no-explicit-any': 'error',
+      'eqeqeq': ['error', 'smart'],
+      'no-var': 'error',
+      'prefer-const': 'error',
+      'no-empty': ['error', { allowEmptyCatch: true }],
+    },
   },
   {
     files: ['**/*.{js,mjs,cjs}'],
@@ -31,6 +50,11 @@ export default [
       ecmaVersion: 'latest',
       sourceType: 'module',
     },
-    rules: {},
+    rules: {
+      'no-undef': 'off',
+      'eqeqeq': ['error', 'smart'],
+      'no-var': 'error',
+      'prefer-const': 'error',
+    },
   },
 ];

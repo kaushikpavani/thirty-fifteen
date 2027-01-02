@@ -38,7 +38,7 @@ function fmtRouteStats(brief: PreRideBrief): { dist: string | null; elev: string
 
 export function buildPreRideBriefEmail(
   brief: PreRideBrief,
-  opts: { settingsUrl: string }
+  _opts?: Record<string, never>
 ): { subject: string; text: string; html: string } {
   const u = brief.unit_system;
   const stats = fmtRouteStats(brief);
@@ -52,7 +52,7 @@ export function buildPreRideBriefEmail(
     '',
     brief.route.gpx_download_url ? `Download GPX (for Garmin): ${brief.route.gpx_download_url}` : '',
     brief.ride.route_url ? `Route link: ${brief.ride.route_url}` : '',
-    `Manage email preferences or unsubscribe: ${opts.settingsUrl}`,
+    'Reply directly to this email with questions or to adjust your plan, or tell your chat coach "pause emails" anytime.',
   ]
     .filter(Boolean)
     .join('\n');
@@ -191,7 +191,7 @@ export function buildPreRideBriefEmail(
       </div>
 
       <p style="margin:18px 0 0;font-size:12px;color:#64748b;line-height:1.5;">
-        Reply directly to this email with questions or to adjust your plan. <a href="${esc(opts.settingsUrl)}" style="color:#94a3b8;">Email preferences &amp; unsubscribe</a>
+        Reply directly to this email with questions or to adjust your plan, or tell your chat coach &ldquo;pause emails&rdquo; anytime.
       </p>
     </div>
   </div>
@@ -204,7 +204,7 @@ export function buildPreRideBriefEmail(
 export function buildMorningWeatherUpdateEmail(
   brief: PreRideBrief,
   change: MorningWeatherChange,
-  opts: { settingsUrl: string }
+  _opts?: Record<string, never>
 ): { subject: string; text: string; html: string } {
   const subject = `[${BRAND.name}] Morning weather update: ${brief.ride.title}`;
   const text = [
@@ -212,7 +212,7 @@ export function buildMorningWeatherUpdateEmail(
     '',
     `Updated kit: ${brief.kit_advice.join(' ')}`,
     '',
-    `Manage email preferences: ${opts.settingsUrl}`,
+    'Reply to this email or tell your chat coach "pause emails" anytime.',
   ].join('\n');
 
   const html = `<!doctype html>
@@ -226,7 +226,7 @@ export function buildMorningWeatherUpdateEmail(
       <div style="margin-top:12px;padding:12px;background:#111923;border-radius:10px;font-size:13px;color:#cbd5e1;">
         <strong style="color:#f8fafc;">Updated kit:</strong> ${esc(brief.kit_advice.join(' '))}
       </div>
-      <p style="margin:14px 0 0;font-size:12px;color:#64748b;"><a href="${esc(opts.settingsUrl)}" style="color:#94a3b8;">Email preferences</a></p>
+      <p style="margin:14px 0 0;font-size:12px;color:#64748b;">Reply to this email or tell your chat coach &ldquo;pause emails&rdquo; anytime.</p>
     </div>
   </div>
 </body>

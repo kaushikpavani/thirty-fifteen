@@ -12,7 +12,6 @@
 
 import { parseEmailReply } from '@pedalcrew/ai';
 import { BRAND, riderLocalDate } from '@pedalcrew/coach-core';
-import { appBaseUrl } from '../mcp/config';
 import type { PedalCrewStore } from '../mcp/store';
 import {
   runAdjustPlan,
@@ -255,7 +254,7 @@ export async function processInboundReply(
   await deps.sendReplyEmail({
     to: ownerEmail,
     subject: reSubject,
-    text: confirmLines.join('\n\n') + `\n\n— ${BRAND.name} Coach (${appBaseUrl()}/insights)`,
+    text: confirmLines.join('\n\n') + `\n\n— ${BRAND.name} Coach`,
     inReplyTo: email.messageId,
     idempotencyKey: `email-reply/${email.emailId}`,
     kind: 'reply_confirmation',
