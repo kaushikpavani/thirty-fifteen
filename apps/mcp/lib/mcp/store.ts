@@ -12,6 +12,8 @@ import type {
   RiderProfile,
   TrainingPlan,
   AdherenceStatus,
+  RideRouteData,
+  WeatherSnapshot,
 } from '@pedalcrew/coach-core';
 import type { ExportBundleInput } from '../dataRights/exportZip';
 import type {
@@ -30,6 +32,7 @@ export interface DailyLoopPrefs {
   fallback_delay_min: number;
   weekly_email_enabled: boolean;
   weekly_digest_enabled: boolean;
+  pre_ride_email_enabled?: boolean;
   paused_until?: string | null;
   unanswered_nudges: number;
   last_brief_viewed_at?: string | null;
@@ -116,6 +119,21 @@ export interface PedalCrewStore {
   }): Promise<RiderClubMembershipRecord>;
   listRideOptionPicks(opts?: { fromDate?: string; limit?: number }): Promise<RideOptionPickRecord[]>;
   saveRideOptionPick(input: Omit<RideOptionPickRecord, 'id' | 'user_id' | 'picked_at'>): Promise<RideOptionPickRecord>;
+  updateRideOptionPickDetails(
+    pickId: string,
+    patch: {
+      title?: string;
+      start_time_local?: string | null;
+      start_location?: string | null;
+      distance_mi?: number | null;
+      elevation_ft?: number | null;
+      route_url?: string | null;
+      route_data?: RideRouteData | null;
+      day_before_brief_sent_at?: string | null;
+      morning_weather_snapshot?: WeatherSnapshot | null;
+      morning_update_sent_at?: string | null;
+    }
+  ): Promise<RideOptionPickRecord | null>;
   updateRideOptionPickAdherence(
     pickId: string,
     patch: {
@@ -476,6 +494,14 @@ export function createSupabaseStore(
             fuel_day_type: d.fuel_day_type,
             linked_event_id: d.linked_event_id ?? null,
             notes: d.notes ?? null,
+            prescription: d.prescription ?? null,
+            start_time_local: d.start_time_local ?? null,
+            start_location: d.start_location ?? null,
+            route_url: d.route_url ?? null,
+            route_data: d.route_data ?? null,
+            day_before_brief_sent_at: d.day_before_brief_sent_at ?? null,
+            morning_weather_snapshot: d.morning_weather_snapshot ?? null,
+            morning_update_sent_at: d.morning_update_sent_at ?? null,
           }))
         );
         if (insErr) throw new Error(insErr.message);
@@ -782,11 +808,26 @@ export function createSupabaseStore(
           plan_bundle_label: input.plan_bundle_label ?? null,
           event_id: input.event_id ?? null,
           prescription: input.prescription ?? null,
+          start_time_local: input.start_time_local ?? null,
+          start_location: input.start_location ?? null,
+          route_url: input.route_url ?? null,
+          route_data: input.route_data ?? null,
         })
         .select()
         .single();
       if (error) throw new Error(`ride_option_picks insert failed: ${error.message}`);
       return data as RideOptionPickRecord;
+    },
+    async updateRideOptionPickDetails(pickId, patch) {
+      const { data, error } = await supabase
+        .from('ride_option_picks')
+        .update(patch)
+        .eq('id', pickId)
+        .eq('user_id', userId)
+        .select('*')
+        .maybeSingle();
+      if (error) throw new Error(`ride_option_picks details update failed: ${error.message}`);
+      return (data as RideOptionPickRecord | null) ?? null;
     },
     async updateRideOptionPickAdherence(pickId, patch) {
       const { error } = await supabase
@@ -1191,6 +1232,12 @@ export function createMemoryStore(
       };
       rideOptionPicks.unshift(rec);
       return rec;
+    },
+    async updateRideOptionPickDetails(pickId, patch) {
+      const row = rideOptionPicks.find((r) => r.id === pickId);
+      if (!row) return null;
+      Object.assign(row, patch);
+      return row;
     },
     async updateRideOptionPickAdherence(pickId, patch) {
       const row = rideOptionPicks.find((r) => r.id === pickId);

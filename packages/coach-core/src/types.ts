@@ -205,7 +205,11 @@ export interface EventRecord {
   start_location?: string | null;
   source_url?: string | null;
   priority: EventPriority;
+  route_url?: string | null;
+  route_data?: RideRouteData | null;
   day_before_brief_sent_at?: string | null;
+  morning_weather_snapshot?: WeatherSnapshot | null;
+  morning_update_sent_at?: string | null;
   status: 'planned' | 'completed' | 'cancelled';
 }
 
@@ -285,6 +289,13 @@ export interface PlanDay {
   linked_event_id?: string | null;
   notes?: string | null;
   prescription?: RidePrescription | null;
+  start_time_local?: string | null;
+  start_location?: string | null;
+  route_url?: string | null;
+  route_data?: RideRouteData | null;
+  day_before_brief_sent_at?: string | null;
+  morning_weather_snapshot?: WeatherSnapshot | null;
+  morning_update_sent_at?: string | null;
 }
 
 export interface TrainingPlan {
@@ -319,4 +330,127 @@ export type NextAction =
       label: string;
     }
   | { type: 'save_route_to_strava_or_garmin'; url: string; route_title: string; plan_date?: string }
+  | { type: 'send_route_to_garmin'; gpx_url?: string | null; route_url?: string | null; route_title: string; plan_date?: string; label: string }
   | { type: 'chat_app_pull_rides'; provider: string; target_tool: 'log_activity'; batch_supported: boolean; deduped: boolean; label: string };
+
+export interface RoutePoint {
+  lat: number;
+  lon: number;
+  ele_m?: number | null;
+}
+
+export interface RefillStop {
+  name: string;
+  distance_mi?: number | null;
+  distance_km?: number | null;
+  notes?: string | null;
+}
+
+export interface RideRouteData {
+  lat?: number | null;
+  lon?: number | null;
+  points?: RoutePoint[] | null;
+  waypoints?: string[] | null;
+  where_it_goes?: string | null;
+  segments?: RouteSegment[] | null;
+  refill_stops?: RefillStop[] | null;
+  bearing_out_deg?: number | null;
+}
+
+export interface WeatherSnapshot {
+  temp_start_c: number;
+  wind_max_kmh: number;
+  precip_prob_max: number;
+  fetched_at: string;
+}
+
+export interface WeatherPointForecast {
+  label: 'Start' | 'Midpoint' | 'Finish';
+  time_local: string; // HH:MM
+  temp_c: number;
+  feels_like_c: number;
+  wind_speed_kmh: number;
+  wind_direction_deg: number;
+  wind_cardinal: string;
+  precip_prob_pct: number;
+}
+
+export interface RideWeatherWindow {
+  location_label: string;
+  date: string;
+  sunrise_local?: string | null; // HH:MM
+  sunset_local?: string | null; // HH:MM
+  start: WeatherPointForecast;
+  midpoint: WeatherPointForecast;
+  finish: WeatherPointForecast;
+  headwind_note?: string | null;
+}
+
+export interface MorningWeatherChange {
+  changed: boolean;
+  summary: string;
+  reasons: string[];
+}
+
+export interface PreRideBrief {
+  date: string;
+  unit_system: UnitSystem;
+  is_key_ride: boolean;
+  ride: {
+    title: string;
+    kind: RideOptionKind | 'event' | 'plan';
+    organizer?: string | null;
+    start_time_local?: string | null;
+    start_location?: string | null;
+    registration_url?: string | null;
+    route_url?: string | null;
+    source_url?: string | null;
+    workout_intent?: string | null;
+  };
+  route: {
+    distance_m?: number | null;
+    elevation_gain_m?: number | null;
+    expected_duration_min: number;
+    expected_speed_mps?: number | null;
+    key_climbs: Array<{
+      name: string;
+      marker_label?: string | null;
+      grade_label?: string | null;
+    }>;
+    refill_stops: Array<{
+      name: string;
+      marker_label?: string | null;
+      notes?: string | null;
+    }>;
+    where_it_goes?: string | null;
+    waypoints: string[];
+    missing_route_details: boolean;
+    has_map: boolean;
+    route_map_url?: string | null;
+    gpx_download_url?: string | null;
+    bearing_out_deg?: number | null;
+  };
+  prescription: RidePrescription | null;
+  weather: RideWeatherWindow | null;
+  kit_advice: string[];
+  night_before: {
+    dinner_carbs_cue: string;
+    hydration_cue: string;
+    sleep_target_local: string;
+  };
+  bike_check: string[];
+  morning: {
+    wake_time_local: string;
+    breakfast_time_local: string;
+    breakfast_examples: string;
+    leave_time_local?: string | null;
+  };
+  warm_up: string;
+  on_bike_fueling: {
+    carbs_g_hr: number;
+    fluid_ml_hr: number;
+    sodium_mg_hr?: number | null;
+    timing_cues: string;
+  };
+  morning_weather_change?: MorningWeatherChange | null;
+}

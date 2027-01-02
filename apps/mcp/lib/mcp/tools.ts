@@ -4,6 +4,8 @@ import {
   METERS_PER_MILE,
   buildFitFile,
   buildRidePrescription,
+  buildPreRideBriefSummaryText,
+  type PreRideBrief,
   type PaceGroup,
   type RecentAdherenceRecord,
   type RouteSegment,
@@ -52,6 +54,7 @@ import { isIntervalsOAuthConfigured } from '../ingest/intervalsOAuth';
 import { buildUserExportZip } from '../dataRights/exportZip';
 import { USER_OWNED_TABLES } from '../dataRights/userTables';
 import { appBaseUrl } from './config';
+import { buildLivePreRideBrief, type RideDetailPatchInput } from './preRideBriefService';
 import type { PedalCrewStore } from './store';
 import { MCP_APP_VIEWS, type McpViewSlug } from './views';
 import {
@@ -179,6 +182,20 @@ function buildModelStructuredContent(
         ...(sc.recommended_routine ? { recommended_routine: sc.recommended_routine } : {}),
         ...(sc.evening_ride_check_routine ? { evening_ride_check_routine: sc.evening_ride_check_routine } : {}),
         ...(sc.recommended_routines ? { recommended_routines: sc.recommended_routines } : {}),
+      };
+    case 'ride-brief':
+      return {
+        status: 'shown',
+        view: 'ride_brief',
+        ...(sc.date ? { date: sc.date } : {}),
+        ...(sc.is_key_ride !== undefined ? { is_key_ride: sc.is_key_ride } : {}),
+        ...(sc.missing_route_details !== undefined ? { missing_route_details: sc.missing_route_details } : {}),
+        ...(sc.morning_update_needed !== undefined ? { morning_update_needed: sc.morning_update_needed } : {}),
+        ...(sc.morning_weather_change ? { morning_weather_change: sc.morning_weather_change } : {}),
+        ...(sc.gpx_download_url ? { gpx_download_url: sc.gpx_download_url } : {}),
+        ...(sc.route_url ? { route_url: sc.route_url } : {}),
+        ...(sc.summary ? { summary: sc.summary } : {}),
+        ...withActions,
       };
     case 'today-brief':
       return {
@@ -762,18 +779,18 @@ export function buildOnboardingSet1(
 
 export function buildEveningRideCheckRoutine(
   timezone = 'America/Los_Angeles',
-  checkTimeLocal = '20:00',
+  checkTimeLocal = '18:00',
   providerLabel = 'Strava (or Garmin Connect as fallback)'
 ) {
   return {
     id: 'evening_ride_check',
-    title: 'Evening ride check',
+    title: 'Evening ride check & pre-ride brief',
     requires_rider_ok: true,
     schedule: `Daily at ${checkTimeLocal} (${timezone})`,
     time_local: checkTimeLocal,
     timezone,
     prompt:
-      `Every evening at ${checkTimeLocal} (${timezone}): (1) Call Pedal Crew get_sync_status to get the date range since my last sync and a 1-hour signed activity_upload_url. (2) Open ${providerLabel} in my logged-in browser and check for any rides in that date range. (3) Main path: for each new ride (or any ride logged earlier without a file), download the original file — on Strava use strava.com/activities/<id>/export_original (or the activity menu "..." → "Export Original"); on Garmin Connect use the gear icon → "Export File" — and upload it by POSTing the file to activity_upload_url (or passing file_base64 to log_activity). Pedal Crew saves the raw file and full per-second streams (power, HR, cadence, speed, elevation, GPS) and computes NP, IF, TSS, power curve, and HR zones automatically. (4) Fallback only if original-file export isn’t available: read all stats from both the Strava Overview and Analysis tabs — including avg/max HR, avg power, weighted/normalized power, max power, cadence, calories, elevation gain, moving time, distance, and start time (power and HR from my devices are real data and must be included, never left out) — and call log_activity. (5) If there are no new rides, call get_sync_status({ mark_checked: true, source: "strava" }) and skip quietly without messaging me. (6) If new rides were logged, message me a short post-ride note using the summary from Pedal Crew (what the ride did for my goal, plus fueling and recovery). Only mention metrics that exist; never comment on missing sensors or say you checked for heart rate or power. If sign-in fails or needs approval, skip syncing and note it in one short line.`,
+      `Every evening at ${checkTimeLocal} (${timezone}): (1) Call Pedal Crew get_sync_status to get the date range since my last sync and a 1-hour signed activity_upload_url. (2) Open ${providerLabel} in my logged-in browser and check for any rides in that date range. (3) Main path: for each new ride (or any ride logged earlier without a file), download the original file — on Strava use strava.com/activities/<id>/export_original (or the activity menu "..." → "Export Original"); on Garmin Connect use the gear icon → "Export File" — and upload it by POSTing the file to activity_upload_url (or passing file_base64 to log_activity). Pedal Crew saves the raw file and full per-second streams (power, HR, cadence, speed, elevation, GPS) and computes NP, IF, TSS, power curve, and HR zones automatically. (4) Fallback only if original-file export isn’t available: read all stats from both the Strava Overview and Analysis tabs — including avg/max HR, avg power, weighted/normalized power, max power, cadence, calories, elevation gain, moving time, distance, and start time (power and HR from my devices are real data and must be included, never left out) — and call log_activity. (5) If there are no new rides, call get_sync_status({ mark_checked: true, source: "strava" }) and skip quietly without messaging me. (6) If new rides were logged, message me a short post-ride note using the summary from Pedal Crew (what the ride did for my goal, plus fueling and recovery). Only mention metrics that exist; never comment on missing sensors or say you checked for heart rate or power. If sign-in fails or needs approval, skip syncing and note it in one short line. (7) Pre-ride briefing: call Pedal Crew get_ride_brief for tomorrow. If is_key_ride is true (any long, event, organized/club, or picked ride), first ensure distance, climbing, start time/place, and the route link/GPX are saved (if missing_route_details is true, fetch them from the event/club page and call update_ride_details), then message me the pre-ride briefing in plain text (distance, climbing, expected duration, where it goes, start time/place, weather, pace group/zones, kit, bike check, fueling, and offer to send the route to Garmin — when asked, import Pedal Crew’s signed GPX into Garmin Connect → Courses yourself in your own browser [fallback: RideWithGPS/Strava route save], ask for a one-time secure sign-in if needed, never tell the rider to tap it themselves, and confirm “It’ll appear on your device at next sync”). On the morning of a key ride (~90 min before rollout), call get_ride_brief({ date: today, check_morning_update: true }) and message me ONLY if morning_update_needed is true.`,
     on_signin_failure: 'Skip syncing and mention in one short line that Strava/Garmin sign-in needs attention.',
     skip_if_no_new_rides: true,
   };
@@ -801,7 +818,7 @@ export function buildRecommendedRoutines(
 ) {
   return [
     buildRecommendedRoutine(timezone, briefTimeLocal, providerLabel),
-    buildEveningRideCheckRoutine(timezone, '20:00', providerLabel),
+    buildEveningRideCheckRoutine(timezone, '18:00', providerLabel),
     buildWeekendPreviewRoutine(timezone, city),
   ];
 }
@@ -2177,6 +2194,10 @@ export async function runPickRideOption(
       plan_bundle_label: input.plan_bundle_label ?? null,
       event_id: eventId,
       prescription,
+      start_time_local: leg.start_time ?? null,
+      start_location: leg.start_location ?? null,
+      route_url: leg.route_url ?? null,
+      route_data: leg.segments && leg.segments.length > 0 ? { segments: leg.segments } : null,
     });
     savedPicks.push(pick);
     nextMixPrefs = bumpMixPrefs(nextMixPrefs, leg.option_kind);
@@ -3574,6 +3595,7 @@ export async function runSetPreferences(
     email_fallback_enabled?: boolean;
     weekly_email_enabled?: boolean;
     weekly_digest_enabled?: boolean;
+    pre_ride_email_enabled?: boolean;
     paused_until?: string | null;
     client_id?: string;
   }
@@ -3594,6 +3616,7 @@ export async function runSetPreferences(
     ...(input.email_fallback_enabled !== undefined ? { email_fallback_enabled: input.email_fallback_enabled } : {}),
     ...(input.weekly_email_enabled !== undefined ? { weekly_email_enabled: input.weekly_email_enabled } : {}),
     ...(input.weekly_digest_enabled !== undefined ? { weekly_digest_enabled: input.weekly_digest_enabled } : {}),
+    ...(input.pre_ride_email_enabled !== undefined ? { pre_ride_email_enabled: input.pre_ride_email_enabled } : {}),
     ...(input.paused_until !== undefined ? { paused_until: input.paused_until } : {}),
   });
 
@@ -3972,4 +3995,63 @@ export async function runDeleteMyData(store: PedalCrewStore, input: { confirm: b
     text: res.phone_note,
     structuredContent: res,
   };
+}
+
+// 20. get_ride_brief
+export async function runGetRideBrief(
+  store: PedalCrewStore,
+  input: RideDetailPatchInput = {}
+): Promise<ToolOutput> {
+  const { brief } = await buildLivePreRideBrief(store, input);
+  const summary = buildPreRideBriefSummaryText(brief);
+
+  const missingNote = brief.route.missing_route_details
+    ? ' [Action needed before briefing: distance/route is missing — fetch distance, climbing, and RideWithGPS/Strava route link from the event page and call update_ride_details.]'
+    : '';
+
+  const morningNeeded = Boolean(brief.morning_weather_change?.changed);
+  const text = input.check_morning_update
+    ? morningNeeded
+      ? `If the Pedal Crew card rendered above, don't restate it. If no card is visible (e.g. scheduled task), summarize this for the rider: ${brief.morning_weather_change!.summary} | Updated kit: ${brief.kit_advice.join(' ')}`
+      : `No morning weather update needed for ${brief.ride.title} (${brief.date}) — forecast is steady since last night. Stay quiet.`
+    : `If the Pedal Crew card rendered above, don't restate it. If no card is visible (e.g. scheduled task), summarize this for the rider: ${summary}${missingNote}${brief.route.gpx_download_url || brief.ride.route_url ? ' [Garmin route push rule: ' + "Do this yourself in your own browser — NEVER tell the rider to tap \"Send to Garmin\" themselves. Preferred path: download Pedal Crew’s signed GPX (gpx_download_url) and import it into Garmin Connect → Courses (connect.garmin.com/modern/courses), which only needs the rider’s Garmin Connect login. Fallback if no GPX is available: open the RideWithGPS/Strava route_url and save/send it to Garmin in your own browser. If you aren’t signed in yet, ask the rider for a one-time sign-in through your secure login flow and remember it. Once saved, confirm: \"Saved to Garmin Connect Courses — it’ll appear on your device at next sync.\"" + ']' : ''}`;
+
+  const nextActions: NextAction[] = [];
+  if (brief.route.gpx_download_url || brief.ride.route_url) {
+    nextActions.push({
+      type: 'send_route_to_garmin',
+      gpx_url: brief.route.gpx_download_url ?? null,
+      route_url: brief.ride.route_url ?? null,
+      route_title: brief.ride.title,
+      plan_date: brief.date,
+      label: 'Send route to my Garmin',
+    });
+  }
+
+  return {
+    view: 'ride-brief',
+    text,
+    cardText: text,
+    structuredContent: {
+      date: brief.date,
+      is_key_ride: brief.is_key_ride,
+      missing_route_details: brief.route.missing_route_details,
+      morning_update_needed: morningNeeded,
+      morning_weather_change: brief.morning_weather_change ?? null,
+      gpx_download_url: brief.route.gpx_download_url ?? null,
+      route_url: brief.ride.route_url ?? null,
+      summary,
+      brief,
+      next_actions: nextActions,
+    },
+    next_actions: nextActions,
+  };
+}
+
+// 21. update_ride_details
+export async function runUpdateRideDetails(
+  store: PedalCrewStore,
+  input: RideDetailPatchInput & { date: string }
+): Promise<ToolOutput> {
+  return runGetRideBrief(store, { ...input, persist_details: true });
 }

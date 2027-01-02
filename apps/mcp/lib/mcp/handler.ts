@@ -19,6 +19,8 @@ import {
   runGetRideOptions,
   runShowRideOptions,
   runPickRideOption,
+  runGetRideBrief,
+  runUpdateRideDetails,
   runAddClub,
   runGetOnboarding,
   runGetPlan,
@@ -825,6 +827,88 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
     },
     async (args) => formatToolResult(await runAddClub(getStore(), args))
   );
+
+  const RoutePointSchema = z.object({
+    lat: z.number().min(-90).max(90),
+    lon: z.number().min(-180).max(180),
+    ele_m: z.number().optional(),
+  });
+
+  const RefillStopSchema = z.object({
+    name: z.string().min(1).max(120),
+    distance_mi: z.number().min(0).max(500).optional(),
+    distance_km: z.number().min(0).max(800).optional(),
+    notes: z.string().max(240).optional(),
+  });
+
+  // 20. get_ride_brief
+  registerPedalCrewTool(
+    server,
+    'get_ride_brief',
+    {
+      title: 'Pre-Ride Briefing',
+      description:
+        'Build a complete pre-ride briefing card and model-readable summary for an upcoming ride (defaults to tomorrow or the next key ride): distance, climbing, expected duration, plain-English "where it goes", static route map, Garmin GPX download, Open-Meteo start/midpoint/finish weather (with headwind/tailwind advice), ride prescription, kit, night-before prep, bike check, morning timeline, warm-up, and on-bike fueling. If missing_route_details is true, fetch distance, climbing, and RideWithGPS/Strava route link from the event page and call update_ride_details before briefing. Set check_morning_update=true ~90 min before rollout to check for material weather shifts (quiet if unchanged). When the rider asks to send a route to Garmin: Do this yourself in your own browser — NEVER tell the rider to tap "Send to Garmin" themselves. Preferred path: download Pedal Crew’s signed GPX (gpx_download_url) and import it into Garmin Connect → Courses (connect.garmin.com/modern/courses), which only needs the rider’s Garmin Connect login. Fallback if no GPX is available: open the RideWithGPS/Strava route_url and save/send it to Garmin in your own browser. If you aren’t signed in yet, ask the rider for a one-time sign-in through your secure login flow and remember it. Once saved, confirm: "Saved to Garmin Connect Courses — it’ll appear on your device at next sync." ' + CARD_TOOL_RULE,
+      inputSchema: {
+        date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('Target ride date YYYY-MM-DD (defaults to tomorrow / next key ride).'),
+        title: z.string().max(140).optional(),
+        start_time: z.string().max(20).optional().describe('Local rollout time, e.g. "08:30" or "10:00".'),
+        start_location: z.string().max(200).optional().describe('Meeting place / start park.'),
+        distance_mi: z.number().min(0).max(500).optional(),
+        distance_km: z.number().min(0).max(800).optional(),
+        elevation_ft: z.number().min(0).max(50000).optional(),
+        elevation_m: z.number().min(0).max(15000).optional(),
+        route_url: z.string().url().optional().describe('RideWithGPS / Strava / club route URL.'),
+        lat: z.number().min(-90).max(90).optional(),
+        lon: z.number().min(-180).max(180).optional(),
+        route_points: z.array(RoutePointSchema).max(500).optional(),
+        gpx_base64: z.string().max(4_000_000).optional().describe('Optional base64-encoded GPX route file.'),
+        gpx_xml: z.string().max(4_000_000).optional(),
+        waypoints: z.array(z.string().max(80)).max(12).optional().describe('Ordered town/road/landmark names for "where it goes".'),
+        where_it_goes: z.string().max(300).optional(),
+        segments: z.array(RouteSegmentSchema).max(10).optional(),
+        refill_stops: z.array(RefillStopSchema).max(10).optional(),
+        pace_groups: z.array(PaceGroupSchema).max(12).optional(),
+        check_morning_update: z.boolean().optional().describe('Set true ~90 min before rollout to check for material weather changes since last night.'),
+      },
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    },
+    async (args) => formatToolResult(await runGetRideBrief(getStore(), args))
+  );
+
+  // 21. update_ride_details
+  registerPedalCrewTool(
+    server,
+    'update_ride_details',
+    {
+      title: 'Update Ride Details & Route',
+      description:
+        'Attach or update start time, meeting place, distance, climbing, RideWithGPS/Strava route URL, GPX file, lat/lon points, plain-English waypoints ("where it goes"), climbs, or refill stops on an upcoming picked ride, event, or plan day, and return the refreshed Pre-Ride Briefing card with a signed Garmin GPX link. When asked to push the route to Garmin: Do this yourself in your own browser — NEVER tell the rider to tap "Send to Garmin" themselves. Preferred path: download Pedal Crew’s signed GPX (gpx_download_url) and import it into Garmin Connect → Courses (connect.garmin.com/modern/courses), which only needs the rider’s Garmin Connect login. Fallback if no GPX is available: open the RideWithGPS/Strava route_url and save/send it to Garmin in your own browser. If you aren’t signed in yet, ask the rider for a one-time sign-in through your secure login flow and remember it. Once saved, confirm: "Saved to Garmin Connect Courses — it’ll appear on your device at next sync." ' + CARD_TOOL_RULE,
+      inputSchema: {
+        date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe('Ride date YYYY-MM-DD.'),
+        title: z.string().max(140).optional(),
+        start_time: z.string().max(20).optional(),
+        start_location: z.string().max(200).optional(),
+        distance_mi: z.number().min(0).max(500).optional(),
+        distance_km: z.number().min(0).max(800).optional(),
+        elevation_ft: z.number().min(0).max(50000).optional(),
+        elevation_m: z.number().min(0).max(15000).optional(),
+        route_url: z.string().url().optional(),
+        lat: z.number().min(-90).max(90).optional(),
+        lon: z.number().min(-180).max(180).optional(),
+        route_points: z.array(RoutePointSchema).max(500).optional(),
+        gpx_base64: z.string().max(4_000_000).optional(),
+        gpx_xml: z.string().max(4_000_000).optional(),
+        waypoints: z.array(z.string().max(80)).max(12).optional(),
+        where_it_goes: z.string().max(300).optional(),
+        segments: z.array(RouteSegmentSchema).max(10).optional(),
+        refill_stops: z.array(RefillStopSchema).max(10).optional(),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    async (args) => formatToolResult(await runUpdateRideDetails(getStore(), args))
+  );
+
 }
 
 const PEDAL_CREW_INSTRUCTIONS = [

@@ -2,34 +2,38 @@
  * Hourly proactive loop runner (called by GitHub Actions cron -> GET /api/cron/daily-loop):
  * 1. Morning daily brief email fallback (only if not viewed in chat within fallback_delay_min,
  *    not paused, and unanswered_nudges < 3).
- * 2. Day-before event brief (18-24h before any planned event, with Open-Meteo city weather + personal fueling).
+ * 2. Day-before pre-ride briefing rich HTML email (~18:00 local for tomorrow's key rides:
+ *    picked options, planned events, or long/event plan days) + morning-of weather delta alert
+ *    (~90 min before rollout, quiet unless rain/wind/temp shifted materially).
  * 3. Sunday 18:00 local weekly insight email (with signed PNG trend chart + /insights link + cycling digest).
  */
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   BRAND,
-  computeEventFueling,
   formatDistance,
   formatDurationHuman,
   generateWeeklyPlan,
   getDayTypeFuelCue,
   isoWeekStart,
   loadMethodLabel,
+  parseClockMinutes,
   type ActivityRecord,
-  type EventRecord,
   type RiderProfile,
 } from '@pedalcrew/coach-core';
 import { appBaseUrl } from '../mcp/config';
+import { buildLivePreRideBrief } from '../mcp/preRideBriefService';
+import { createSupabaseStore } from '../mcp/store';
 import { signChartToken } from './charts';
 import { getWeeklyCyclingDigest } from './digest';
+import { buildMorningWeatherUpdateEmail, buildPreRideBriefEmail } from './preRideEmail';
 import { sendGuardedEmail } from './resend';
-import { fetchCityForecast } from './weather';
 
 export interface DailyLoopRunSummary {
   checked_riders: number;
   morning_fallbacks_sent: number;
   event_briefs_sent: number;
+  morning_weather_updates_sent: number;
   weekly_insights_sent: number;
   skipped: number;
 }
@@ -69,12 +73,14 @@ export async function runHourlyDailyLoop(supabase: SupabaseClient, now = new Dat
     checked_riders: 0,
     morning_fallbacks_sent: 0,
     event_briefs_sent: 0,
+    morning_weather_updates_sent: 0,
     weekly_insights_sent: 0,
     skipped: 0,
   };
 
   const { data: profiles } = await supabase.from('rider_profiles').select('*').not('email', 'is', null);
   const riders = (profiles ?? []) as RiderProfile[];
+  const settingsUrl = `${appBaseUrl()}/settings`;
 
   for (const rider of riders) {
     if (!rider.email) continue;
@@ -135,48 +141,89 @@ export async function runHourlyDailyLoop(supabase: SupabaseClient, now = new Dat
       }
     }
 
-    // 2. Day-before event brief (tomorrow's planned events)
-    const tomorrow = new Date(`${clock.isoDate}T00:00:00Z`);
-    tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
-    const tomorrowIso = tomorrow.toISOString().slice(0, 10);
+    // 2. Day-before Pre-Ride Briefing rich HTML email (~18:00 local for tomorrow's key rides)
+    if (prefs?.pre_ride_email_enabled !== false && clock.hour === 18) {
+      const tomorrow = new Date(`${clock.isoDate}T00:00:00Z`);
+      tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+      const tomorrowIso = tomorrow.toISOString().slice(0, 10);
 
-    const { data: evRows } = await supabase
-      .from('events')
-      .select('*')
-      .eq('user_id', rider.user_id)
-      .eq('event_date', tomorrowIso)
-      .eq('status', 'planned')
-      .is('day_before_brief_sent_at', null);
+      const store = createSupabaseStore(supabase, rider.user_id, rider.email);
+      const { brief, weatherSnapshot, pickId, eventId } = await buildLivePreRideBrief(store, { date: tomorrowIso });
 
-    for (const ev of (evRows ?? []) as EventRecord[]) {
-      const estHrs = ev.distance_m ? Math.max(1.5, ev.distance_m / 24000) : 3;
-      const fueling = computeEventFueling(rider.weight_kg, estHrs);
-      const wx = rider.city ? await fetchCityForecast(rider.city, tomorrowIso) : null;
-      const wxLine = wx
-        ? `Forecast for ${wx.city}: ${Math.round(wx.temp_min_c)}–${Math.round(wx.temp_max_c)}°C, rain ${wx.precip_prob_max}%, wind up to ${Math.round(wx.wind_max_kmh)} km/h.`
-        : 'Check local morning weather before rollout.';
+      if (brief.is_key_ride) {
+        const email = buildPreRideBriefEmail(brief, { settingsUrl });
+        const res = await sendGuardedEmail({
+          supabase,
+          userId: rider.user_id,
+          to: rider.email,
+          subject: email.subject,
+          text: email.text,
+          html: email.html,
+          kind: 'event_brief',
+          idempotencyKey: `pre-ride-brief/${rider.user_id}/${tomorrowIso}`,
+        });
 
-      const res = await sendGuardedEmail({
-        supabase,
-        userId: rider.user_id,
-        to: rider.email,
-        subject: `[${BRAND.name}] Tomorrow: ${ev.title}`,
-        text: [
-          `You're set for ${ev.title} tomorrow (${tomorrowIso})${ev.start_time_local ? ` at ${ev.start_time_local}` : ''}.`,
-          wxLine,
-          `Tonight: ${fueling.night_before_cue}`,
-          `Morning: ${fueling.morning_cue}`,
-          `On the bike: ~${fueling.on_bike_carbs_g_hr} g carbs/hr (~${fueling.total_carbs_g} g total) and ~${fueling.fluid_ml_hr} ml/hr fluids.`,
-        ].join('\n\n'),
-        kind: 'event_brief',
-        idempotencyKey: `event-brief/${ev.id}`,
+        if (res.sent) {
+          summary.event_briefs_sent++;
+          const sentIso = now.toISOString();
+          if (pickId) {
+            await supabase
+              .from('ride_option_picks')
+              .update({
+                day_before_brief_sent_at: sentIso,
+                ...(weatherSnapshot ? { morning_weather_snapshot: weatherSnapshot } : {}),
+              })
+              .eq('id', pickId);
+          }
+          if (eventId) {
+            await supabase
+              .from('events')
+              .update({
+                day_before_brief_sent_at: sentIso,
+                ...(weatherSnapshot ? { morning_weather_snapshot: weatherSnapshot } : {}),
+              })
+              .eq('id', eventId);
+          }
+        }
+      }
+    }
+
+    // 2b. Morning-of weather change alert (~90 min before rollout, window 60-120 min, quiet unless material change)
+    if (prefs?.pre_ride_email_enabled !== false && clock.hour >= 4 && clock.hour <= 15) {
+      const store = createSupabaseStore(supabase, rider.user_id, rider.email);
+      const { brief, pickId, eventId } = await buildLivePreRideBrief(store, {
+        date: clock.isoDate,
+        check_morning_update: true,
       });
-      if (res.sent) {
-        summary.event_briefs_sent++;
-        await supabase
-          .from('events')
-          .update({ day_before_brief_sent_at: now.toISOString() })
-          .eq('id', ev.id);
+
+      const startMin = parseClockMinutes(brief.ride.start_time_local);
+      const nowMin = clock.hour * 60 + clock.minute;
+      const minsUntilStart = startMin != null ? startMin - nowMin : null;
+      const inWindow = minsUntilStart != null && minsUntilStart >= 60 && minsUntilStart <= 120;
+
+      if (brief.is_key_ride && inWindow && brief.morning_weather_change?.changed) {
+        const email = buildMorningWeatherUpdateEmail(brief, brief.morning_weather_change, { settingsUrl });
+        const res = await sendGuardedEmail({
+          supabase,
+          userId: rider.user_id,
+          to: rider.email,
+          subject: email.subject,
+          text: email.text,
+          html: email.html,
+          kind: 'event_brief',
+          idempotencyKey: `pre-ride-morning/${rider.user_id}/${clock.isoDate}`,
+        });
+
+        if (res.sent) {
+          summary.morning_weather_updates_sent++;
+          const sentIso = now.toISOString();
+          if (pickId) {
+            await supabase.from('ride_option_picks').update({ morning_update_sent_at: sentIso }).eq('id', pickId);
+          }
+          if (eventId) {
+            await supabase.from('events').update({ morning_update_sent_at: sentIso }).eq('id', eventId);
+          }
+        }
       }
     }
 

@@ -8,7 +8,9 @@ import type {
   AdherenceStatus,
   PaceGroup,
   RidePrescription,
+  RideRouteData,
   RouteSegment,
+  WeatherSnapshot,
 } from '@pedalcrew/coach-core';
 
 export const CLUB_STALE_DAYS = 30;
@@ -67,6 +69,13 @@ export interface RideOptionPickRecord {
   adherence_summary?: string | null;
   adherence_detail?: Record<string, unknown> | null;
   matched_activity_id?: string | null;
+  start_time_local?: string | null;
+  start_location?: string | null;
+  route_url?: string | null;
+  route_data?: RideRouteData | null;
+  day_before_brief_sent_at?: string | null;
+  morning_weather_snapshot?: WeatherSnapshot | null;
+  morning_update_sent_at?: string | null;
   picked_at?: string;
 }
 

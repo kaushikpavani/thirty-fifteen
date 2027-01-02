@@ -123,3 +123,12 @@ Full spec in [`docs/ux/ride-options.md`](./ride-options.md).
 - Connects upcoming plan workouts to strictly ride-type-filtered **organized rides**, **club group rides**, and **solo routes**.
 - Supports both **3-plan weekend comparison** (*“suggest three plans for this weekend”*) and **per-workout option lists** with one-tap **Pick this plan** / **Pick for plan**, **Register me**, and **Save to Strava / Garmin** actions.
 - Paired with the **Wednesday 18:00 Weekend preview** routine (plus a quiet Friday noon nudge only when nothing is picked yet), surfaced on the **All set** card and in `get_sync_status.recommended_routines`.
+
+---
+
+## 6. Pre-Ride Briefing Card (`ui://pedalcrew/ride-brief`)
+
+Full spec in [`docs/ux/pre-ride-brief.md`](./pre-ride-brief.md).
+- Triggered by `get_ride_brief({ date? })` (pull: *“How’s my tomorrow’s ride? How do I need to prep?”*) or `update_ride_details`.
+- Shows ride details (start time, meeting place), route stats + server-rendered static route map PNG (when route/lat-lon exists), key climbs & refill stops, 3-point Open-Meteo weather strip (start / midpoint / finish with wind & headwind/tailwind), existing ride prescription, kit advice, night-before prep, tailored bike check (only mentioning electronic shifting / power meter charging when the rider has them), morning timeline, warm-up, and on-bike fueling.
+- Paired with evening-before push via the folded **Evening ride check** routine (~18:00 local) and a rich HTML email from `/api/cron/daily-loop`, plus a quiet-by-default morning-of weather-change check (~90 min before rollout).

@@ -8,3 +8,4 @@ export * from './query';
 export * from './plan';
 export * from './prescription';
 export * from './goals';
+export * from './preRideBrief';

@@ -16,6 +16,7 @@ export const MCP_VIEW_SLUGS = [
   'preferences-saved',
   'local-rides',
   'ride-options',
+  'ride-brief',
   'export-ready',
   'delete-warning',
   'deleted',
@@ -115,6 +116,12 @@ export const MCP_APP_VIEWS: Record<McpViewSlug, McpViewDefinition> = {
     title: 'Ride Options',
     description: 'Plan-matched organized rides, club group rides, and solo routes strictly filtered to your bike type.',
   },
+  'ride-brief': {
+    slug: 'ride-brief',
+    uri: `${BRAND.uiScheme}/ride-brief`,
+    title: 'Pre-Ride Briefing',
+    description: 'Distance, where the route goes, static map, Garmin GPX action, start/mid/finish weather, prescription, kit, bike check, and fueling.',
+  },
   'export-ready': {
     slug: 'export-ready',
     uri: `${BRAND.uiScheme}/export-ready`,
@@ -143,7 +150,7 @@ export const MCP_APP_RESOURCE_META = {
     prefersBorder: false,
     csp: {
       connectDomains: ['https://heypedalcrew.com'] as string[],
-      resourceDomains: [] as string[],
+      resourceDomains: ['https://heypedalcrew.com'] as string[],
     },
   },
 };
@@ -157,6 +164,8 @@ export const MCP_TOOL_VIEWS = {
   show_ride_options: MCP_APP_VIEWS['ride-options'].uri,
   pick_ride_option: MCP_APP_VIEWS['week-plan'].uri,
   add_club: MCP_APP_VIEWS['ride-options'].uri,
+  get_ride_brief: MCP_APP_VIEWS['ride-brief'].uri,
+  update_ride_details: MCP_APP_VIEWS['ride-brief'].uri,
   get_today_brief: MCP_APP_VIEWS['today-brief'].uri,
   get_progress: MCP_APP_VIEWS['goal-dashboard'].uri,
   query_data: MCP_APP_VIEWS['metric-trends'].uri,
@@ -2651,6 +2660,114 @@ const CLIENT_SCRIPT = `
   }
 
 
+
+  function renderRideBrief(p) {
+    const b = p.brief || p;
+    const ride = b.ride || {};
+    const route = b.route || {};
+    const u = b.unit_system || 'imperial';
+    setPill(b.date || 'Pre-ride brief', 'accent');
+
+    const fmtT = (c) => u === 'metric' ? Math.round(c) + '°C' : Math.round((c * 9) / 5 + 32) + '°F';
+    const fmtW = (kmh) => u === 'metric' ? Math.round(kmh) + ' km/h' : Math.round(kmh / 1.609344) + ' mph';
+    const distLbl = route.distance_m
+      ? (u === 'metric' ? (route.distance_m / 1000).toFixed(1) + ' km' : (route.distance_m / 1609.344).toFixed(1) + ' mi')
+      : null;
+    const elevLbl = route.elevation_gain_m
+      ? (u === 'metric' ? '+' + Math.round(route.elevation_gain_m) + ' m' : '+' + Math.round(route.elevation_gain_m * 3.28084) + ' ft')
+      : null;
+    const durMin = route.expected_duration_min || 90;
+    const durLbl = Math.floor(durMin / 60) > 0 ? Math.floor(durMin / 60) + 'h ' + (durMin % 60) + 'm' : durMin + 'm';
+
+    const metaBits = [b.date, ride.start_time_local ? 'Rollout ' + ride.start_time_local : null, ride.start_location].filter(Boolean);
+
+    // Top-of-card Route & Where It Goes + Map + Send to Garmin
+    const routeActions = [];
+    if (route.gpx_download_url || ride.route_url) {
+      const garminBtn = h('button', { class: 'btn primary', type: 'button' }, 'Send route to my Garmin');
+      garminBtn.addEventListener('click', () => {
+        const src = route.gpx_download_url
+          ? 'Prefer importing this signed GPX (' + route.gpx_download_url + ') into Garmin Connect -> Courses (connect.garmin.com/modern/courses)' + (ride.route_url ? '; fallback: save ' + ride.route_url + ' in RideWithGPS/Strava' : '')
+          : 'Save ' + ride.route_url + ' in RideWithGPS/Strava so it syncs to Garmin';
+        sendUserMessage(
+          'Send "' + (ride.title || 'my ride') + '" to my Garmin yourself in your own browser (do not ask me to tap it myself). ' + src + '. If you need a one-time sign-in, ask me through your secure login flow and remember it. Confirm once saved ("It\u2019ll appear on your device at next sync").',
+          garminBtn
+        );
+      });
+      routeActions.push(garminBtn);
+    }
+    if (route.gpx_download_url) {
+      routeActions.push(h('a', { class: 'btn', href: route.gpx_download_url, target: '_blank', rel: 'noopener noreferrer' }, 'Download GPX'));
+    }
+
+    const wx = b.weather;
+    const wxNode = wx ? h('div', { class: 'tile' }, [
+      h('div', { class: 'stat-label' }, 'Weather · ' + (wx.location_label || '') + (wx.sunrise_local ? ' · ☀ ' + wx.sunrise_local + '–' + (wx.sunset_local || '') : '')),
+      h('div', { class: 'wx-strip' }, [wx.start, wx.midpoint, wx.finish].filter(Boolean).map((pt) =>
+        h('div', { class: 'wx-cell' }, [
+          h('div', { class: 'wx-lbl' }, pt.label + ' · ' + pt.time_local),
+          h('div', { class: 'wx-temp' }, fmtT(pt.temp_c)),
+          h('div', { class: 'wx-sub' }, 'Feels ' + fmtT(pt.feels_like_c)),
+          h('div', { class: 'wx-sub' }, fmtW(pt.wind_speed_kmh) + ' ' + pt.wind_cardinal + ' · ' + pt.precip_prob_pct + '% rain'),
+        ])
+      )),
+      wx.headwind_note ? h('p', { style: 'font-size:12.5px;color:#38bdf8;margin-top:8px;line-height:1.4;' }, wx.headwind_note) : null,
+    ]) : null;
+
+    const nb = b.night_before || {};
+    const morn = b.morning || {};
+    const fuel = b.on_bike_fueling || {};
+
+    return h('div', { class: 'stack' }, [
+      b.morning_weather_change && b.morning_weather_change.changed
+        ? h('div', { class: 'wx-alert' }, b.morning_weather_change.summary)
+        : null,
+      h('div', null, [
+        h('p', { class: 'kicker' }, ride.organizer ? 'Pre-ride brief · ' + ride.organizer : 'Pre-ride brief'),
+        h('h1', null, ride.title || 'Upcoming Ride'),
+        metaBits.length > 0 ? h('p', { class: 'muted', style: 'margin-top:3px;font-size:12.5px;' }, metaBits.join(' · ')) : null,
+      ]),
+      // TOP BLOCK: Distance, climbing, duration + Where it goes + Map + Send to Garmin
+      h('div', { class: 'tile accent' }, [
+        h('div', { class: 'stat-label' }, 'Route & where it goes'),
+        h('div', { style: 'font-size:15px;font-weight:700;color:var(--fg);margin-top:4px;' }, [distLbl, elevLbl, 'Est. ' + durLbl].filter(Boolean).join(' · ')),
+        route.where_it_goes ? h('p', { style: 'font-size:13px;color:var(--fg);margin-top:6px;line-height:1.4;' }, route.where_it_goes) : null,
+        route.key_climbs && route.key_climbs.length > 0
+          ? h('p', { class: 'muted', style: 'font-size:12px;margin-top:5px;' }, 'Climbs: ' + route.key_climbs.map((c) => [c.name, c.marker_label, c.grade_label].filter(Boolean).join(' ')).join(' · '))
+          : null,
+        route.refill_stops && route.refill_stops.length > 0
+          ? h('p', { class: 'muted', style: 'font-size:12px;margin-top:3px;' }, 'Regroup / refill: ' + route.refill_stops.map((r) => [r.name, r.marker_label].filter(Boolean).join(' ')).join(' · '))
+          : null,
+        route.route_map_url ? h('img', { class: 'route-map-img', src: route.route_map_url, alt: 'Route map' }) : null,
+        routeActions.length > 0 ? h('div', { class: 'actions', style: 'margin-top:10px;' }, routeActions) : null,
+      ]),
+      b.prescription ? renderPrescriptionBlock(b.prescription) : null,
+      wxNode,
+      b.kit_advice && b.kit_advice.length > 0 ? h('div', { class: 'tile' }, [
+        h('div', { class: 'stat-label' }, 'What to wear'),
+        h('ul', { class: 'brief-list' }, b.kit_advice.map((k) => h('li', null, '• ' + k))),
+      ]) : null,
+      h('div', { class: 'tile' }, [
+        h('div', { class: 'stat-label' }, 'Tonight & bike check'),
+        h('ul', { class: 'brief-list' }, [
+          nb.dinner_carbs_cue ? h('li', null, '• Dinner: ' + nb.dinner_carbs_cue) : null,
+          nb.hydration_cue ? h('li', null, '• Hydration: ' + nb.hydration_cue) : null,
+          nb.sleep_target_local ? h('li', null, '• Sleep by: ' + nb.sleep_target_local) : null,
+          ...(b.bike_check || []).map((item) => h('li', null, '☐ ' + item)),
+        ]),
+      ]),
+      h('div', { class: 'tile' }, [
+        h('div', { class: 'stat-label' }, 'Morning, warm-up & fueling'),
+        h('ul', { class: 'brief-list' }, [
+          h('li', null, '• Wake ' + (morn.wake_time_local || '—') + ' · Breakfast ' + (morn.breakfast_time_local || '—') + (morn.leave_time_local ? ' · Leave ' + morn.leave_time_local : '')),
+          morn.breakfast_examples ? h('li', null, '• Breakfast: ' + morn.breakfast_examples) : null,
+          b.warm_up ? h('li', null, '• Warm-up: ' + b.warm_up) : null,
+          fuel.carbs_g_hr ? h('li', null, '• On the bike: ~' + fuel.carbs_g_hr + ' g carbs/hr · ~' + fuel.fluid_ml_hr + ' ml/hr fluid' + (fuel.sodium_mg_hr ? ' · ~' + fuel.sodium_mg_hr + ' mg sodium/hr' : '') + '. ' + (fuel.timing_cues || '')) : null,
+        ]),
+      ]),
+    ]);
+  }
+
   function renderRideOptions(p) {
     const state = p.state || 'search_brief';
     const rideTypeLabel = (rt) => {
@@ -3038,6 +3155,7 @@ const CLIENT_SCRIPT = `
     'preferences-saved': renderPreferencesSaved,
     'local-rides': renderLocalRides,
     'ride-options': renderRideOptions,
+    'ride-brief': renderRideBrief,
     'export-ready': renderExportReady,
     'delete-warning': renderDeleteWarning,
     deleted: renderDeleted,
@@ -3287,6 +3405,17 @@ export function renderMcpViewHtml(slug: McpViewSlug): string {
     color: var(--muted);
     line-height: 1.4;
   }
+
+  .wx-strip { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
+  .wx-cell { background: rgba(255,255,255,0.035); border: 1px solid var(--border); border-radius: 10px; padding: 10px 8px; }
+  .wx-lbl { font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  .wx-temp { font-size: 18px; font-weight: 700; color: var(--fg); margin-top: 3px; }
+  .wx-sub { font-size: 11px; color: var(--muted); margin-top: 2px; line-height: 1.3; }
+  .route-map-img { width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--border); margin-top: 10px; display: block; }
+  .brief-list { margin: 6px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 5px; }
+  .brief-list li { font-size: 12.5px; color: var(--fg-2); line-height: 1.4; }
+  .wx-alert { padding: 10px 12px; border-radius: 10px; background: rgba(56,189,248,0.12); border: 1px solid rgba(56,189,248,0.35); color: #e0f2fe; font-size: 12.5px; line-height: 1.4; }
+
   .adherence-pill {
     margin-top: 6px;
     padding: 7px 10px;
