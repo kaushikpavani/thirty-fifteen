@@ -171,18 +171,18 @@ describe('Backend Data Rights, Provenance & RLS Coverage Guard', () => {
     expect(savedAct.actor).toBe('host_assistant');
     expect(savedAct.raw_payload).toEqual(rawStrava);
 
-    const rawWithings = { grpid: 42, weight_kg: 74.2, fat_pct: 16.5 };
+    const rawGarmin = { grpid: 42, weight_kg: 74.2, fat_pct: 16.5 };
     const measRes = await runLogMeasurement(store, {
       type_code: 'weight_kg',
       value: 74.2,
       unit: 'kg',
-      source: 'withings',
-      source_record_id: 'withings-42',
-      raw_payload: rawWithings,
+      source: 'garmin',
+      source_record_id: 'garmin-42',
+      raw_payload: rawGarmin,
     });
     const savedMeas = (measRes.structuredContent as { measurement: Record<string, unknown> }).measurement;
-    expect(savedMeas.source).toBe('withings');
-    expect(savedMeas.raw_payload).toEqual(rawWithings);
+    expect(savedMeas.source).toBe('garmin');
+    expect(savedMeas.raw_payload).toEqual(rawGarmin);
 
     const expRes = await runExportMyData(store);
     const counts = (expRes.structuredContent as { counts: Record<string, number> }).counts;

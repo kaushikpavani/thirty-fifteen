@@ -43,13 +43,21 @@ export interface UnitConversionRule {
   decimals?: number;
 }
 
+/** Legacy/alias observation type codes normalized at ingest before persistence. */
+export const CANONICAL_TYPE_ALIASES: Record<string, string> = {
+  weight_kg: 'weight',
+  resting_hr_bpm: 'resting_hr',
+  hrv_rmssd_ms: 'hrv_rmssd',
+  hrv_ms: 'hrv_rmssd',
+};
+
+export function canonicalizeTypeCode(raw: string): string {
+  const key = raw.trim().toLowerCase().replace(/[^a-z0-9_]/g, '_');
+  return CANONICAL_TYPE_ALIASES[key] ?? key;
+}
+
 export const UNIT_CONVERSIONS: Record<string, UnitConversionRule> = {
   weight: {
-    canonical_unit: 'kg',
-    units: { kg: { scale: 1 }, lb: { scale: 0.45359237 }, lbs: { scale: 0.45359237 }, g: { scale: 0.001 } },
-    decimals: 2,
-  },
-  weight_kg: {
     canonical_unit: 'kg',
     units: { kg: { scale: 1 }, lb: { scale: 0.45359237 }, lbs: { scale: 0.45359237 }, g: { scale: 0.001 } },
     decimals: 2,
@@ -69,22 +77,7 @@ export const UNIT_CONVERSIONS: Record<string, UnitConversionRule> = {
     units: { ms: { scale: 1 } },
     decimals: 1,
   },
-  hrv_rmssd_ms: {
-    canonical_unit: 'ms',
-    units: { ms: { scale: 1 } },
-    decimals: 1,
-  },
-  hrv_ms: {
-    canonical_unit: 'ms',
-    units: { ms: { scale: 1 } },
-    decimals: 1,
-  },
   resting_hr: {
-    canonical_unit: 'bpm',
-    units: { bpm: { scale: 1 } },
-    decimals: 1,
-  },
-  resting_hr_bpm: {
     canonical_unit: 'bpm',
     units: { bpm: { scale: 1 } },
     decimals: 1,
@@ -97,11 +90,6 @@ export const UNIT_CONVERSIONS: Record<string, UnitConversionRule> = {
   sleep_session: {
     canonical_unit: 'min',
     units: { min: { scale: 1 }, h: { scale: 60 }, hr: { scale: 60 }, s: { scale: 1 / 60 } },
-    decimals: 1,
-  },
-  glucose: {
-    canonical_unit: 'mg/dL',
-    units: { 'mg/dL': { scale: 1 }, 'mg/dl': { scale: 1 }, 'mmol/L': { scale: 18.0182 }, 'mmol/l': { scale: 18.0182 } },
     decimals: 1,
   },
   hydration_ml: {
@@ -137,26 +125,19 @@ export const UNIT_CONVERSIONS: Record<string, UnitConversionRule> = {
 };
 
 export const DEFAULT_SOURCE_PRIORITIES: Record<string, { source_order: string[]; overlap_window_minutes: number }> = {
-  hrv_rmssd: { source_order: ['whoop', 'oura', 'garmin', 'apple_health', 'intervals_icu', 'manual'], overlap_window_minutes: 720 },
-  hrv_rmssd_ms: { source_order: ['whoop', 'oura', 'garmin', 'apple_health', 'intervals_icu', 'manual'], overlap_window_minutes: 720 },
-  hrv_ms: { source_order: ['whoop', 'oura', 'garmin', 'apple_health', 'intervals_icu', 'manual'], overlap_window_minutes: 720 },
-  resting_hr: { source_order: ['whoop', 'oura', 'garmin', 'apple_health', 'intervals_icu', 'manual'], overlap_window_minutes: 720 },
-  resting_hr_bpm: { source_order: ['whoop', 'oura', 'garmin', 'apple_health', 'intervals_icu', 'manual'], overlap_window_minutes: 720 },
-  sleep_session: { source_order: ['whoop', 'oura', 'garmin', 'apple_health', 'intervals_icu', 'manual'], overlap_window_minutes: 720 },
-  sleep_hours: { source_order: ['whoop', 'oura', 'garmin', 'apple_health', 'intervals_icu', 'manual'], overlap_window_minutes: 720 },
-  sleep_score: { source_order: ['whoop', 'oura', 'garmin', 'apple_health', 'intervals_icu', 'manual'], overlap_window_minutes: 720 },
+  hrv_rmssd: { source_order: ['whoop', 'oura', 'garmin', 'apple_health', 'google_health_connect', 'intervals_icu', 'manual'], overlap_window_minutes: 720 },
+  resting_hr: { source_order: ['whoop', 'oura', 'garmin', 'apple_health', 'google_health_connect', 'intervals_icu', 'manual'], overlap_window_minutes: 720 },
+  sleep_session: { source_order: ['whoop', 'oura', 'garmin', 'apple_health', 'google_health_connect', 'intervals_icu', 'manual'], overlap_window_minutes: 720 },
+  sleep_hours: { source_order: ['whoop', 'oura', 'garmin', 'apple_health', 'google_health_connect', 'intervals_icu', 'manual'], overlap_window_minutes: 720 },
+  sleep_score: { source_order: ['whoop', 'oura', 'garmin', 'apple_health', 'google_health_connect', 'intervals_icu', 'manual'], overlap_window_minutes: 720 },
   recovery_score: { source_order: ['whoop', 'oura', 'garmin', 'intervals_icu', 'manual'], overlap_window_minutes: 720 },
   readiness_score: { source_order: ['oura', 'whoop', 'garmin', 'intervals_icu', 'manual'], overlap_window_minutes: 720 },
-  strain: { source_order: ['whoop', 'garmin', 'apple_health', 'manual'], overlap_window_minutes: 1440 },
-  dexa_scan: { source_order: ['dexa', 'dexa_upload', 'manual'], overlap_window_minutes: 1440 },
-  body_fat_pct: { source_order: ['dexa', 'dexa_upload', 'withings', 'garmin', 'apple_health', 'manual'], overlap_window_minutes: 1440 },
-  lean_mass: { source_order: ['dexa', 'dexa_upload', 'withings', 'garmin', 'apple_health', 'manual'], overlap_window_minutes: 1440 },
-  weight: { source_order: ['withings', 'dexa', 'dexa_upload', 'garmin', 'apple_health', 'manual'], overlap_window_minutes: 720 },
-  weight_kg: { source_order: ['withings', 'dexa', 'dexa_upload', 'garmin', 'apple_health', 'manual'], overlap_window_minutes: 720 },
-  glucose: { source_order: ['cgm', 'dexcom', 'libre', 'blood_lab', 'apple_health', 'manual'], overlap_window_minutes: 60 },
-  blood_panel: { source_order: ['blood_lab', 'manual'], overlap_window_minutes: 1440 },
-  steps: { source_order: ['garmin', 'apple_health', 'oura', 'whoop', 'manual'], overlap_window_minutes: 1440 },
-  vo2max: { source_order: ['garmin', 'apple_health', 'intervals_icu', 'manual'], overlap_window_minutes: 1440 },
+  strain: { source_order: ['whoop', 'garmin', 'apple_health', 'google_health_connect', 'manual'], overlap_window_minutes: 1440 },
+  body_fat_pct: { source_order: ['garmin', 'apple_health', 'google_health_connect', 'manual'], overlap_window_minutes: 1440 },
+  lean_mass: { source_order: ['garmin', 'apple_health', 'google_health_connect', 'manual'], overlap_window_minutes: 1440 },
+  weight: { source_order: ['garmin', 'apple_health', 'google_health_connect', 'intervals_icu', 'manual'], overlap_window_minutes: 720 },
+  steps: { source_order: ['garmin', 'apple_health', 'google_health_connect', 'oura', 'whoop', 'manual'], overlap_window_minutes: 1440 },
+  vo2max: { source_order: ['garmin', 'apple_health', 'google_health_connect', 'intervals_icu', 'manual'], overlap_window_minutes: 1440 },
   body_battery: { source_order: ['garmin', 'manual'], overlap_window_minutes: 720 },
   stress_avg: { source_order: ['garmin', 'oura', 'whoop', 'manual'], overlap_window_minutes: 1440 },
   training_readiness: { source_order: ['garmin', 'oura', 'whoop', 'manual'], overlap_window_minutes: 720 },
@@ -177,7 +158,7 @@ export function convertToCanonicalUnit(
   if (value == null || !Number.isFinite(value)) {
     return { value_num: null, unit: unit ?? null, original_value: null, original_unit: unit ?? null };
   }
-  const rule = UNIT_CONVERSIONS[typeCode];
+  const rule = UNIT_CONVERSIONS[canonicalizeTypeCode(typeCode)];
   if (!rule) {
     return { value_num: value, unit: unit ?? null, original_value: value, original_unit: unit ?? null };
   }

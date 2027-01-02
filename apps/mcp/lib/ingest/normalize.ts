@@ -47,7 +47,7 @@ export interface NormalizedActivityPayload {
 
 /**
  * Single normalization path for manual chat logs, email replies, 30/15 workouts,
- * Intervals.icu imports, and future Garmin / Withings / WHOOP / Oura webhooks.
+ * Intervals.icu imports, and Garmin / Apple Health / Google Health Connect / WHOOP / Oura feeds.
  */
 export function normalizeActivityIngest(
   raw: ActivityIngestRecord,

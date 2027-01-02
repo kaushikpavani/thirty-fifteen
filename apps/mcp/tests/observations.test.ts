@@ -65,39 +65,82 @@ describe('Observation Data Model, Adapters, Source Priorities & Derived Versioni
     expect(byType.get('strain')?.value_num).toBe(14.6);
   });
 
-  it('normalizes DEXA scan with regions, clinical confidence, and canonical scalar observations', () => {
+  it('normalizes Google Health Connect sleep session, resting HR, HRV, weight, steps, and records[]', () => {
     const items = normalizeObservationsForSource(
-      'dexa',
+      'google_health_connect',
       {
-        scan_id: 'dexa-2027-q1',
-        scan_date: '2027-01-01T18:00:00Z',
-        scanner: 'GE Lunar iDXA',
-        mass_unit: 'lb',
-        total_mass_kg: 165, // in lb because mass_unit is lb
-        total_body_fat_pct: 16.4,
-        total_lean_mass_kg: 132,
-        bone_mineral_density_g_cm2: 1.245,
-        visceral_fat_g: 310,
-        raw_file_path: 'user-1/dexa/2027-q1.pdf',
-        regions: {
-          arms: { fat_pct: 14.2, lean_mass_kg: 16.5 },
-          legs: { fat_pct: 15.1, lean_mass_kg: 46.0 },
-          trunk: { fat_pct: 18.0, lean_mass_kg: 62.5 },
+        id: 'ghc-20270101',
+        device: 'Pixel Watch 3',
+        local_date: '2027-01-01',
+        sleep: {
+          startTime: '2027-01-01T06:30:00Z',
+          endTime: '2027-01-01T14:00:00Z',
+          deep_min: 95,
+          rem_min: 85,
+          light_min: 245,
+          awake_min: 25,
         },
+        restingHeartRate: 51,
+        heartRateVariabilityRmssd: 66.2,
+        weight: 165,
+        weight_unit: 'lb',
+        steps: 9420,
+        records: [
+          { recordType: 'Vo2MaxRecord', value: 52.4, unit: 'ml/kg/min', time: '2027-01-01T15:00:00Z', id: 'vo2-1' },
+        ],
       },
       { defaultLocalDate: '2027-01-01' }
     );
 
     const byType = new Map(items.map((i) => [i.type_code, i]));
-    const scan = byType.get('dexa_scan');
-    expect(scan).toBeDefined();
-    expect(scan?.confidence).toBe(1.0);
-    expect(scan?.raw_file_path).toBe('user-1/dexa/2027-q1.pdf');
-    expect((scan?.value_json?.regions as Record<string, unknown>)?.legs).toMatchObject({ fat_pct: 15.1 });
-    expect(byType.get('body_fat_pct')?.value_num).toBe(16.4);
-    expect(byType.get('lean_mass')?.value_num).toBeCloseTo(59.87, 1);
-    expect(byType.get('lean_mass')?.original_unit).toBe('lb');
-    expect(byType.get('weight_kg')?.value_num).toBeCloseTo(74.84, 1);
+    expect(byType.get('sleep_session')?.value_num).toBe(450);
+    expect(byType.get('sleep_session')?.value_json).toMatchObject({ deep_min: 95, rem_min: 85 });
+    expect(byType.get('resting_hr')?.value_num).toBe(51);
+    expect(byType.get('hrv_rmssd')?.value_num).toBe(66.2);
+    expect(byType.get('weight')?.value_num).toBeCloseTo(74.84, 1);
+    expect(byType.get('weight')?.original_unit).toBe('lb');
+    expect(byType.get('steps')?.value_num).toBe(9420);
+    expect(byType.get('vo2max')?.value_num).toBe(52.4);
+  });
+
+  it('normalizes Apple Health and Oura payloads into canonical observation types', () => {
+    const apple = normalizeObservationsForSource(
+      'apple_health',
+      {
+        local_date: '2027-01-01',
+        device: 'Apple Watch Ultra 2',
+        samples: [
+          { type: 'HKQuantityTypeIdentifierBodyMass', value: 168, unit: 'lb', startDate: '2027-01-01T14:00:00Z' },
+          { type: 'HKQuantityTypeIdentifierRestingHeartRate', value: 52, unit: 'bpm', startDate: '2027-01-01T14:00:00Z' },
+        ],
+      },
+      { defaultLocalDate: '2027-01-01' }
+    );
+    const appleByType = new Map(apple.map((i) => [i.type_code, i]));
+    expect(appleByType.get('weight')?.value_num).toBeCloseTo(76.2, 1);
+    expect(appleByType.get('resting_hr')?.value_num).toBe(52);
+
+    const oura = normalizeObservationsForSource(
+      'oura',
+      {
+        id: 'oura-20270101',
+        day: '2027-01-01',
+        readiness_score: 86,
+        temperature_deviation: 0.1,
+        bedtime_start: '2027-01-01T06:00:00Z',
+        bedtime_end: '2027-01-01T13:30:00Z',
+        deep_sleep_duration: 5400,
+        rem_sleep_duration: 4800,
+        light_sleep_duration: 15000,
+        average_hrv: 68,
+        lowest_heart_rate: 47,
+      },
+      { defaultLocalDate: '2027-01-01' }
+    );
+    const ouraByType = new Map(oura.map((i) => [i.type_code, i]));
+    expect(ouraByType.get('readiness_score')?.value_num).toBe(86);
+    expect(ouraByType.get('hrv_rmssd')?.value_num).toBe(68);
+    expect(ouraByType.get('resting_hr')?.value_num).toBe(47);
   });
 
   it('converts manual weight lb -> kg and preserves original_value/original_unit while updating profile', async () => {
@@ -187,35 +230,23 @@ describe('Observation Data Model, Adapters, Source Priorities & Derived Versioni
     expect(afterOverride[0].source).toBe('garmin');
   });
 
-  it('normalizes generic CGM glucose mmol/L -> mg/dL and blood panel JSON markers', () => {
+  it('normalizes legacy metric aliases (weight_kg, resting_hr_bpm, hrv_ms, hrv_rmssd_ms) to canonical codes at ingest', () => {
     const items = normalizeObservationsForSource(
       'generic',
       {
         observations: [
-          { type_code: 'glucose', value: 5.5, unit: 'mmol/L', source: 'cgm', start_at: '2027-01-01T15:00:00Z' },
-          {
-            type_code: 'blood_panel',
-            source: 'blood_lab',
-            start_at: '2027-01-01T16:00:00Z',
-            components: {
-              panel_name: 'Endurance Athlete Panel',
-              fasting: true,
-              markers: [
-                { code: 'ferritin', name: 'Ferritin', value: 85, unit: 'ng/mL', ref_low: 30, ref_high: 400 },
-                { code: 'vit_d', name: 'Vitamin D, 25-OH', value: 48, unit: 'ng/mL', ref_low: 30, ref_high: 100 },
-              ],
-            },
-          },
+          { type_code: 'weight_kg', value: 160, unit: 'lb', start_at: '2027-01-01T15:00:00Z' },
+          { type_code: 'resting_hr_bpm', value: 49, unit: 'bpm', start_at: '2027-01-01T15:00:00Z' },
+          { type_code: 'hrv_ms', value: 64, unit: 'ms', start_at: '2027-01-01T15:00:00Z' },
+          { type_code: 'hrv_rmssd_ms', value: 66, unit: 'ms', start_at: '2027-01-01T16:00:00Z' },
         ],
       },
       { defaultLocalDate: '2027-01-01' }
     );
 
-    expect(items).toHaveLength(2);
-    expect(items[0].value_num).toBeCloseTo(99.1, 1);
-    expect(items[0].unit).toBe('mg/dL');
-    expect(items[0].original_unit).toBe('mmol/L');
-    expect((items[1].value_json?.markers as unknown[]).length).toBe(2);
+    expect(items.map((i) => i.type_code)).toEqual(['weight', 'resting_hr', 'hrv_rmssd', 'hrv_rmssd']);
+    expect(items[0].value_num).toBeCloseTo(72.57, 1);
+    expect(items[0].unit).toBe('kg');
   });
 
   it('versions and recomputes derived activity metrics and daily training load', async () => {

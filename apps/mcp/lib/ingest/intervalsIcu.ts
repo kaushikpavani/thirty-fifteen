@@ -191,13 +191,13 @@ export async function syncIntervalsIcu(
       });
     };
     if (typeof w.weight === 'number' && w.weight > 20) {
-      pushObs('weight_kg', w.weight, 'kg');
+      pushObs('weight', w.weight, 'kg');
     }
     if (typeof w.restingHR === 'number' && w.restingHR > 25) {
-      pushObs('resting_hr_bpm', w.restingHR, 'bpm');
+      pushObs('resting_hr', w.restingHR, 'bpm');
     }
     if (typeof w.hrv === 'number' && w.hrv > 5) {
-      pushObs('hrv_ms', w.hrv, 'ms');
+      pushObs('hrv_rmssd', w.hrv, 'ms');
     }
     if (typeof w.sleepSecs === 'number' && w.sleepSecs > 600) {
       pushObs('sleep_hours', Math.round((w.sleepSecs / 3600) * 100) / 100, 'h');

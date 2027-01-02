@@ -9,7 +9,7 @@ import {
 } from './types';
 
 const HK_TYPE_MAP: Record<string, string> = {
-  HKQuantityTypeIdentifierBodyMass: 'weight_kg',
+  HKQuantityTypeIdentifierBodyMass: 'weight',
   HKQuantityTypeIdentifierBodyFatPercentage: 'body_fat_pct',
   HKQuantityTypeIdentifierLeanBodyMass: 'lean_mass',
   HKQuantityTypeIdentifierRestingHeartRate: 'resting_hr',

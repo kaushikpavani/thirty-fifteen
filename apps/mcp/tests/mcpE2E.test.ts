@@ -137,7 +137,7 @@ describe('End-to-end MCP server over JSON-RPC (all 15 tools + 11+ ui:// views)',
       arguments: { type_code: 'weight_kg', value: 172, unit: 'lb', local_date: '2026-12-30' },
     });
     expect((meas.content as Array<{ text: string }>)[0].text).toContain('Shown to the rider in the Pedal Crew');
-    expect((meas._meta as { fallback_text: string }).fallback_text).toContain('weight_kg');
+    expect((meas._meta as { fallback_text: string }).fallback_text).toContain('weight');
 
     // 6. get_today_brief
     const brief = await client.callTool({ name: 'get_today_brief', arguments: { date: '2026-12-31' } });
@@ -223,8 +223,8 @@ describe('End-to-end MCP server over JSON-RPC (all 15 tools + 11+ ui:// views)',
     expect((delWarn.structuredContent as { confirm_required: boolean }).confirm_required).toBe(true);
     const delDone = await client.callTool({ name: 'delete_my_data', arguments: { confirm: true } });
     expect((delDone.structuredContent as { deleted: boolean }).deleted).toBe(true);
-    expect((delDone.content as Array<{ text: string }>)[0].text).toContain('account data is deleted');
-    expect((delDone._meta as { fallback_text: string }).fallback_text).toContain('Erase this phone');
+    expect((delDone.content as Array<{ text: string }>)[0].text).toContain('permanently deleted');
+    expect((delDone._meta as { fallback_text: string }).fallback_text).toContain('permanently deleted');
   });
 });
 

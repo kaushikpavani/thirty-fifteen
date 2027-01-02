@@ -57,17 +57,14 @@ Adapters live in `apps/mcp/lib/ingest/adapters/`:
 
 | Type Code | Default Priority Order (Highest → Lowest) |
 |---|---|
-| `hrv_rmssd`, `hrv_rmssd_ms` | `whoop`, `oura`, `garmin`, `apple_health`, `intervals_icu`, `manual` |
-| `sleep_session`, `sleep_hours`, `sleep_score` | `whoop`, `oura`, `garmin`, `apple_health`, `intervals_icu`, `manual` |
+| `hrv_rmssd`, `hrv_rmssd_ms` | `whoop`, `oura`, `garmin`, `apple_health`, `google_health_connect`, `intervals_icu`, `manual` |
+| `sleep_session`, `sleep_hours`, `sleep_score` | `whoop`, `oura`, `garmin`, `apple_health`, `google_health_connect`, `intervals_icu`, `manual` |
 | `recovery_score`, `readiness_score` | `whoop`, `oura`, `garmin`, `intervals_icu`, `manual` |
-| `resting_hr`, `resting_hr_bpm` | `whoop`, `oura`, `garmin`, `apple_health`, `intervals_icu`, `manual` |
-| `strain` | `whoop`, `garmin`, `apple_health`, `manual` |
-| `dexa_scan`, `body_fat_pct`, `lean_mass` | `dexa`, `dexa_upload`, `withings`, `garmin`, `apple_health`, `manual` |
-| `weight`, `weight_kg` | `withings`, `dexa`, `dexa_upload`, `garmin`, `apple_health`, `manual` |
-| `glucose` | `cgm`, `dexcom`, `libre`, `blood_lab`, `apple_health`, `manual` |
-| `blood_panel` | `blood_lab`, `manual` |
-| `steps` | `garmin`, `apple_health`, `oura`, `whoop`, `manual` |
-| `vo2max` | `garmin`, `apple_health`, `intervals_icu`, `manual` |
+| `resting_hr`, `resting_hr_bpm` | `whoop`, `oura`, `garmin`, `apple_health`, `google_health_connect`, `intervals_icu`, `manual` |
+| `strain` | `whoop`, `garmin`, `apple_health`, `google_health_connect`, `manual` |
+| `weight`, `weight_kg` | `garmin`, `apple_health`, `google_health_connect`, `manual` |
+| `steps` | `garmin`, `apple_health`, `google_health_connect`, `oura`, `whoop`, `manual` |
+| `vo2max` | `garmin`, `apple_health`, `google_health_connect`, `intervals_icu`, `manual` |
 
 On ingest, observations overlapping the same time span (for intervals) or same `local_date` / overlap window (for instants) are grouped by `(user_id, type_code)`, ranked by user override (if set) or global default priority, and broken on ties by higher `confidence`, then latest `ingested_at`. Exactly one winner receives `is_primary = true`.
 

@@ -1,18 +1,24 @@
 import { appleHealthAdapter } from './apple_health';
-import { dexaAdapter } from './dexa';
 import { garminAdapter } from './garmin';
 import { genericAdapter } from './generic';
+import { googleHealthConnectAdapter } from './google_health_connect';
 import { manualAdapter } from './manual';
 import { ouraAdapter } from './oura';
 import { whoopAdapter } from './whoop';
-import { sanitizeSource, type AdapterContext, type CanonicalObservationInput, type ObservationAdapter } from './types';
+import {
+  canonicalizeTypeCode,
+  sanitizeSource,
+  type AdapterContext,
+  type CanonicalObservationInput,
+  type ObservationAdapter,
+} from './types';
 
 export * from './types';
 export {
   appleHealthAdapter,
-  dexaAdapter,
   garminAdapter,
   genericAdapter,
+  googleHealthConnectAdapter,
   manualAdapter,
   ouraAdapter,
   whoopAdapter,
@@ -24,8 +30,9 @@ export const OBSERVATION_ADAPTERS: Record<string, ObservationAdapter> = {
   whoop: whoopAdapter,
   oura: ouraAdapter,
   apple_health: appleHealthAdapter,
-  dexa: dexaAdapter,
-  dexa_upload: dexaAdapter,
+  google_health_connect: googleHealthConnectAdapter,
+  health_connect: googleHealthConnectAdapter,
+  google_health: googleHealthConnectAdapter,
   generic: genericAdapter,
 };
 
@@ -40,11 +47,14 @@ export function normalizeObservationsForSource(
 ): CanonicalObservationInput[] {
   const key = sanitizeSource(source);
   const adapter = OBSERVATION_ADAPTERS[key] ?? genericAdapter;
-  const normalized = adapter.normalize({ source: key, ...payload }, ctx);
+  let normalized = adapter.normalize({ source: key, ...payload }, ctx);
   // If a source-specific adapter received a generic single-field payload (e.g. { type_code, value }),
   // fall back to genericAdapter so callers never lose data.
   if (normalized.length === 0 && (payload.type_code || Array.isArray(payload.observations))) {
-    return genericAdapter.normalize({ source: key, ...payload }, ctx);
+    normalized = genericAdapter.normalize({ source: key, ...payload }, ctx);
   }
-  return normalized;
+  return normalized.map((obs) => {
+    const canonical = canonicalizeTypeCode(obs.type_code);
+    return canonical === obs.type_code ? obs : { ...obs, type_code: canonical };
+  });
 }

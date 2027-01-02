@@ -85,7 +85,7 @@ export const MCP_APP_VIEWS: Record<McpViewSlug, McpViewDefinition> = {
   'activity-logged': {
     slug: 'activity-logged',
     uri: `${BRAND.uiScheme}/activity-logged`,
-    title: 'Activity & Check-in',
+    title: 'Ride & Check-in',
     description: 'Confirmation card for logged ride, measurement, or FIT export handoff.',
   },
   'goal-conflict': {
@@ -98,7 +98,7 @@ export const MCP_APP_VIEWS: Record<McpViewSlug, McpViewDefinition> = {
     slug: 'sources-status',
     uri: `${BRAND.uiScheme}/sources-status`,
     title: 'Connected Sources',
-    description: 'Status for Intervals.icu, 30/15 Coach, and chat-app ride accounts.',
+    description: 'Status for Intervals.icu and chat-app ride accounts.',
   },
   'preferences-saved': {
     slug: 'preferences-saved',
@@ -121,7 +121,7 @@ export const MCP_APP_VIEWS: Record<McpViewSlug, McpViewDefinition> = {
   'ride-brief': {
     slug: 'ride-brief',
     uri: `${BRAND.uiScheme}/ride-brief`,
-    title: 'Pre-Ride Briefing',
+    title: 'Pre-Ride Brief',
     description: 'Distance, where the route goes, static map, Garmin GPX action, start/mid/finish weather, prescription, kit, bike check, and fueling.',
   },
   'account-setup': {
@@ -2466,7 +2466,7 @@ const CLIENT_SCRIPT = `
       setPill('FIT ready · 1h', 'accent');
       return h('div', { class: 'stack' }, [
         h('div', null, [
-          h('p', { class: 'kicker' }, 'Activity export'),
+          h('p', { class: 'kicker' }, 'Ride export'),
           h('h1', null, 'Your .FIT File Is Ready'),
           h('p', { class: 'lead' }, 'Valid for 1 hour (' + Math.round((p.bytes || 0) / 1024 * 10) / 10 + ' KB). Upload directly to Strava or ask your chat app to upload it.'),
         ]),
@@ -2516,7 +2516,7 @@ const CLIENT_SCRIPT = `
       statTiles.push(h('div', { class: 'tile' }, [h('div', { class: 'stat-label' }, 'Elevation'), h('div', { class: 'stat-val' }, elevText)]));
     }
     if (a.avg_power_w != null && a.avg_power_w > 0) {
-      const pwrSub = a.np_w ? ('NP ' + Math.round(a.np_w) + ' W') : null;
+      const pwrSub = a.np_w ? ('Normalized ' + Math.round(a.np_w) + ' W') : null;
       statTiles.push(h('div', { class: 'tile' }, [
         h('div', { class: 'stat-label' }, 'Avg Power'),
         h('div', { class: 'stat-val' }, Math.round(a.avg_power_w) + ' W'),
@@ -2532,7 +2532,7 @@ const CLIENT_SCRIPT = `
       ]));
     }
     if (a.primary_load != null && a.primary_load > 0) {
-      const loadLbl = a.load_method === 'tss' ? 'TSS' : (a.load_method === 'hrtss' ? 'hrTSS' : (a.load_method === 'trimp' ? 'TRIMP' : 'Load'));
+      const loadLbl = 'Training load';
       statTiles.push(h('div', { class: 'tile' }, [
         h('div', { class: 'stat-label' }, loadLbl),
         h('div', { class: 'stat-val' }, String(Math.round(a.primary_load))),
@@ -2650,7 +2650,7 @@ const CLIENT_SCRIPT = `
       ]) : null,
       h('div', { class: 'trust-foot' }, [
         h('span', null, 'Original .FIT/.GPX/.TCX files saved privately per rider.'),
-        h('span', null, '30/15 Coach workouts & chat logs work out of the box.'),
+        h('span', null, 'Manual chat logs and ride file uploads work out of the box.'),
       ]),
     ]);
   }
@@ -3554,7 +3554,7 @@ const CLIENT_SCRIPT = `
       h('div', { class: 'tile danger' }, [
         h('p', { class: 'kicker', style: 'color:var(--danger);' }, 'Permanent action'),
         h('h1', null, 'Delete Cloud Account?'),
-        h('p', { class: 'muted', style: 'color:var(--fg-2);margin-top:4px;' }, 'This permanently erases your Pedal Crew & 30/15 cloud data (' + (w.activities ?? 0) + ' rides, ' + (w.goals ?? 0) + ' goals, ' + (w.events ?? 0) + ' events, preferences, and login). Phone-only 30/15 rides stay on your device.'),
+        h('p', { class: 'muted', style: 'color:var(--fg-2);margin-top:4px;' }, 'This permanently erases your Pedal Crew cloud data (' + (w.activities ?? 0) + ' rides, ' + (w.goals ?? 0) + ' goals, ' + (w.events ?? 0) + ' events, preferences, and login).'),
       ]),
       h('div', { class: 'actions' }, [
         toolBtn('Export my data first', 'export_my_data', {}, 'Export my data first before deleting.', { variant: 'primary', loadingLabel: 'Exporting…', hintSay: 'export my data' }),
@@ -3569,7 +3569,7 @@ const CLIENT_SCRIPT = `
       h('div', null, [
         h('p', { class: 'kicker' }, 'Account removed'),
         h('h1', null, 'Cloud Data Deleted'),
-        h('p', { class: 'lead' }, p.phone_note || 'All Pedal Crew and 30/15 cloud records have been permanently deleted. Phone-only rides stay on your device unless erased in the phone app.'),
+        h('p', { class: 'lead' }, p.phone_note || 'All Pedal Crew cloud records have been permanently deleted.'),
       ]),
     ]);
   }

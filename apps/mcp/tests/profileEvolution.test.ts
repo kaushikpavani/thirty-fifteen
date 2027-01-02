@@ -173,7 +173,7 @@ describe('Profile Evolution & Setup Versioning', () => {
       type_code: 'weight_kg',
       value: 73.4,
       unit: 'kg',
-      source: 'withings',
+      source: 'garmin',
     });
 
     await runGetTodayBrief(store, {});

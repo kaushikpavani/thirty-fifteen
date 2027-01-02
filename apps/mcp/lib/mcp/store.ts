@@ -1895,7 +1895,7 @@ export function createMemoryStore(
         deleted: true,
         storage_objects_deleted: 0,
         phone_note:
-          'Your cloud Pedal Crew and 30/15 account data is permanently deleted. Any workouts saved locally on your phone in the 30/15 Coach app remain on that device until you choose "Erase this phone" in the phone app settings.',
+          'Your Pedal Crew account and cloud data have been permanently deleted.',
       };
     },
   };

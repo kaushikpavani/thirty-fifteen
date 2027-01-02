@@ -509,7 +509,7 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
     {
       title: 'Log Health Observation or Measurement',
       description:
-        'Log any rider observation or source payload: weight, HRV, resting HR, sleep sessions with stages, Whoop recovery/strain, Oura, Garmin wellness, Apple Health, DEXA body composition scans with regions, CGM glucose, blood panels, or notes. Pass a single observation (type_code + value/components), an observations[] array, or source + raw payload. Converts units (e.g. lb to kg, mmol/L to mg/dL) automatically. ' + CARD_TOOL_RULE,
+        'Log any rider observation or source payload: weight, HRV, resting HR, sleep sessions with stages, Garmin wellness, Whoop recovery/strain, Oura readiness, Apple Health, Google Health Connect, or notes. Pass a single observation (type_code + value/components), an observations[] array, or source + raw payload. Converts units (e.g. lb to kg) automatically. ' + CARD_TOOL_RULE,
       inputSchema: {
         type_code: z.string().min(1).max(64).optional(),
         value: z.number().optional(),
@@ -592,7 +592,7 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
       description:
         'Check ride data sources or guide pulling rides from Strava, Garmin Connect, or Intervals.icu via the rider’s hosted chat app (zero passwords or API keys held by Pedal Crew). ' + CARD_TOOL_RULE,
       inputSchema: {
-        provider: z.enum(['strava', 'garmin', 'intervals_icu', 'withings', 'whoop', 'oura']),
+        provider: z.enum(['strava', 'garmin', 'intervals_icu', 'apple_health', 'google_health_connect', 'whoop', 'oura']),
         action: z.enum(['status', 'start', 'revoke']),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },

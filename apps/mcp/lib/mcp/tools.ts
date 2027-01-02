@@ -1384,13 +1384,6 @@ export function validateAndDedupeLocalRides(
   return { accepted, rejected_past_count, rejected_invalid_count, deduped_count };
 }
 
-export function buildWeeklyLocalRidesRoutine(city: string, timezone = 'America/Los_Angeles') {
-  return {
-    schedule: `Every Thursday at 18:00 (${timezone})`,
-    prompt: `Every Thursday at 18:00 (${timezone}): call Pedal Crew find_local_rides({ city: "${city}", when: "next_14_days" }), open local cycling club and bike shop ride calendar pages in your browser for upcoming dated rides in the next 14 days, discard past or undated pages, and call Pedal Crew show_local_rides with what you find so I get a card of upcoming rides near ${city}.`,
-  };
-}
-
 export async function runFindLocalRides(
   store: PedalCrewStore,
   input: {
@@ -1595,7 +1588,7 @@ export async function runShowLocalRides(
     },
   });
 
-  const recommendedWatchRoutine = buildWeeklyLocalRidesRoutine(city, profile.timezone);
+  const recommendedWatchRoutine = buildWeekendPreviewRoutine(profile.timezone, city);
   const state = accepted.length > 0 ? 'results' : 'empty';
 
   const fallbackText =
@@ -4120,7 +4113,7 @@ export async function runGetSyncStatus(
 // 12. connect_source (daily Strava/Garmin chat-app pull + optional one-tap Intervals.icu OAuth)
 export async function runConnectSource(
   store: PedalCrewStore,
-  input: { provider: 'strava' | 'garmin' | 'intervals_icu' | 'withings' | 'whoop' | 'oura'; action: 'status' | 'start' | 'revoke' }
+  input: { provider: 'strava' | 'garmin' | 'intervals_icu' | 'apple_health' | 'google_health_connect' | 'whoop' | 'oura'; action: 'status' | 'start' | 'revoke' }
 ): Promise<ToolOutput> {
   const [profile, prefs] = await Promise.all([store.getProfile(), store.getPrefs()]);
   const providerName =
@@ -4236,7 +4229,7 @@ export async function runConnectSource(
     text:
       connections.length > 0
         ? connections.map((c) => `${c.provider}: ${c.status}`).join(', ')
-        : 'Default sync: daily evening Strava ride check through your chat app (zero passwords held). 30/15 Coach workouts & chat logs work out of the box.',
+        : 'Default sync: daily evening Strava ride check through your chat app (zero passwords held). Manual logs & ride file uploads work out of the box.',
     structuredContent: {
       connections,
       built_in_sources: ['thirty_fifteen', 'manual', 'email_reply'],
@@ -4326,7 +4319,7 @@ export async function runExportMyData(store: PedalCrewStore): Promise<ToolOutput
   return {
     view: 'export-ready',
     cardText: `Your data archive is ready (JSON + CSV across all ${USER_OWNED_TABLES.length} tables, link valid 24 hours): ${downloadUrl}`,
-    text: `Your complete Pedal Crew & 30/15 data archive is ready (${zipBytes.length} bytes, ${USER_OWNED_TABLES.length} tables in data.json + CSVs, valid for 24 hours): ${downloadUrl}`,
+    text: `Your complete Pedal Crew data archive is ready (${zipBytes.length} bytes, ${USER_OWNED_TABLES.length} tables in data.json + CSVs, valid for 24 hours): ${downloadUrl}`,
     structuredContent: {
       format: 'zip',
       format_version: 2,
@@ -4364,8 +4357,8 @@ export async function runDeleteMyData(store: PedalCrewStore, input: { confirm: b
     return {
       view: 'delete-warning',
       cardText:
-        'This permanently deletes your cloud Pedal Crew and 30/15 account. Export a copy first if you want one. Should I delete it?',
-      text: `This will permanently delete your cloud Pedal Crew & 30/15 account (${activities.length} activities, ${goals.length} goals, ${events.length} events, preferences, and auth login). Run export_my_data first if you want a copy, then call delete_my_data with confirm: true. Phone-only 30/15 rides stay on your device unless you erase the phone app.`,
+        'This permanently deletes your Pedal Crew account and cloud data. Export a copy first if you want one. Should I delete it?',
+      text: `This will permanently delete your Pedal Crew account (${activities.length} rides, ${goals.length} goals, ${events.length} events, preferences, and auth login). Run export_my_data first if you want a copy, then call delete_my_data with confirm: true.`,
       structuredContent: {
         confirm_required: true,
         will_delete: { activities: activities.length, goals: goals.length, events: events.length },
@@ -4377,7 +4370,7 @@ export async function runDeleteMyData(store: PedalCrewStore, input: { confirm: b
   const res = await store.deleteAccount();
   return {
     view: 'deleted',
-    cardText: 'Your cloud Pedal Crew and 30/15 account data is deleted. Rides saved only on your phone stay there until you erase them in the phone app.',
+    cardText: 'Your Pedal Crew account and cloud data have been permanently deleted.',
     text: res.phone_note,
     structuredContent: res,
   };

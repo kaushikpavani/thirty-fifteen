@@ -92,7 +92,7 @@ export const garminAdapter: ObservationAdapter = {
 
     const wt = asNum(payload.weight_kg) ?? asNum(payload.weight);
     if (wt != null) {
-      pushNum('weight_kg', wt, asStr(payload.weight_unit) ?? 'kg');
+      pushNum('weight', wt, asStr(payload.weight_unit) ?? 'kg');
     }
 
     const deepS = asNum(payload.deepSleepSeconds);

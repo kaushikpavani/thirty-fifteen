@@ -395,7 +395,7 @@ export const PROFILE_FIELDS: readonly ProfileFieldSpec[] = [
     priority: 45,
     isPresent: (ctx) => typeof ctx.profile.weight_kg === 'number' && ctx.profile.weight_kg > 25,
     infer: (ctx) => {
-      const obs = latestObservationNumber(ctx.observations, 'weight_kg');
+      const obs = latestObservationNumber(ctx.observations, 'weight') ?? latestObservationNumber(ctx.observations, 'weight_kg');
       if (!obs || obs.value_num == null || obs.value_num < 30 || obs.value_num > 220) return null;
       const rounded = Math.round(obs.value_num * 10) / 10;
       return {
