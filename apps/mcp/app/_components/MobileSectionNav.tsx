@@ -3,10 +3,8 @@
 import { useEffect, useRef, useState } from 'react';
 
 const NAV_ITEMS = [
-  { id: 'journey', label: 'The Journey' },
-  { id: 'built-for-riders', label: 'Why Pedal Crew' },
-  { id: 'snapshots', label: 'Inside Chat' },
-  { id: 'your-accounts', label: 'Ride Accounts' },
+  { id: 'day-story', label: 'A Week With It' },
+  { id: 'works-with', label: 'Works With' },
   { id: 'connect', label: 'Connect' },
 ] as const;
 
@@ -17,12 +15,10 @@ export function MobileSectionNav() {
   const linkRefs = useRef<Partial<Record<SectionId, HTMLAnchorElement | null>>>({});
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-
     const sections = NAV_ITEMS.map((item) => document.getElementById(item.id)).filter(
       (el): el is HTMLElement => Boolean(el)
     );
-    if (sections.length === 0) return;
+    if (!sections.length) return;
 
     const visibleRatios = new Map<SectionId, number>();
 
