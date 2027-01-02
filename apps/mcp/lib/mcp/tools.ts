@@ -218,6 +218,8 @@ function buildModelStructuredContent(
         ...(sc.gpx_download_url ? { gpx_download_url: sc.gpx_download_url } : {}),
         ...(sc.route_url ? { route_url: sc.route_url } : {}),
         ...(sc.summary ? { summary: sc.summary } : {}),
+        ...(sc.email_sent !== undefined ? { email_sent: sc.email_sent } : {}),
+        ...(sc.email_sent_confirmation ? { email_sent_confirmation: sc.email_sent_confirmation } : {}),
         ...withActions,
       };
     case 'today-brief':
