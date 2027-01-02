@@ -2118,6 +2118,47 @@ const CLIENT_SCRIPT = `
     return tile;
   }
 
+
+  function renderBodyCheckBanner(r, dateIso, showKeepBtn) {
+    if (!r || !r.headline) return null;
+    const toneColor = r.status === 'red' ? '#ef4444' : r.status === 'yellow' ? '#f59e0b' : '#34d399';
+    const bgTint = r.status === 'red'
+      ? 'rgba(239,68,68,0.10)'
+      : r.status === 'yellow'
+        ? 'rgba(245,158,11,0.10)'
+        : 'rgba(52,211,153,0.10)';
+    const borderTint = r.status === 'red'
+      ? 'rgba(239,68,68,0.35)'
+      : r.status === 'yellow'
+        ? 'rgba(245,158,11,0.35)'
+        : 'rgba(52,211,153,0.32)';
+    return h('div', {
+      class: 'tile',
+      style: 'padding:10px 12px;background:' + bgTint + ';border-color:' + borderTint + ';display:grid;gap:8px;',
+    }, [
+      h('div', { style: 'display:flex;align-items:flex-start;gap:8px;' }, [
+        h('span', {
+          style: 'width:8px;height:8px;border-radius:999px;background:' + toneColor + ';flex:0 0 auto;margin-top:5px;',
+        }),
+        h('p', { style: 'font-size:13px;line-height:1.4;color:var(--fg);margin:0;' }, [
+          h('strong', { style: 'color:var(--fg);' }, 'Body check · '),
+          r.headline,
+        ]),
+      ]),
+      showKeepBtn && r.adjustment_applied
+        ? h('div', { style: 'display:flex;align-items:center;gap:8px;' }, [
+            toolBtn(
+              'Keep original plan',
+              'adjust_plan',
+              { reason: 'keep_original', week: dateIso, intent: 'Keep the original workout for today' },
+              'Keep my original workout for today.',
+              { hintSay: 'keep my original workout for today' }
+            ),
+          ])
+        : null,
+    ]);
+  }
+
   function renderTodayBrief(p) {
     const pillText = p.day_label && p.day_label !== 'Today' ? p.day_label + ' · ' + (fmtDateShort(p.date) || p.date) : (fmtDateShort(p.date) || 'Today');
     setPill(pillText, 'accent');
@@ -2128,6 +2169,7 @@ const CLIENT_SCRIPT = `
 
     return h('div', { class: 'stack' }, [
       p.whats_new ? renderWhatsNewLine(p.whats_new) : null,
+      p.readiness ? renderBodyCheckBanner(p.readiness, p.date, true) : null,
       h('div', { class: 'tile accent' }, [
         h('p', { class: 'kicker' }, p.session_heading || 'Today’s session'),
         h('h1', { style: 'margin-bottom:4px;' }, session ? session.workout_title : 'Easy Ride or Rest'),
@@ -3075,6 +3117,7 @@ const CLIENT_SCRIPT = `
 
     return h('div', { class: 'stack' }, [
       p.email_sent_confirmation ? h('div', { class: 'adherence-pill on_target' }, p.email_sent_confirmation) : null,
+      b.readiness ? renderBodyCheckBanner(b.readiness, b.date, false) : null,
       b.morning_weather_change && b.morning_weather_change.changed
         ? h('div', { class: 'wx-alert' }, b.morning_weather_change.summary)
         : null,

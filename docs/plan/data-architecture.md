@@ -80,6 +80,8 @@ Raw activity inputs (duration, distance, HR/power streams, raw FIT/GPX/TCX files
 - `public.activities`: `derived_version text not null default 'v1'`, `derived_at timestamptz` (covers `np_w`, `if_ratio`, `tss`, `hr_tss`, `trimp`, `primary_load`, `eftp_w`, `power_zone_seconds`, `hr_zone_seconds`).
 - `public.daily_training_load`: `derived_version text not null default 'v1'`, `derived_at timestamptz` (covers daily `primary_load`, `ctl`, `atl`, `tsb`).
 - `public.rider_profiles`: `ftp_derived_version text`, `ftp_derived_at timestamptz` (tracks when and how estimated FTP was computed).
+- `public.daily_readiness`: `derived_version text not null default 'readiness-v1'`, `derived_at timestamptz` (stores per-day green/yellow/red body check status, personal baseline z-scores, reasons, recommended action, and whether the rider kept the original plan).
+- `public.plan_days.readiness_adjustment jsonb`: reversible snapshot of the original workout before a yellow/red body-check scaling so "Keep original plan" restores the exact original session.
 
 `packages/coach-core` exports `DERIVED_METRICS_VERSION`, `recomputeActivityDerivedMetrics()`, and `recomputeDailyTrainingLoadSeries()`, and `PedalCrewStore.recomputeDerivedMetrics()` allows batch recomputation whenever formulas evolve.
 
@@ -102,7 +104,7 @@ Raw activity inputs (duration, distance, HR/power streams, raw FIT/GPX/TCX files
 
 Every table below is registered in `apps/mcp/lib/dataRights/userTables.ts`, protected by forced RLS, exported in `export_my_data`, and deleted by `delete_user_cloud_data(p_uid)`:
 
-- **Pedal Crew:** `rider_profiles`, `activities`, `activity_power_curve`, `activity_laps`, `activity_streams`, `daily_training_load`, `observations`, `user_source_priorities`, `goals`, `events`, `training_plans`, `plan_days`, `external_connections`, `ride_account_statuses`, `local_ride_results`, `rider_club_memberships`, `ride_option_picks`, `daily_loop_prefs`, `daily_loop_sends`, `mcp_write_idempotency`, `audit_events`.
+- **Pedal Crew:** `rider_profiles`, `activities`, `activity_power_curve`, `activity_laps`, `activity_streams`, `daily_training_load`, `daily_readiness`, `observations`, `user_source_priorities`, `goals`, `events`, `training_plans`, `plan_days`, `external_connections`, `ride_account_statuses`, `local_ride_results`, `rider_club_memberships`, `ride_option_picks`, `daily_loop_prefs`, `daily_loop_sends`, `mcp_write_idempotency`, `audit_events`.
 - **30/15 Coach (shared project):** `profiles`, `devices` (unlinked on delete), `app_events`, `workout_sessions`, `app_feedback`, `connections`, `imported_activities`.
 - **Catalog tables (non-user-owned, RLS forced):** `observation_types`, `source_priorities`, `local_clubs`, `mcp_view_telemetry`.
 

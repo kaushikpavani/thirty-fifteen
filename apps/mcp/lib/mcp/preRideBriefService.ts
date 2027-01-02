@@ -7,6 +7,7 @@
 import {
   addCalendarDays,
   buildPreRideBrief,
+  computeDailyReadiness,
   riderLocalDate,
   buildRidePrescription,
   buildWeatherSnapshot,
@@ -399,6 +400,23 @@ export async function buildLivePreRideBrief(
   });
 
   const weatherSnapshot = weather ? buildWeatherSnapshot(weather) : null;
+  if (targetDate === today) {
+    const [obs, dLoad] = await Promise.all([
+      store.listObservations({ primaryOnly: true, limit: 350 }),
+      store.listDailyLoad(),
+    ]);
+    const todayReady = computeDailyReadiness({
+      userId: store.userId,
+      localDate: targetDate,
+      observations: obs,
+      todayPlan: planDay ?? null,
+      dailyLoad: dLoad,
+    });
+    if (todayReady) {
+      brief.readiness = todayReady;
+    }
+  }
+
   return {
     brief,
     weatherSnapshot,

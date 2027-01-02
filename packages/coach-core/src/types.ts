@@ -398,6 +398,7 @@ export interface PlanDay {
   day_before_brief_sent_at?: string | null;
   morning_weather_snapshot?: WeatherSnapshot | null;
   morning_update_sent_at?: string | null;
+  readiness_adjustment?: ReadinessAdjustmentRecord | null;
 }
 
 export interface TrainingPlan {
@@ -494,10 +495,62 @@ export interface MorningWeatherChange {
   reasons: string[];
 }
 
+export type ReadinessStatus = 'green' | 'yellow' | 'red';
+export type ReadinessConfidence = 'high' | 'medium' | 'low';
+export type ReadinessAction = 'as_planned' | 'optional_addon' | 'downgrade_z2' | 'shorten' | 'recovery_or_rest';
+
+export interface ReadinessSignalDetail {
+  source: string;
+  value: number | string;
+  unit?: string | null;
+  baseline_mean?: number | null;
+  baseline_sd?: number | null;
+  rolling_7d_mean?: number | null;
+  baseline_days: number;
+  z_score?: number | null;
+  delta?: number | null;
+  display_label: string;
+}
+
+export interface ReadinessAdjustmentRecord {
+  applied: boolean;
+  kept_original: boolean;
+  status: ReadinessStatus;
+  reason: string;
+  derived_version: string;
+  applied_at: string;
+  original_workout_title: string;
+  original_workout_type: WorkoutType;
+  original_target_duration_min: number;
+  original_fuel_day_type: FuelDayType;
+  original_notes?: string | null;
+  original_prescription?: RidePrescription | null;
+}
+
+export interface DailyReadinessRecord {
+  id?: string;
+  user_id: string;
+  local_date: string;
+  status: ReadinessStatus;
+  score: number | null;
+  confidence: ReadinessConfidence;
+  baseline_days: number;
+  primary_source: string;
+  headline: string;
+  reasons: string[];
+  signals: Record<string, ReadinessSignalDetail>;
+  recommended_action: ReadinessAction;
+  adjustment_applied: boolean;
+  rider_kept_original: boolean;
+  derived_version: string;
+  derived_at: string;
+}
+
 export interface PreRideBrief {
   date: string;
   unit_system: UnitSystem;
   is_key_ride: boolean;
+  readiness?: DailyReadinessRecord | null;
   ride: {
     title: string;
     kind: RideOptionKind | 'event' | 'plan';

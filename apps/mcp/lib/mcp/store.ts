@@ -3,6 +3,7 @@ import type {
   ActivityRecord,
   AuditActor,
   AuditEventRecord,
+  DailyReadinessRecord,
   DailyTrainingLoad,
   EventRecord,
   GoalRecord,
@@ -138,6 +139,9 @@ export interface PedalCrewStore {
   revokeIntervalsOAuth(): Promise<{ revokedRemote: boolean }>;
   listPowerCurve(): Promise<PowerCurvePoint[]>;
   listDailyLoad(): Promise<DailyTrainingLoad[]>;
+  getDailyReadiness(localDate: string): Promise<DailyReadinessRecord | null>;
+  listDailyReadiness(limit?: number): Promise<DailyReadinessRecord[]>;
+  upsertDailyReadiness(record: Omit<DailyReadinessRecord, 'id' | 'user_id'>): Promise<DailyReadinessRecord>;
   listObservations(opts?: { typeCode?: string; primaryOnly?: boolean; limit?: number }): Promise<ObservationRecord[]>;
   upsertObservations(items: CanonicalObservationInput[]): Promise<{ saved: ObservationRecord[]; deduped: number; primaryChanged: number }>;
   listObservationTypes(): Promise<ObservationTypeRecord[]>;
@@ -422,6 +426,53 @@ export function createSupabaseStore(
         .order('local_date', { ascending: false })
         .limit(365);
       return (data ?? []) as DailyTrainingLoad[];
+    },
+    async getDailyReadiness(localDate) {
+      const { data } = await supabase
+        .from('daily_readiness')
+        .select('*')
+        .eq('user_id', userId)
+        .eq('local_date', localDate)
+        .maybeSingle();
+      return (data as DailyReadinessRecord | null) ?? null;
+    },
+    async listDailyReadiness(limit = 60) {
+      const { data } = await supabase
+        .from('daily_readiness')
+        .select('*')
+        .eq('user_id', userId)
+        .order('local_date', { ascending: false })
+        .limit(limit);
+      return (data ?? []) as DailyReadinessRecord[];
+    },
+    async upsertDailyReadiness(record) {
+      const nowIso = new Date().toISOString();
+      const { data, error } = await supabase
+        .from('daily_readiness')
+        .upsert(
+          {
+            user_id: userId,
+            local_date: record.local_date,
+            status: record.status,
+            score: record.score ?? null,
+            confidence: record.confidence,
+            baseline_days: record.baseline_days,
+            headline: record.headline,
+            reasons: record.reasons,
+            signals: record.signals,
+            recommended_action: record.recommended_action,
+            adjustment_applied: record.adjustment_applied,
+            rider_kept_original: record.rider_kept_original,
+            derived_version: record.derived_version,
+            derived_at: record.derived_at ?? nowIso,
+            updated_at: nowIso,
+          },
+          { onConflict: 'user_id,local_date' }
+        )
+        .select('*')
+        .single();
+      if (error) throw new Error(error.message);
+      return { ...(data as DailyReadinessRecord), primary_source: record.primary_source };
     },
     async listObservationTypes() {
       const { data } = await supabase.from('observation_types').select('*').order('code', { ascending: true });
@@ -735,6 +786,7 @@ export function createSupabaseStore(
             day_before_brief_sent_at: d.day_before_brief_sent_at ?? null,
             morning_weather_snapshot: d.morning_weather_snapshot ?? null,
             morning_update_sent_at: d.morning_update_sent_at ?? null,
+            readiness_adjustment: d.readiness_adjustment ?? null,
           }))
         );
         if (insErr) throw new Error(insErr.message);
@@ -1176,6 +1228,7 @@ export function createSupabaseStore(
         activity_laps,
         activity_streams,
         daily_training_load,
+        daily_readiness,
         observations,
         user_source_priorities,
         observation_types,
@@ -1206,6 +1259,7 @@ export function createSupabaseStore(
         fetchTable('activity_laps'),
         fetchTable('activity_streams'),
         fetchTable('daily_training_load'),
+        fetchTable('daily_readiness'),
         fetchTable('observations'),
         fetchTable('user_source_priorities'),
         supabase.from('observation_types').select('*').then((r) => (r.data ?? []) as Record<string, unknown>[]),
@@ -1239,6 +1293,7 @@ export function createSupabaseStore(
         activity_laps,
         activity_streams,
         daily_training_load,
+        daily_readiness,
         observations,
         user_source_priorities,
         observation_types,
@@ -1294,6 +1349,7 @@ export function createMemoryStore(
   const observations: ObservationRecord[] = [];
   const userPriorities = new Map<string, string[]>();
   const dailyLoad: DailyTrainingLoad[] = [];
+  const dailyReadiness = new Map<string, DailyReadinessRecord>();
   const goals: GoalRecord[] = [];
   const events: EventRecord[] = [];
   const localRideResults: LocalRideResultRecord[] = [];
@@ -1361,6 +1417,15 @@ export function createMemoryStore(
     },
     async listPowerCurve() { return [...powerCurve]; },
     async listDailyLoad() { return [...dailyLoad]; },
+    async getDailyReadiness(localDate) { return dailyReadiness.get(localDate) ?? null; },
+    async listDailyReadiness(limit = 60) {
+      return Array.from(dailyReadiness.values()).sort((a, b) => b.local_date.localeCompare(a.local_date)).slice(0, limit);
+    },
+    async upsertDailyReadiness(record) {
+      const saved: DailyReadinessRecord = { ...record, id: dailyReadiness.get(record.local_date)?.id ?? nextId('rdy'), user_id: userId };
+      dailyReadiness.set(record.local_date, saved);
+      return saved;
+    },
     async listObservationTypes() { return []; },
     async getSourcePriorities() {
       const merged: Record<string, { source_order: string[]; overlap_window_minutes: number }> = { ...DEFAULT_SOURCE_PRIORITIES };
@@ -1446,6 +1511,7 @@ export function createMemoryStore(
       }
       const series = recomputeDailyTrainingLoadSeries(userId, activities, nowIso);
       dailyLoad.length = 0;
+      dailyReadiness.clear();
       dailyLoad.push(...series);
       if (profile.ftp_w != null) {
         profile = { ...profile, ftp_derived_version: DERIVED_METRICS_VERSION, ftp_derived_at: nowIso };
@@ -1785,6 +1851,7 @@ export function createMemoryStore(
         activity_laps: [],
         activity_streams: Array.from(activityStreams.values()),
         daily_training_load: dailyLoad as unknown as Record<string, unknown>[],
+        daily_readiness: Array.from(dailyReadiness.values()) as unknown as Record<string, unknown>[],
         observations: observations as unknown as Record<string, unknown>[],
         user_source_priorities: Array.from(userPriorities.entries()).map(([type_code, source_order]) => ({ user_id: userId, type_code, source_order })),
         observation_types: [],
@@ -1814,6 +1881,7 @@ export function createMemoryStore(
     async deleteAccount() {
       activities.length = 0;
       observations.length = 0;
+      dailyReadiness.clear();
       userPriorities.clear();
       dailyLoad.length = 0;
       goals.length = 0;

@@ -10,7 +10,7 @@ import type { ActivityRecord, RiderProfile } from '@pedalcrew/coach-core';
 import type { LocalClubRecord, RideOptionPickRecord, RiderClubMembershipRecord } from './rideOptions';
 
 export type RideAccountServiceStatus = 'ready' | 'needs_signin' | 'not_used' | 'not_set_up';
-export type RideAccountCapability = 'ride_pulls' | 'routes_to_garmin' | 'event_signups';
+export type RideAccountCapability = 'ride_pulls' | 'routes_to_garmin' | 'daily_body_check' | 'event_signups';
 
 export interface RideAccountStatusRecord {
   id: string;
@@ -50,6 +50,7 @@ export interface AutomationPathSelection {
 const CAP_LABELS: Record<RideAccountCapability, string> = {
   ride_pulls: 'Ride pulls',
   routes_to_garmin: 'Routes to Garmin',
+  daily_body_check: 'Daily body check (HRV, resting HR, sleep)',
   event_signups: 'Event sign-ups (just-in-time)',
 };
 
@@ -108,12 +109,12 @@ export function buildAccountSetupItems(input: {
     service: 'garmin_connect',
     label: 'Garmin Connect',
     url: 'https://connect.garmin.com',
-    capabilities: ['ride_pulls', 'routes_to_garmin'],
+    capabilities: ['ride_pulls', 'routes_to_garmin', 'daily_body_check'],
     default_selected: usesGarmin || true,
     signin_url: 'https://connect.garmin.com/signin',
     linking_step:
       'Optional: if the rider also uses Strava, check Garmin Connect → Connected Apps → Strava auto-upload is on.',
-    verify_check: 'Garmin Connect activities page loads (connect.garmin.com/modern/activities).',
+    verify_check: 'Garmin Connect dashboard loads (connect.garmin.com/modern/home) showing activities and Health Stats (HRV, resting HR, sleep, Body Battery).',
   });
 
   addItem({
@@ -233,3 +234,21 @@ export const HOST_ACCOUNT_SETUP_INSTRUCTIONS = [
   'After verifying each service, call Pedal Crew report_account_status({ service, status: "ready" | "needs_signin" | "not_used", linked_to, checked_at }). Pedal Crew stores ONLY status flags.',
   'Re-auth only on failure: never nag on a schedule. If a future automation fails because a session expired, call report_account_status({ service, status: "needs_signin" }), ask the rider once to sign in again right then, retry, and report "ready".',
 ].join(' ');
+
+export function resolveWearableBodyCheckSource(statuses: RideAccountStatusRecord[]): {
+  source: 'garmin' | 'whoop' | 'oura' | 'apple_health';
+  label: string;
+  url: string;
+} {
+  const byService = new Map(statuses.map((s) => [s.service, s]));
+  if (byService.get('whoop')?.status === 'ready') {
+    return { source: 'whoop', label: 'WHOOP', url: 'https://app.whoop.com' };
+  }
+  if (byService.get('oura')?.status === 'ready') {
+    return { source: 'oura', label: 'Oura', url: 'https://cloud.ouraring.com' };
+  }
+  if (byService.get('apple_health')?.status === 'ready') {
+    return { source: 'apple_health', label: 'Apple Health', url: '' };
+  }
+  return { source: 'garmin', label: 'Garmin Connect', url: 'https://connect.garmin.com/modern/home' };
+}

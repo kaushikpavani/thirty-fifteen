@@ -157,6 +157,11 @@ export const DEFAULT_SOURCE_PRIORITIES: Record<string, { source_order: string[];
   blood_panel: { source_order: ['blood_lab', 'manual'], overlap_window_minutes: 1440 },
   steps: { source_order: ['garmin', 'apple_health', 'oura', 'whoop', 'manual'], overlap_window_minutes: 1440 },
   vo2max: { source_order: ['garmin', 'apple_health', 'intervals_icu', 'manual'], overlap_window_minutes: 1440 },
+  body_battery: { source_order: ['garmin', 'manual'], overlap_window_minutes: 720 },
+  stress_avg: { source_order: ['garmin', 'oura', 'whoop', 'manual'], overlap_window_minutes: 1440 },
+  training_readiness: { source_order: ['garmin', 'oura', 'whoop', 'manual'], overlap_window_minutes: 720 },
+  hrv_status: { source_order: ['garmin', 'whoop', 'oura', 'manual'], overlap_window_minutes: 720 },
+  subjective_readiness: { source_order: ['manual'], overlap_window_minutes: 720 },
 };
 
 export function roundTo(value: number, decimals: number): number {

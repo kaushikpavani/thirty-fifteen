@@ -57,7 +57,38 @@ export const garminAdapter: ObservationAdapter = {
     pushNum('resting_hr', asNum(payload.resting_hr) ?? asNum(payload.restingHeartRate) ?? asNum(payload.resting_hr_bpm), 'bpm');
     pushNum('steps', asNum(payload.steps) ?? asNum(payload.totalSteps), 'steps', endAt);
     pushNum('vo2max', asNum(payload.vo2max) ?? asNum(payload.vo2MaxValue), 'ml/kg/min');
-    pushNum('readiness_score', asNum(payload.trainingReadiness) ?? asNum(payload.bodyBatteryHighest) ?? asNum(payload.readiness_score), 'score');
+    pushNum('body_battery', asNum(payload.body_battery) ?? asNum(payload.bodyBatteryAtWake) ?? asNum(payload.bodyBattery) ?? asNum(payload.bodyBatteryHighest), 'score');
+    pushNum('stress_avg', asNum(payload.stress_avg) ?? asNum(payload.averageStressLevel) ?? asNum(payload.avgStress), 'score');
+    pushNum('training_readiness', asNum(payload.training_readiness) ?? asNum(payload.trainingReadiness) ?? asNum(payload.trainingReadinessScore), 'score');
+    pushNum('sleep_score', asNum(payload.sleep_score) ?? asNum(payload.sleepScore), 'score');
+    const explicitSleepH = asNum(payload.sleep_hours) ?? (asNum(payload.sleepTimeSeconds) != null ? roundTo(asNum(payload.sleepTimeSeconds)! / 3600, 2) : null);
+    if (explicitSleepH != null) {
+      pushNum('sleep_hours', explicitSleepH, 'h', endAt);
+    }
+    const hrvStatus = asStr(payload.hrv_status) ?? asStr(payload.hrvStatus);
+    if (hrvStatus) {
+      out.push({
+        type_code: 'hrv_status',
+        start_at: startAt,
+        end_at: null,
+        local_date: localDate,
+        value_text: hrvStatus,
+        source: 'garmin',
+        source_record_id: recId,
+        device,
+        confidence: 0.9,
+        dedupe_key: buildObservationDedupeKey({
+          source: 'garmin',
+          type_code: 'hrv_status',
+          source_record_id: recId,
+          start_at: startAt,
+          local_date: localDate,
+        }),
+        raw_payload: payload,
+        actor,
+        schema_version: 1,
+      });
+    }
 
     const wt = asNum(payload.weight_kg) ?? asNum(payload.weight);
     if (wt != null) {
@@ -74,6 +105,9 @@ export const garminAdapter: ObservationAdapter = {
       const lightMin = lightS != null ? roundTo(lightS / 60, 1) : 0;
       const awakeMin = awakeS != null ? roundTo(awakeS / 60, 1) : 0;
       const totalMin = roundTo(deepMin + remMin + lightMin, 1);
+      if (explicitSleepH == null && totalMin > 0) {
+        pushNum('sleep_hours', roundTo(totalMin / 60, 2), 'h', endAt);
+      }
       const score = asNum(payload.sleepScore);
       out.push({
         type_code: 'sleep_session',

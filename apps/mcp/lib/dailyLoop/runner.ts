@@ -111,9 +111,12 @@ export async function runHourlyDailyLoop(supabase: SupabaseClient, now = new Dat
 
       if (!viewedToday && nowMin >= dueMin && nowMin < dueMin + 60) {
         const weekStart = isoWeekStart(clock.isoDate);
-        const plan = generateWeeklyPlan(rider, weekStart);
+        const store = createSupabaseStore(supabase, rider.user_id, rider.email);
+        const savedPlan = await store.getTrainingPlan(weekStart);
+        const plan = savedPlan ?? generateWeeklyPlan(rider, weekStart);
         const todayPlan = plan.days.find((d) => d.local_date === clock.isoDate);
         const fuel = getDayTypeFuelCue(todayPlan?.fuel_day_type ?? 'easy', rider.weight_kg);
+        const todayReadiness = await store.getDailyReadiness(clock.isoDate);
 
         const res = await sendGuardedEmail({
           supabase,
@@ -121,6 +124,7 @@ export async function runHourlyDailyLoop(supabase: SupabaseClient, now = new Dat
           to: rider.email,
           subject: `[${BRAND.name}] Today: ${todayPlan?.workout_title ?? 'Ride'}`,
           text: [
+            ...(todayReadiness ? [`Body check: ${todayReadiness.headline}`] : []),
             `Good morning! Today's plan: ${todayPlan?.workout_title ?? 'Easy Spin'} (${todayPlan?.target_duration_min ?? 0} min).`,
             `Fuel & sleep: ${fuel.summary} ${fuel.sleep_cue}`,
             '',

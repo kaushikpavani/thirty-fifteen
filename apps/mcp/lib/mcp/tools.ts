@@ -35,6 +35,9 @@ import {
   mergeActivityChannels,
   loadMethodLabel,
   resolveMaxHrBpm,
+  applyReadinessToPlanDay,
+  computeDailyReadiness,
+  revertReadinessAdjustment,
   weeklyRampCapPct,
   classifyGoal,
   ONBOARDING_GOAL_LABEL,
@@ -69,6 +72,7 @@ import { buildLivePreRideBrief, type RideDetailPatchInput } from './preRideBrief
 import {
   buildAccountSetupItems,
   buildDailyBriefNeedsSigninNote,
+  resolveWearableBodyCheckSource,
   HOST_ACCOUNT_SETUP_INSTRUCTIONS,
   resolveAutomationPaths,
   type RideAccountCapability,
@@ -847,7 +851,7 @@ export function buildRecommendedRoutine(timezone = 'America/Los_Angeles', briefT
     schedule: `Daily at ${briefTimeLocal} (${timezone})`,
     brief_time_local: briefTimeLocal,
     timezone,
-    prompt: `Every morning at ${briefTimeLocal} (${timezone}): (1) Call Pedal Crew get_sync_status. If I have a ${providerLabel} login saved in my chat app and haven’t synced since yesterday’s rides, open Strava (Garmin Connect fallback), download each ride’s original file (strava.com/activities/<id>/export_original) and POST it to activity_upload_url (or pass file_base64 to log_activity; if export isn’t available, read full Overview + Analysis stats including avg/max HR, avg/weighted/max power, cadence, calories, elevation, moving time and call log_activity). If sign-in fails or needs approval, skip syncing and note it in one short line. (2) Call Pedal Crew get_today_brief and message me with today’s brief in plain text (yesterday’s summary, today’s workout with duration, the fueling and sleep cue, and any question Pedal Crew wants answered). Scheduled runs usually show no card, so use the summary in the tool result text; only mention metrics that exist and never comment on missing sensors.`,
+    prompt: `Every morning at ${briefTimeLocal} (${timezone}): (1) Call Pedal Crew get_sync_status. If I have a ${providerLabel} login saved in my chat app and haven’t synced since yesterday’s rides, open Strava (Garmin Connect fallback), download each ride’s original file (strava.com/activities/<id>/export_original) and POST it to activity_upload_url (or pass file_base64 to log_activity; if export isn’t available, read full Overview + Analysis stats including avg/max HR, avg/weighted/max power, cadence, calories, elevation, moving time and call log_activity). If sign-in fails or needs approval, skip syncing and note it in one short line. (2) Daily body check: check my connected wearable from ride_account_statuses (Garmin Connect if connected, or WHOOP / Oura / Apple Health if that’s what I use). Open it in my signed-in browser, read last night’s numbers (resting HR, overnight HRV average and HRV status, sleep duration/score/stages, Body Battery at wake, average stress, and Training Readiness if shown), and send them via Pedal Crew log_measurement using the matching source ("garmin", "whoop", "oura", or "apple_health"). If I’m not signed in or no numbers are available, skip this step quietly without mentioning it. (3) Call Pedal Crew get_today_brief and message me with today’s brief in plain text (the one-line Body check if present, yesterday’s summary, today’s workout with duration, the fueling and sleep cue, and any question Pedal Crew wants answered). Scheduled runs usually show no card, so use the summary in the tool result text; only mention metrics that exist and never comment on missing sensors.`,
     on_signin_failure: 'Re-auth only on failure (never nag on a schedule): if a step fails because a session expired, call report_account_status({ service, status: "needs_signin" }), ask the rider once to sign in again right then via your secure login flow, retry the step, and call report_account_status({ service, status: "ready" }).',
     email_push_note: 'Pedal Crew also sends daily morning emails as an additional push channel (adjustable via set_preferences).',
   };
@@ -2535,9 +2539,11 @@ export async function runGetTodayBrief(store: PedalCrewStore, input: { date?: st
   const profile = evolution?.profile ?? rawProfile;
   const goals = evolution?.goals ?? rawGoals;
   const weekStart = isoWeekStart(requestedDate);
-  const [existingPlan, picks] = await Promise.all([
+  const [existingPlan, picks, primaryObservations, dailyLoad] = await Promise.all([
     store.getTrainingPlan(weekStart),
     store.listRideOptionPicks({ fromDate: requestedDate, limit: 15 }),
+    isRiderToday ? store.listObservations({ primaryOnly: true, limit: 350 }) : Promise.resolve([]),
+    isRiderToday ? store.listDailyLoad() : Promise.resolve([]),
   ]);
 
   let plan = existingPlan;
@@ -2547,7 +2553,50 @@ export async function runGetTodayBrief(store: PedalCrewStore, input: { date?: st
       generateWeeklyPlan(profile, weekStart, events, false, { recentActivities: activities, recentAdherence, goals })
     );
   }
-  const todayPlan = plan.days.find((d) => d.local_date === requestedDate) ?? plan.days[0];
+  let todayPlan = plan.days.find((d) => d.local_date === requestedDate) ?? plan.days[0];
+
+  // Daily body check ("readiness") from wearables + subjective feel (only for rider's today, silent if no signals)
+  let todayReadiness = isRiderToday
+    ? computeDailyReadiness({
+        userId: store.userId,
+        localDate: requestedDate,
+        observations: primaryObservations,
+        todayPlan,
+        dailyLoad,
+      })
+    : null;
+
+  if (todayReadiness && todayPlan && isRiderToday) {
+    if (todayPlan.readiness_adjustment?.kept_original) {
+      todayReadiness = {
+        ...todayReadiness,
+        adjustment_applied: false,
+        rider_kept_original: true,
+      };
+    } else if (todayPlan.readiness_adjustment?.applied) {
+      todayReadiness = {
+        ...todayReadiness,
+        adjustment_applied: true,
+        rider_kept_original: false,
+      };
+    } else {
+      const adjRes = applyReadinessToPlanDay(todayPlan, todayReadiness, profile, activities);
+      if (adjRes.adjusted) {
+        plan = {
+          ...plan,
+          days: plan.days.map((d) => (d.local_date === todayPlan!.local_date ? adjRes.day : d)),
+        };
+        plan = await store.saveTrainingPlan(plan);
+        todayPlan = plan.days.find((d) => d.local_date === requestedDate) ?? adjRes.day;
+        todayReadiness = {
+          ...todayReadiness,
+          adjustment_applied: true,
+          rider_kept_original: false,
+        };
+      }
+    }
+    await store.upsertDailyReadiness(todayReadiness);
+  }
 
   // If the rider asked about tomorrow or a future date that has a key ride, route straight to the Pre-Ride Briefing!
   if (requestedDate > riderToday) {
@@ -2623,6 +2672,7 @@ export async function runGetTodayBrief(store: PedalCrewStore, input: { date?: st
 
   const text = [
     ...(whatsNew ? [whatsNew.line] : []),
+    ...(todayReadiness ? [`Body check: ${todayReadiness.headline}${todayReadiness.adjustment_applied ? ' (Say "keep the original" anytime to restore your planned session.)' : ''}`] : []),
     `${dayLabels.day_label} (${requestedDate}): ${todayPlan?.workout_title ?? 'Easy Ride'} (${todayPlan?.target_duration_min ?? 0} min)`,
     `Fuel & sleep: ${fuelCue.summary} ${fuelCue.sleep_cue}`,
     `${recentRideHeading}: ${yesterdayText}`,
@@ -2649,6 +2699,7 @@ export async function runGetTodayBrief(store: PedalCrewStore, input: { date?: st
       session_heading: dayLabels.session_heading,
       recent_ride_heading: recentRideHeading,
       planned_session: todayPlan ?? null,
+      ...(todayReadiness ? { readiness: todayReadiness } : {}),
       fuel_cue: fuelCue,
       max_hr_info: maxHrInfo,
       weekly_ramp_cap_pct: rampCapPct,
@@ -3166,7 +3217,7 @@ export async function runAdjustPlan(
   store: PedalCrewStore,
   input: {
     week?: string;
-    reason?: PlanAdjustReason;
+    reason?: PlanAdjustReason | 'keep_original';
     changes?: PlanDayOperation[] | string;
     intent?: string;
     note?: string;
@@ -3196,8 +3247,49 @@ export async function runAdjustPlan(
   const intent = input.intent ?? legacyText;
   const note = input.note ?? legacyText;
 
+  // Reversible readiness adjustment: restore exact original workout for targetDate
+  const wantsKeepOriginal =
+    input.reason === 'keep_original' ||
+    (typeof input.intent === 'string' && /\bkeep\s+(the\s+)?original\b/i.test(input.intent));
+  if (wantsKeepOriginal) {
+    const dayIdx = plan.days.findIndex((d) => d.local_date === targetDate);
+    if (dayIdx >= 0 && plan.days[dayIdx].readiness_adjustment?.applied) {
+      const { day: restoredDay } = revertReadinessAdjustment(plan.days[dayIdx]);
+      const nextPlan = {
+        ...plan,
+        days: plan.days.map((d, idx) => (idx === dayIdx ? restoredDay : d)),
+      };
+      const savedPlan = await store.saveTrainingPlan(nextPlan);
+      const existingReady = await store.getDailyReadiness(targetDate);
+      if (existingReady) {
+        await store.upsertDailyReadiness({
+          ...existingReady,
+          primary_source: existingReady.primary_source ?? 'manual',
+          adjustment_applied: false,
+          rider_kept_original: true,
+        });
+      }
+      const out: ToolOutput = {
+        view: 'week-plan',
+        relaySummary: true,
+        cardSummary: `restored original workout for ${targetDate}: ${restoredDay.workout_title} (${restoredDay.target_duration_min} min)`,
+        cardText: 'Restored your original workout for today.',
+        text: `Restored original workout for ${targetDate}: ${restoredDay.workout_title} (${restoredDay.target_duration_min} min, fuel: ${restoredDay.fuel_day_type}).`,
+        structuredContent: {
+          plan: savedPlan,
+          today,
+          restored_original: true,
+          changed_days: [targetDate],
+          change_summary: `Restored ${restoredDay.workout_title} (${restoredDay.target_duration_min} min) on ${targetDate}.`,
+        },
+      };
+      await store.saveIdempotent('adjust_plan', input.client_id, out);
+      return out;
+    }
+  }
+
   const res = applyPlanAdjustment(plan, {
-    reason: input.reason,
+    reason: input.reason === 'keep_original' ? 'schedule' : input.reason,
     changes: structuredOps,
     intent,
     note,

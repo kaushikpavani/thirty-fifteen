@@ -447,7 +447,7 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
         CARD_TOOL_RULE,
       inputSchema: {
         week: z.string().optional().describe('Target week: "current" (default), "next", or any YYYY-MM-DD date in that week'),
-        reason: z.enum(['travel', 'weather', 'fatigue', 'illness', 'schedule']).optional(),
+        reason: z.enum(['travel', 'weather', 'fatigue', 'illness', 'schedule', 'keep_original']).optional(),
         changes: z.array(PlanDayOperationSchema).min(1).max(14).optional().describe('Structured day-level operations to apply'),
         intent: z.string().min(1).max(500).optional().describe('High-level adjustment request resolved by coach rules when changes is omitted'),
         note: z.string().max(500).optional().describe('Rider’s free-text reason kept in plan history'),
@@ -962,7 +962,7 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
         linked_to: z.array(z.string().max(60)).max(6).optional().describe('Services linked to this account (e.g. ["garmin_connect"] on ride_with_gps).'),
         service_label: z.string().max(100).optional(),
         service_url: z.string().url().optional(),
-        capabilities: z.array(z.enum(['ride_pulls', 'routes_to_garmin', 'event_signups'])).max(3).optional(),
+        capabilities: z.array(z.enum(['ride_pulls', 'routes_to_garmin', 'daily_body_check', 'event_signups'])).max(4).optional(),
         checked_at: z.string().max(40).optional().describe('ISO-8601 timestamp of the harmless verification check.'),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },

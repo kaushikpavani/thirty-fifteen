@@ -73,6 +73,7 @@ describe('Backend Data Rights, Provenance & RLS Coverage Guard', () => {
       activity_laps: [],
       activity_streams: [],
       daily_training_load: [],
+      daily_readiness: [],
       observations: [],
       user_source_priorities: [],
       observation_types: [],
