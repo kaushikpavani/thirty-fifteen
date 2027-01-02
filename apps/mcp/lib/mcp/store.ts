@@ -25,6 +25,10 @@ import type {
 import { ACTIVITY_FILES_BUCKET } from '../dataRights/deleteAccount';
 import { revokeIntervalsConnection } from '../ingest/intervalsOAuth';
 import type { RideAccountCapability, RideAccountServiceStatus, RideAccountStatusRecord } from './accountSetup';
+import type { PreRideBrief } from '@pedalcrew/coach-core';
+import { buildPreRideBriefEmail } from '../dailyLoop/preRideEmail';
+import { sendGuardedEmail } from '../dailyLoop/resend';
+import { appBaseUrl } from './config';
 
 export interface DailyLoopPrefs {
   user_id: string;
@@ -120,6 +124,7 @@ export interface PedalCrewStore {
   }): Promise<RiderClubMembershipRecord>;
   listRideOptionPicks(opts?: { fromDate?: string; limit?: number }): Promise<RideOptionPickRecord[]>;
   listRideAccountStatuses(): Promise<RideAccountStatusRecord[]>;
+  sendPreRideBriefEmailNow(brief: PreRideBrief): Promise<{ sent: boolean; alreadySent?: boolean; to: string | null; skippedReason?: string }>;
   upsertRideAccountStatus(input: {
     service: string;
     service_label: string;
@@ -789,6 +794,31 @@ export function createSupabaseStore(
       if (error) throw new Error(`rider_club_memberships insert failed: ${error.message}`);
       return data as RiderClubMembershipRecord;
     },
+    async sendPreRideBriefEmailNow(brief) {
+      const prof = await this.getProfile();
+      const to = prof.email || userEmail;
+      if (!to) return { sent: false, to: null, skippedReason: 'no_email_on_account' };
+      const bucket10m = Math.floor(Date.now() / 600_000);
+      const idempotencyKey = `pre-ride-ondemand/${userId}/${brief.date}/${bucket10m}`;
+      const email = buildPreRideBriefEmail(brief, { settingsUrl: `${appBaseUrl()}/settings` });
+      const client = supabase;
+      const res = await sendGuardedEmail({
+        supabase: client,
+        userId,
+        to,
+        subject: email.subject,
+        text: email.text,
+        html: email.html,
+        kind: 'event_brief',
+        idempotencyKey,
+      });
+      return {
+        sent: res.sent,
+        alreadySent: res.skippedReason === 'already_sent',
+        to,
+        skippedReason: res.skippedReason,
+      };
+    },
     async listRideAccountStatuses() {
       const { data } = await supabase
         .from('ride_account_statuses')
@@ -1019,6 +1049,7 @@ export function createMemoryStore(
   const clubMemberships: RiderClubMembershipRecord[] = [];
   const rideOptionPicks: RideOptionPickRecord[] = [];
   const rideAccountStatuses: RideAccountStatusRecord[] = [];
+  const sentBriefEmailKeys = new Set<string>();
   const plans = new Map<string, TrainingPlan>();
   const connections = new Map<string, ExternalConnectionRow>();
   const activityStreams = new Map<string, Record<string, unknown>>();
@@ -1260,6 +1291,17 @@ export function createMemoryStore(
       };
       clubMemberships.unshift(rec);
       return rec;
+    },
+    async sendPreRideBriefEmailNow(brief) {
+      const to = profile.email || userEmail;
+      if (!to) return { sent: false, to: null, skippedReason: 'no_email_on_account' };
+      const bucket10m = Math.floor(Date.now() / 600_000);
+      const key = `pre-ride-ondemand/${userId}/${brief.date}/${bucket10m}`;
+      if (sentBriefEmailKeys.has(key)) {
+        return { sent: false, alreadySent: true, to, skippedReason: 'already_sent' };
+      }
+      sentBriefEmailKeys.add(key);
+      return { sent: true, alreadySent: false, to };
     },
     async listRideAccountStatuses() {
       return [...rideAccountStatuses].sort((a, b) => a.service.localeCompare(b.service));

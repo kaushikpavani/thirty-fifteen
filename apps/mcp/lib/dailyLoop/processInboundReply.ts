@@ -11,7 +11,7 @@
  */
 
 import { parseEmailReply } from '@pedalcrew/ai';
-import { BRAND } from '@pedalcrew/coach-core';
+import { BRAND, riderLocalDate } from '@pedalcrew/coach-core';
 import { appBaseUrl } from '../mcp/config';
 import type { PedalCrewStore } from '../mcp/store';
 import {
@@ -129,7 +129,7 @@ export async function processInboundReply(
 
   // 6. Strip quoted thread history in memory; never persist raw email text
   const replyText = extractReplyBody(email.text);
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const todayIso = riderLocalDate(profile.timezone);
   const aiRes = await parseEmailReply({
     replyText,
     todayIso,
@@ -223,7 +223,7 @@ export async function processInboundReply(
     });
     confirmLines.push(out.text);
   } else if (parsed.intent === 'pause' && parsed.pause_days) {
-    const until = new Date(Date.now() + parsed.pause_days * 86400_000).toISOString().slice(0, 10);
+    const until = riderLocalDate(profile.timezone, parsed.pause_days);
     const out = await runSetPreferences(store, {
       paused_until: until,
       client_id: `email:${email.emailId}:pause`,

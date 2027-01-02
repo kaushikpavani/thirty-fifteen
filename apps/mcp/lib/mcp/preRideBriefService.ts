@@ -5,7 +5,9 @@
  */
 
 import {
+  addCalendarDays,
   buildPreRideBrief,
+  riderLocalDate,
   buildRidePrescription,
   buildWeatherSnapshot,
   computeRouteBearingDeg,
@@ -55,24 +57,8 @@ export interface RideDetailPatchInput {
   fetchFn?: typeof fetch;
 }
 
-function addDaysIso(iso: string, days: number): string {
-  const d = new Date(`${iso}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
-}
-
-function todayIsoInTz(tz?: string | null): string {
-  try {
-    return new Intl.DateTimeFormat('en-CA', {
-      timeZone: tz || 'America/Los_Angeles',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).format(new Date());
-  } catch {
-    return new Date().toISOString().slice(0, 10);
-  }
-}
+const addDaysIso = addCalendarDays;
+const todayIsoInTz = (tz?: string | null) => riderLocalDate(tz);
 
 export async function buildLivePreRideBrief(
   store: PedalCrewStore,
@@ -82,6 +68,7 @@ export async function buildLivePreRideBrief(
   weatherSnapshot: WeatherSnapshot | null;
   pickId: string | null;
   eventId: string | null;
+  alreadyBriefEmailed: boolean;
 }> {
   const [profile, activities, events, picks] = await Promise.all([
     store.getProfile(),
@@ -417,5 +404,6 @@ export async function buildLivePreRideBrief(
     weatherSnapshot,
     pickId: pick?.id ?? null,
     eventId: event?.id ?? null,
+    alreadyBriefEmailed: Boolean(pick?.day_before_brief_sent_at || event?.day_before_brief_sent_at || planDay?.day_before_brief_sent_at),
   };
 }

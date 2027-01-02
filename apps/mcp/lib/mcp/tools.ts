@@ -3,7 +3,10 @@ import {
   KG_PER_LB,
   METERS_PER_MILE,
   buildFitFile,
+  addCalendarDays,
   buildRidePrescription,
+  formatRelativeDayLabel,
+  riderLocalDate,
   buildPreRideBriefSummaryText,
   type PreRideBrief,
   type PaceGroup,
@@ -196,6 +199,8 @@ function buildModelStructuredContent(
         status: 'shown',
         view: 'account_setup',
         ...(sc.summary ? { summary: sc.summary } : {}),
+        ...(sc.email_sent !== undefined ? { email_sent: sc.email_sent } : {}),
+        ...(sc.email_sent_confirmation ? { email_sent_confirmation: sc.email_sent_confirmation } : {}),
         ...(sc.automation_paths ? { automation_paths: sc.automation_paths } : {}),
         ...(sc.host_instructions ? { host_instructions: sc.host_instructions } : {}),
         ...(sc.services ? { services: sc.services } : {}),
@@ -2436,48 +2441,73 @@ export async function runGetTodayBrief(store: PedalCrewStore, input: { date?: st
     store.listGoals(),
     store.listEvents(),
   ]);
-  await store.stampBriefViewed();
+  const riderToday = todayIsoInTz(profile.timezone);
+  const requestedDate = input.date ?? riderToday;
+  const isRiderToday = requestedDate === riderToday;
+  const weekStart = isoWeekStart(requestedDate);
+  const [existingPlan, picks] = await Promise.all([
+    store.getTrainingPlan(weekStart),
+    store.listRideOptionPicks({ fromDate: requestedDate, limit: 15 }),
+  ]);
 
-  const today = input.date ?? todayIsoInTz(profile.timezone);
-  const weekStart = isoWeekStart(today);
-  let plan = await store.getTrainingPlan(weekStart);
+  let plan = existingPlan;
   if (!plan || !plan.days || plan.days.length === 0) {
-    // No saved week yet (e.g. first brief after Quick Setup): generate and save it so the brief is never empty.
-    const [recentActivities, recentAdherence, planGoals] = await Promise.all([
-      store.listActivities(40),
-      loadRecentAdherence(store),
-      store.listGoals(),
-    ]);
+    const recentAdherence = await loadRecentAdherence(store);
     plan = await store.saveTrainingPlan(
-      generateWeeklyPlan(profile, weekStart, events, false, { recentActivities, recentAdherence, goals: planGoals })
+      generateWeeklyPlan(profile, weekStart, events, false, { recentActivities: activities, recentAdherence, goals })
     );
   }
-  const todayPlan = plan.days.find((d) => d.local_date === today) ?? plan.days[0];
+  const todayPlan = plan.days.find((d) => d.local_date === requestedDate) ?? plan.days[0];
+
+  // If the rider asked about tomorrow or a future date that has a key ride, route straight to the Pre-Ride Briefing!
+  if (requestedDate > riderToday) {
+    const hasPick = picks.some((p) => p.plan_date === requestedDate);
+    const hasEvent = events.some((e) => e.status === 'planned' && e.event_date === requestedDate);
+    const isKeyDay =
+      hasPick ||
+      hasEvent ||
+      todayPlan?.workout_type === 'long' ||
+      todayPlan?.workout_type === 'event' ||
+      (todayPlan?.target_duration_min ?? 0) >= 105;
+    if (isKeyDay) {
+      return runGetRideBrief(store, { date: requestedDate });
+    }
+  }
+
+  // Only stamp last_brief_viewed_at when viewing TODAY's brief — viewing tomorrow/future dates never suppresses today's or tomorrow's email!
+  if (isRiderToday) {
+    await store.stampBriefViewed();
+  }
+
+  const dayLabels = formatRelativeDayLabel(requestedDate, riderToday);
   const fuelCue = getDayTypeFuelCue(todayPlan?.fuel_day_type ?? 'easy', profile.weight_kg, profile.sex);
   const maxHrInfo = resolveMaxHrBpm(profile);
   const rampCapPct = weeklyRampCapPct(profile.age_range);
 
-  const yesterdayDate = new Date(`${today}T00:00:00Z`);
-  yesterdayDate.setUTCDate(yesterdayDate.getUTCDate() - 1);
-  const yesterdayIso = yesterdayDate.toISOString().slice(0, 10);
+  const yesterdayIso = addCalendarDays(requestedDate, -1);
   const yesterdayActivities = activities.filter((a) => a.local_date === yesterdayIso);
+  const recentRideHeading = isRiderToday ? 'Yesterday' : `Recent ride (${yesterdayIso})`;
   const activeGoals = goals.filter((g) => g.status === 'active');
   if (!profile.onboarding_completed_at && activeGoals.length === 0 && activities.length === 0) {
     // Brand-new rider: keep showing the Welcome card, but make the result readable when no card is
     // on screen (e.g. a scheduled routine) by including a starter brief from default settings.
     const welcome = await runGetOnboarding(store, { step: 'welcome' });
-    const starterPlan = plan.days.find((d) => d.local_date === today) ?? plan.days[0];
+    const starterPlan = plan.days.find((d) => d.local_date === requestedDate) ?? plan.days[0];
     return {
       ...welcome,
       relaySummary: true,
       text: [
         'Setup isn’t finished yet. Show the Welcome card, or if no card is visible, share this starter brief and invite the rider to finish Quick Setup (get_onboarding step "questions").',
-        `Today (${today}): ${starterPlan?.workout_title ?? 'Easy Ride'} (${starterPlan?.target_duration_min ?? 0} min)`,
+        `${dayLabels.day_label} (${requestedDate}): ${starterPlan?.workout_title ?? 'Easy Ride'} (${starterPlan?.target_duration_min ?? 0} min)`,
         `Fuel & sleep: ${fuelCue.summary} ${fuelCue.sleep_cue}`,
       ].join('\n'),
       structuredContent: {
         ...welcome.structuredContent,
-        date: today,
+        date: requestedDate,
+      rider_today: riderToday,
+      day_label: dayLabels.day_label,
+      session_heading: dayLabels.session_heading,
+      recent_ride_heading: recentRideHeading,
         planned_session: starterPlan ?? null,
         fuel_cue: fuelCue,
         setup_pending: true,
@@ -2499,9 +2529,9 @@ export async function runGetTodayBrief(store: PedalCrewStore, input: { date?: st
   const accountSigninNote = buildDailyBriefNeedsSigninNote(accountStatuses);
 
   const text = [
-    `Today (${today}): ${todayPlan?.workout_title ?? 'Easy Ride'} (${todayPlan?.target_duration_min ?? 0} min)`,
+    `${dayLabels.day_label} (${requestedDate}): ${todayPlan?.workout_title ?? 'Easy Ride'} (${todayPlan?.target_duration_min ?? 0} min)`,
     `Fuel & sleep: ${fuelCue.summary} ${fuelCue.sleep_cue}`,
-    `Yesterday: ${yesterdayText}`,
+    `${recentRideHeading}: ${yesterdayText}`,
     activeGoals.length > 0
       ? `Active goals: ${activeGoals.map((g) => `${g.title} (P${g.priority})`).join(', ')}`
       : 'No active goals set yet — use set_goal anytime.',
@@ -2514,14 +2544,18 @@ export async function runGetTodayBrief(store: PedalCrewStore, input: { date?: st
     cardText: 'Here is today’s brief. Tell me if anything changed, like how you feel or your plans.',
     text,
     structuredContent: {
-      date: today,
+      date: requestedDate,
+      rider_today: riderToday,
+      day_label: dayLabels.day_label,
+      session_heading: dayLabels.session_heading,
+      recent_ride_heading: recentRideHeading,
       planned_session: todayPlan ?? null,
       fuel_cue: fuelCue,
       max_hr_info: maxHrInfo,
       weekly_ramp_cap_pct: rampCapPct,
       yesterday_activities: yesterdayActivities,
       active_goals: activeGoals,
-      brief_viewed_stamped: true,
+      brief_viewed_stamped: isRiderToday,
       ...(accountSigninNote ? { account_signin_note: accountSigninNote } : {}),
     },
   };
@@ -2541,7 +2575,7 @@ export async function runGetProgress(
   const windowDays = input.window_days ?? 28;
   const conflicts = detectGoalConflicts(goals);
 
-  const cutoff = new Date(Date.now() - windowDays * 86400_000).toISOString().slice(0, 10);
+  const cutoff = riderLocalDate(profile.timezone, -windowDays);
   const recent = activities.filter((a) => a.local_date >= cutoff && a.is_primary !== false);
   const totalSec = recent.reduce((s, a) => s + a.duration_s, 0);
   const totalDist = recent.reduce((s, a) => s + (a.distance_m ?? 0), 0);
@@ -3965,7 +3999,7 @@ export async function runExportMyData(store: PedalCrewStore): Promise<ToolOutput
   const bundle = await store.exportAllUserData();
   const zipBytes = buildUserExportZip(bundle);
 
-  const fileName = `exports/pedalcrew-export-${new Date().toISOString().slice(0, 10)}.zip`;
+  const fileName = `exports/pedalcrew-export-${riderLocalDate()}.zip`;
   const downloadUrl = await store.uploadExportFile(fileName, zipBytes, 'application/zip', 86400);
 
   return {
@@ -4031,12 +4065,34 @@ export async function runDeleteMyData(store: PedalCrewStore, input: { confirm: b
 // 20. get_ride_brief
 export async function runGetRideBrief(
   store: PedalCrewStore,
-  input: RideDetailPatchInput = {}
+  input: RideDetailPatchInput & { send_email?: boolean } = {}
 ): Promise<ToolOutput> {
-  const [{ brief }, accountStatuses] = await Promise.all([
+  const [{ brief, pickId, eventId }, accountStatuses] = await Promise.all([
     buildLivePreRideBrief(store, input),
     store.listRideAccountStatuses(),
   ]);
+
+  let emailSentConfirmation: string | null = null;
+  let emailSent = false;
+  if (input.send_email) {
+    const emailRes = await store.sendPreRideBriefEmailNow(brief);
+    if (emailRes.sent && emailRes.to) {
+      emailSent = true;
+      emailSentConfirmation = `Sent to ${emailRes.to} — the card below has the same briefing.`;
+      const sentIso = new Date().toISOString();
+      if (pickId) {
+        await store.updateRideOptionPickDetails(pickId, { day_before_brief_sent_at: sentIso });
+      }
+      if (eventId) {
+        await store.upsertEvent({ id: eventId, title: brief.ride.title, event_date: brief.date, day_before_brief_sent_at: sentIso });
+      }
+    } else if (emailRes.alreadySent && emailRes.to) {
+      emailSent = true;
+      emailSentConfirmation = `Already sent to ${emailRes.to} a moment ago — the card below has the same briefing.`;
+    } else {
+      emailSentConfirmation = `Couldn’t send the email right now (${emailRes.skippedReason || 'no email on account'}) — the full briefing is in the card below.`;
+    }
+  }
   const automationPaths = resolveAutomationPaths(accountStatuses);
   const summary = buildPreRideBriefSummaryText(brief);
   const chosenGarminPathNote =
@@ -4055,7 +4111,7 @@ export async function runGetRideBrief(
     ? morningNeeded
       ? `If the Pedal Crew card rendered above, don't restate it. If no card is visible (e.g. scheduled task), summarize this for the rider: ${brief.morning_weather_change!.summary} | Updated kit: ${brief.kit_advice.join(' ')}`
       : `No morning weather update needed for ${brief.ride.title} (${brief.date}) — forecast is steady since last night. Stay quiet.`
-    : `If the Pedal Crew card rendered above, don't restate it. If no card is visible (e.g. scheduled task), summarize this for the rider: ${summary}${missingNote}${chosenGarminPathNote}${brief.route.gpx_download_url || brief.ride.route_url ? ' [Garmin route push rule: ' + "Do this yourself in your own browser — NEVER hand the click back to the rider. Order of attempts: (1) If signed in to ridewithgps.com (ask the rider once for a one-time secure sign-in and remember it), open route_url and click its \"Send to Garmin\" button (uses RWGPS linked to Garmin). (2) Otherwise, get the route GPX (RWGPS export, or Pedal Crew’s signed gpx_download_url if already supplied) and import it into Garmin Connect → Courses (connect.garmin.com/modern/courses). Once saved, confirm: \"Saved — it’ll appear on your device at next sync.\"" + ']' : ''}`;
+    : `${emailSentConfirmation ? emailSentConfirmation + ' ' : ''}If the Pedal Crew card rendered above, don't restate it. If no card is visible (e.g. scheduled task), summarize this for the rider: ${summary}${missingNote}${chosenGarminPathNote}${brief.route.gpx_download_url || brief.ride.route_url ? ' [Garmin route push rule: ' + "Do this yourself in your own browser — NEVER hand the click back to the rider. Order of attempts: (1) If signed in to ridewithgps.com (ask the rider once for a one-time secure sign-in and remember it), open route_url and click its \"Send to Garmin\" button (uses RWGPS linked to Garmin). (2) Otherwise, get the route GPX (RWGPS export, or Pedal Crew’s signed gpx_download_url if already supplied) and import it into Garmin Connect → Courses (connect.garmin.com/modern/courses). Once saved, confirm: \"Saved — it’ll appear on your device at next sync.\"" + ']' : ''}`;
 
   const nextActions: NextAction[] = [];
   if (brief.route.gpx_download_url || brief.ride.route_url) {
@@ -4082,6 +4138,7 @@ export async function runGetRideBrief(
       gpx_download_url: brief.route.gpx_download_url ?? null,
       route_url: brief.ride.route_url ?? null,
       summary,
+      ...(emailSentConfirmation ? { email_sent: emailSent, email_sent_confirmation: emailSentConfirmation } : {}),
       brief,
       automation_paths: automationPaths,
       next_actions: nextActions,

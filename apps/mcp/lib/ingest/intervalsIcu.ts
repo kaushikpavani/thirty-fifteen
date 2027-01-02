@@ -1,3 +1,4 @@
+import { riderLocalDate } from '@pedalcrew/coach-core';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   findDuplicateActivity,
@@ -106,8 +107,8 @@ export async function syncIntervalsIcu(
   const token = decryptSecret(conn.encrypted_credentials);
   const authHeader = `Bearer ${token}`;
   const athleteId = encodeURIComponent(conn.external_athlete_id);
-  const oldest = options.oldestDate ?? new Date(Date.now() - 30 * 86400_000).toISOString().slice(0, 10);
-  const newest = new Date().toISOString().slice(0, 10);
+  const oldest = options.oldestDate ?? riderLocalDate(undefined, -30);
+  const newest = riderLocalDate();
   const fetchFn = options.fetchFn ?? fetch;
 
   const { data: profile } = await supabase

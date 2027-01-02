@@ -1869,7 +1869,8 @@ const CLIENT_SCRIPT = `
   }
 
   function renderTodayBrief(p) {
-    setPill(fmtDateShort(p.date) || 'Today', 'accent');
+    const pillText = p.day_label && p.day_label !== 'Today' ? p.day_label + ' · ' + (fmtDateShort(p.date) || p.date) : (fmtDateShort(p.date) || 'Today');
+    setPill(pillText, 'accent');
     const session = p.planned_session;
     const fuel = p.fuel_cue || {};
     const yday = Array.isArray(p.yesterday_activities) ? p.yesterday_activities : [];
@@ -1877,7 +1878,7 @@ const CLIENT_SCRIPT = `
 
     return h('div', { class: 'stack' }, [
       h('div', { class: 'tile accent' }, [
-        h('p', { class: 'kicker' }, 'Today’s session'),
+        h('p', { class: 'kicker' }, p.session_heading || 'Today’s session'),
         h('h1', { style: 'margin-bottom:4px;' }, session ? session.workout_title : 'Easy Ride or Rest'),
         h('div', { class: 'chip-row', style: 'margin-top:8px;' }, [
           session ? h('span', { class: 'pill accent' }, (session.target_duration_min || 0) + ' min') : null,
@@ -1894,7 +1895,7 @@ const CLIENT_SCRIPT = `
           fuel.sleep_cue ? h('p', { class: 'muted', style: 'margin-top:4px;' }, fuel.sleep_cue) : null,
         ]),
         h('div', { class: 'tile' }, [
-          h('div', { class: 'stat-label' }, 'Yesterday'),
+          h('div', { class: 'stat-label' }, p.recent_ride_heading || 'Yesterday'),
           yday.length > 0
             ? h('div', { style: 'margin-top:4px;display:grid;gap:4px;' }, yday.map((a) =>
                 h('p', { style: 'font-size:13px;color:var(--fg);' },
@@ -2805,6 +2806,7 @@ const CLIENT_SCRIPT = `
     const fuel = b.on_bike_fueling || {};
 
     return h('div', { class: 'stack' }, [
+      p.email_sent_confirmation ? h('div', { class: 'adherence-pill on_target' }, p.email_sent_confirmation) : null,
       b.morning_weather_change && b.morning_weather_change.changed
         ? h('div', { class: 'wx-alert' }, b.morning_weather_change.summary)
         : null,

@@ -1,3 +1,4 @@
+import { riderLocalDate } from './dates';
 import { z } from 'zod';
 import type {
   ActivityLap,
@@ -507,7 +508,7 @@ export function executeQueryData(
   options: ExecuteQueryOptions = {}
 ): QueryDataResult {
   const input = QueryDataInputSchema.parse(rawInput);
-  const nowDate = options.nowDate ?? new Date().toISOString().slice(0, 10);
+  const nowDate = options.nowDate ?? riderLocalDate();
   const dateCol = DATE_COL[input.entity];
 
   const allEntityRows = ((dataset[input.entity] ?? []) as unknown as Record<string, unknown>[]).filter((r) =>

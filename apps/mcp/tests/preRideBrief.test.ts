@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createMemoryStore } from '../lib/mcp/store';
-import { runGetRideBrief, runPickRideOption, runUpdateRideDetails, buildRecommendedRoutines } from '../lib/mcp/tools';
+import { runGetRideBrief, runGetTodayBrief, runPickRideOption, runUpdateRideDetails, buildRecommendedRoutines } from '../lib/mcp/tools';
 import {
   buildGpxXml,
   parseGpxXml,
@@ -148,5 +148,96 @@ describe('Pre-Ride Briefing (MCP + route map + GPX + HTML email)', () => {
     const res = await runGetRideBrief(store, { date: '2027-01-03', fetchFn: mockOpenMeteoFetch });
     expect((res.structuredContent as { missing_route_details: boolean }).missing_route_details).toBe(true);
     expect(res.text).toContain('update_ride_details');
+  });
+
+  it('get_today_brief for tomorrow redirects key rides to ride-brief and never stamps last_brief_viewed_at', async () => {
+    const store = createMemoryStore('u-tz', 'tz@example.com');
+    await store.upsertProfile({
+      city: 'Redmond, WA',
+      timezone: 'America/Los_Angeles',
+      onboarding_completed_at: '2026-12-01T00:00:00Z',
+    });
+    const { riderLocalDate } = await import('@pedalcrew/coach-core');
+    const tomorrow = riderLocalDate('America/Los_Angeles', 1);
+
+    await runPickRideOption(store, {
+      plan_date: tomorrow,
+      option_kind: 'organized',
+      title: 'Cascade CHEW 1 Steady',
+      start_time: '10:00',
+      start_location: 'Sixty Acres Park, Redmond, WA',
+      distance_mi: 42,
+      elevation_ft: 2100,
+    });
+
+    const res = await runGetTodayBrief(store, { date: tomorrow });
+    expect(res.view).toBe('ride-brief');
+    const prefs = await store.getPrefs();
+    expect(prefs.last_brief_viewed_at ?? null).toBeNull();
+  });
+
+  it('get_today_brief for a non-key future date labels it Tomorrow (not Today) and leaves last_brief_viewed_at untouched', async () => {
+    const store = createMemoryStore('u-tz2', 'tz2@example.com');
+    await store.upsertProfile({
+      city: 'Redmond, WA',
+      timezone: 'America/Los_Angeles',
+      onboarding_completed_at: '2026-12-01T00:00:00Z',
+    });
+    const { riderLocalDate, generateWeeklyPlan, isoWeekStart } = await import('@pedalcrew/coach-core');
+    const tomorrow = riderLocalDate('America/Los_Angeles', 1);
+    const prof = await store.getProfile();
+    const plan = generateWeeklyPlan(prof, isoWeekStart(tomorrow));
+    // Force tomorrow to be a short easy spin (non-key)
+    for (const d of plan.days) {
+      if (d.local_date === tomorrow) {
+        d.workout_type = 'easy';
+        d.workout_title = 'Easy Spin';
+        d.target_duration_min = 45;
+      }
+    }
+    await store.saveTrainingPlan(plan);
+
+    const res = await runGetTodayBrief(store, { date: tomorrow });
+    expect(res.view).toBe('today-brief');
+    const sc = res.structuredContent as { day_label: string; session_heading: string; brief_viewed_stamped: boolean };
+    expect(sc.day_label).toBe('Tomorrow');
+    expect(sc.session_heading).toBe('Tomorrow’s session');
+    expect(sc.brief_viewed_stamped).toBe(false);
+    expect(res.text).toContain(`Tomorrow (${tomorrow})`);
+    expect((await store.getPrefs()).last_brief_viewed_at ?? null).toBeNull();
+  });
+
+  it('get_ride_brief({ send_email: true }) sends on demand (overriding scheduled opt-out), is 10-min idempotent, and marks day_before_brief_sent_at while viewing alone does not', async () => {
+    const store = createMemoryStore('u-email', 'rider@example.com');
+    await store.upsertProfile({
+      city: 'Redmond, WA',
+      timezone: 'America/Los_Angeles',
+      onboarding_completed_at: '2026-12-01T00:00:00Z',
+    });
+    await store.upsertPrefs({ pre_ride_email_enabled: false });
+    await runPickRideOption(store, {
+      plan_date: '2027-01-02',
+      option_kind: 'organized',
+      title: 'Cascade CHEW 1 Steady',
+      start_time: '10:00',
+      start_location: 'Sixty Acres Park, Redmond, WA',
+      distance_mi: 42,
+      elevation_ft: 2100,
+    });
+
+    // Viewing the card alone must NOT mark day_before_brief_sent_at
+    await runGetRideBrief(store, { date: '2027-01-02', fetchFn: mockOpenMeteoFetch });
+    let picks = await store.listRideOptionPicks({ fromDate: '2027-01-02' });
+    expect(picks[0].day_before_brief_sent_at ?? null).toBeNull();
+
+    // Explicit send_email: true sends right away even when pre_ride_email_enabled=false
+    const sent = await runGetRideBrief(store, { date: '2027-01-02', send_email: true, fetchFn: mockOpenMeteoFetch });
+    expect(sent.text).toContain('Sent to rider@example.com — the card below has the same briefing.');
+    picks = await store.listRideOptionPicks({ fromDate: '2027-01-02' });
+    expect(picks[0].day_before_brief_sent_at).toBeTruthy();
+
+    // Second call within 10 min is idempotent
+    const dup = await runGetRideBrief(store, { date: '2027-01-02', send_email: true, fetchFn: mockOpenMeteoFetch });
+    expect(dup.text).toContain('Already sent to rider@example.com a moment ago');
   });
 });

@@ -10,6 +10,7 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
+  addCalendarDays,
   BRAND,
   formatDistance,
   formatDurationHuman,
@@ -143,14 +144,12 @@ export async function runHourlyDailyLoop(supabase: SupabaseClient, now = new Dat
 
     // 2. Day-before Pre-Ride Briefing rich HTML email (~18:00 local for tomorrow's key rides)
     if (prefs?.pre_ride_email_enabled !== false && clock.hour === 18) {
-      const tomorrow = new Date(`${clock.isoDate}T00:00:00Z`);
-      tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
-      const tomorrowIso = tomorrow.toISOString().slice(0, 10);
+      const tomorrowIso = addCalendarDays(clock.isoDate, 1);
 
       const store = createSupabaseStore(supabase, rider.user_id, rider.email);
-      const { brief, weatherSnapshot, pickId, eventId } = await buildLivePreRideBrief(store, { date: tomorrowIso });
+      const { brief, weatherSnapshot, pickId, eventId, alreadyBriefEmailed } = await buildLivePreRideBrief(store, { date: tomorrowIso });
 
-      if (brief.is_key_ride) {
+      if (brief.is_key_ride && !alreadyBriefEmailed) {
         const email = buildPreRideBriefEmail(brief, { settingsUrl });
         const res = await sendGuardedEmail({
           supabase,
@@ -229,9 +228,7 @@ export async function runHourlyDailyLoop(supabase: SupabaseClient, now = new Dat
 
     // 3. Sunday 18:00 local weekly insight email
     if (prefs?.weekly_email_enabled !== false && clock.weekday === 0 && clock.hour === 18) {
-      const weekAgo = new Date(`${clock.isoDate}T00:00:00Z`);
-      weekAgo.setUTCDate(weekAgo.getUTCDate() - 6);
-      const weekAgoIso = weekAgo.toISOString().slice(0, 10);
+      const weekAgoIso = addCalendarDays(clock.isoDate, -6);
 
       const { data: acts } = await supabase
         .from('activities')
