@@ -25,7 +25,7 @@ import {
 import { buildOnboardingQuestions, parseEventDateFromText } from '../lib/mcp/tools';
 import { classifyGoal } from '@pedalcrew/coach-core';
 import { registerPedalCrewMcpServer } from '../lib/mcp/handler';
-import { createMemoryStore } from '../lib/mcp/store';
+import { createMemoryStore } from './helpers/memoryStore';
 
 describe('single-card onboarding selection state & auto-advance', () => {
   it('leaves the goal unselected (no default), keeps target date and weekly defaults, and hides How far? initially', () => {

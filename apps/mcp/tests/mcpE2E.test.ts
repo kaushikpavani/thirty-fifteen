@@ -4,7 +4,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { BRAND } from '@pedalcrew/coach-core';
 import { registerPedalCrewMcpServer } from '../lib/mcp/handler';
-import { createMemoryStore } from '../lib/mcp/store';
+import { createMemoryStore } from './helpers/memoryStore';
 import { extractFirstNameFromAuthUser } from '../lib/mcp/jwt';
 import { MCP_APP_MIME } from '../lib/mcp/views';
 
@@ -27,18 +27,15 @@ describe('End-to-end MCP server over JSON-RPC (all 15 tools + 11+ ui:// views)',
     const { client } = await createConnectedTestMcp();
 
     const toolsList = await client.listTools();
-    expect(toolsList.tools).toHaveLength(27);
+    expect(toolsList.tools).toHaveLength(22);
     const names = toolsList.tools.map((t) => t.name).sort();
     expect(names).toEqual([
       'add_club',
       'add_event',
       'adjust_plan',
-      'connect_source',
       'delete_my_data',
       'export_activity_file',
       'export_my_data',
-      'find_local_rides',
-      'get_account_setup',
       'get_onboarding',
       'get_plan',
       'get_progress',
@@ -48,15 +45,13 @@ describe('End-to-end MCP server over JSON-RPC (all 15 tools + 11+ ui:// views)',
       'get_today_brief',
       'log_activity',
       'log_measurement',
+      'manage_ride_accounts',
       'pick_ride_option',
       'query_data',
-      'report_account_status',
       'set_goal',
       'set_preferences',
       'set_profile',
-      'show_local_rides',
       'show_ride_options',
-      'update_ride_details',
     ]);
 
     const resList = await client.listResources();
@@ -411,7 +406,7 @@ describe('Card results do not repeat card data in text content', () => {
   it('exposes SEP-1865 _meta.ui.resourceUri + ui/resourceUri on every tool and text/html;profile=mcp-app + _meta.ui on every resource', async () => {
     const { client } = await createConnectedTestMcp();
     const toolsList = await client.listTools();
-    expect(toolsList.tools).toHaveLength(27);
+    expect(toolsList.tools).toHaveLength(22);
     for (const t of toolsList.tools) {
       const meta = (t as unknown as { _meta?: Record<string, unknown> })._meta;
       expect(meta, t.name).toBeDefined();

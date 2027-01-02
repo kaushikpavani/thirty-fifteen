@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { unzipSync, strFromU8 } from 'fflate';
 import { DERIVED_METRICS_VERSION } from '@pedalcrew/coach-core';
 import { normalizeObservationsForSource } from '../lib/ingest/adapters';
-import { createMemoryStore } from '../lib/mcp/store';
+import { createMemoryStore } from './helpers/memoryStore';
 import { runExportMyData, runLogActivity, runLogMeasurement } from '../lib/mcp/tools';
 import { buildUserExportZip } from '../lib/dataRights/exportZip';
 

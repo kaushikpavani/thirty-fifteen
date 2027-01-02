@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createMemoryStore } from '../lib/mcp/store';
+import { createMemoryStore } from './helpers/memoryStore';
 import { formatToolResult, runGetOnboarding, runSetPreferences, runSetProfile } from '../lib/mcp/tools';
 import { renderMcpViewHtml } from '../lib/mcp/views';
 

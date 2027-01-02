@@ -1,4 +1,5 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { createMcpHandler, withMcpAuth } from 'mcp-handler';
 import { z } from 'zod';
 import { BRAND, QueryDataInputSchema } from '@pedalcrew/coach-core';
@@ -22,6 +23,7 @@ import {
   runGetRideBrief,
   runUpdateRideDetails,
   runGetAccountSetup,
+  runManageRideAccounts,
   runReportAccountStatus,
   runAddClub,
   runGetOnboarding,
@@ -970,6 +972,61 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
     async (args) => formatToolResult(await runReportAccountStatus(getStore(), args))
   );
 
+  // Primary consolidated ride-accounts tool (unifies get_account_setup, report_account_status, and connect_source)
+  registerPedalCrewTool(
+    server,
+    'manage_ride_accounts',
+    {
+      title: 'Manage ride accounts',
+      description:
+        'View ride account setup (Strava, Garmin Connect, Ride with GPS, plus clubs the rider joined/picked), report host browser sign-in status (action="report"), or start/revoke optional Intervals.icu OAuth (action="intervals_start" | "intervals_revoke"). ' +
+        CARD_TOOL_RULE,
+      inputSchema: {
+        action: z
+          .enum(['status', 'report', 'intervals_start', 'intervals_revoke'])
+          .optional()
+          .describe('Default "status" shows the Ride Accounts card; "report" updates a service status; "intervals_start"/"intervals_revoke" manages Intervals.icu OAuth.'),
+        service: z.string().min(2).max(60).optional().describe('For action="report": service key (e.g. "strava", "garmin_connect", "ride_with_gps", or club slug).'),
+        status: z.enum(['ready', 'needs_signin', 'not_used']).optional().describe('For action="report": current session status in the host browser.'),
+        linked_to: z.array(z.string().max(60)).max(6).optional(),
+        service_label: z.string().max(100).optional(),
+        service_url: z.string().url().optional(),
+        capabilities: z.array(z.enum(['ride_pulls', 'routes_to_garmin', 'daily_body_check', 'event_signups'])).max(4).optional(),
+        checked_at: z.string().max(40).optional(),
+        provider: z.enum(['strava', 'garmin', 'intervals_icu', 'apple_health', 'google_health_connect', 'whoop', 'oura']).optional(),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    async (args) => formatToolResult(await runManageRideAccounts(getStore(), args))
+  );
+
+  // Hide legacy back-compat aliases from tools/list so chat hosts see a lean 22-tool surface,
+  // while tools/call continues to dispatch all legacy aliases seamlessly.
+  const LEGACY_TOOL_ALIASES = new Set<string>([
+    'update_ride_details',
+    'find_local_rides',
+    'show_local_rides',
+    'connect_source',
+    'get_account_setup',
+    'report_account_status',
+  ]);
+  const internalServer = server as unknown as {
+    _registeredTools?: Record<string, { enabled?: boolean; title?: string; description?: string; inputSchema?: z.ZodTypeAny; annotations?: unknown; _meta?: unknown }>;
+    server: {
+      _requestHandlers?: Map<string, (req: unknown, extra: unknown) => Promise<{ tools?: Array<{ name: string }> }>>;
+      setRequestHandler: (schema: unknown, handler: (req: unknown, extra: unknown) => Promise<unknown>) => void;
+    };
+  };
+  const origListHandler = internalServer.server._requestHandlers?.get('tools/list');
+  if (origListHandler) {
+    internalServer.server.setRequestHandler(ListToolsRequestSchema, async (req: unknown, extra: unknown) => {
+      const res = await origListHandler(req, extra);
+      return {
+        ...res,
+        tools: (res?.tools ?? []).filter((t) => !LEGACY_TOOL_ALIASES.has(t.name)),
+      };
+    });
+  }
 }
 
 const PEDAL_CREW_INSTRUCTIONS = [

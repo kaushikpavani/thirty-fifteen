@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createMemoryStore } from '../lib/mcp/store';
+import { createMemoryStore } from './helpers/memoryStore';
 import {
   runGetAccountSetup,
   runGetRideBrief,

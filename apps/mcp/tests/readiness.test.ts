@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { unzipSync, strFromU8 } from 'fflate';
 import { addCalendarDays, riderLocalDate, isoWeekStart } from '@pedalcrew/coach-core';
-import { createMemoryStore } from '../lib/mcp/store';
+import { createMemoryStore } from './helpers/memoryStore';
 import { runAdjustPlan, runExportMyData, runGetTodayBrief, runLogMeasurement, runSetProfile } from '../lib/mcp/tools';
 import { buildLivePreRideBrief } from '../lib/mcp/preRideBriefService';
 import { buildUserExportZip } from '../lib/dataRights/exportZip';

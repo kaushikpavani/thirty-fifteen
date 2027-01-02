@@ -14,7 +14,7 @@ import { renderChartPng, signChartToken, verifyChartToken } from '../lib/dailyLo
 import { decryptSecret, encryptSecret } from '../lib/ingest/crypto';
 import { mapIntervalsActivityToIngest } from '../lib/ingest/intervalsIcu';
 import { buildUserExportZip } from '../lib/dataRights/exportZip';
-import { createMemoryStore } from '../lib/mcp/store';
+import { createMemoryStore } from './helpers/memoryStore';
 
 describe('Resend free-tier quota guard & 3-tier priority ordering', () => {
   it('enforces 70/80/100 UTC daily thresholds and 3,000 monthly cap', () => {

@@ -8,7 +8,7 @@ import {
   USER_OWNED_TABLES,
 } from '../lib/dataRights/userTables';
 import { buildExportDocument, buildUserExportZip, type ExportBundleInput } from '../lib/dataRights/exportZip';
-import { createMemoryStore } from '../lib/mcp/store';
+import { createMemoryStore } from './helpers/memoryStore';
 import { runExportMyData, runLogActivity, runLogMeasurement } from '../lib/mcp/tools';
 
 const MIGRATIONS_DIR = resolve(__dirname, '../../../supabase/migrations');

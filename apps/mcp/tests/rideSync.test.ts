@@ -1,6 +1,6 @@
 import { describe, expect, it, afterEach } from 'vitest';
 import { gzipSync, strToU8 } from 'fflate';
-import { createMemoryStore } from '../lib/mcp/store';
+import { createMemoryStore } from './helpers/memoryStore';
 import { runConnectSource, runGetOnboarding, runGetSyncStatus, runLogActivity } from '../lib/mcp/tools';
 import { parseActivityFileBytes, estimateSilentEffortFromGeometry } from '../lib/ingest/activityFile';
 import { signActivityUploadToken, verifyActivityUploadToken } from '../lib/ingest/uploadToken';
