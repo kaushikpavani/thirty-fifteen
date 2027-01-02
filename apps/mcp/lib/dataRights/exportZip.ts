@@ -27,6 +27,7 @@ export interface ExportBundleInput {
   local_ride_results: Record<string, unknown>[];
   rider_club_memberships: Record<string, unknown>[];
   ride_option_picks: Record<string, unknown>[];
+  profile_question_log: Record<string, unknown>[];
   daily_loop_prefs: Record<string, unknown>[];
   daily_loop_sends: Record<string, unknown>[];
   mcp_write_idempotency: Record<string, unknown>[];
@@ -89,6 +90,7 @@ export function buildExportDocument(bundle: ExportBundleInput): Record<string, u
     local_ride_results: bundle.local_ride_results,
     rider_club_memberships: bundle.rider_club_memberships ?? [],
     ride_option_picks: bundle.ride_option_picks ?? [],
+    profile_question_log: bundle.profile_question_log ?? [],
     daily_loop_prefs: bundle.daily_loop_prefs,
     daily_loop_sends: bundle.daily_loop_sends,
     mcp_write_idempotency: bundle.mcp_write_idempotency,

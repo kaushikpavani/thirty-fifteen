@@ -1,4 +1,11 @@
 import {
+  CURRENT_SETUP_VERSION,
+  buildRiderProvenancePatch,
+  evolveRiderProfile,
+  recordProfileQuestionAnswer,
+  recordProfileQuestionSkip,
+} from './profileFields';
+import {
   BRAND,
   KG_PER_LB,
   METERS_PER_MILE,
@@ -1170,7 +1177,11 @@ export async function runGetOnboarding(
 
   const saved = profile.onboarding_completed_at
     ? profile
-    : await store.upsertProfile({ onboarding_completed_at: new Date().toISOString() });
+    : await store.upsertProfile({
+        onboarding_completed_at: new Date().toISOString(),
+        setup_version: CURRENT_SETUP_VERSION,
+        whats_new_seen_version: CURRENT_SETUP_VERSION,
+      });
   return buildAllSetOutput(store, saved, goals);
 }
 
@@ -1693,6 +1704,14 @@ async function resolveOrInferRideType(
         ride_type: inferred.ride_type,
         ride_type_source: inferred.source ?? 'inferred_history',
         ride_type_inferred_from: inferred.inferred_from as unknown as Record<string, unknown>,
+        field_provenance: {
+          ...(profile.field_provenance ?? {}),
+          ride_type: {
+            source: 'inferred',
+            inferred_from: inferred.source === 'inferred_clubs' ? 'club_memberships' : 'ride_history',
+            updated_at: new Date().toISOString(),
+          },
+        },
       });
     }
     return { profile, rideType: inferred.ride_type, activities, memberships };
@@ -1748,7 +1767,7 @@ export async function runGetRideOptions(
     include_plans?: boolean;
   }
 ): Promise<ToolOutput> {
-  const { profile: resolvedProfile, rideType, activities, memberships } = await resolveOrInferRideType(
+  const { profile: resolvedProfile, rideType: initialRideType, activities, memberships } = await resolveOrInferRideType(
     store,
     input.ride_type
   );
@@ -1757,24 +1776,45 @@ export async function runGetRideOptions(
   const today = todayIsoInTz(profile.timezone);
   const weekend = computeUpcomingWeekendDates(today);
 
-  // Lazy one-tap ask for ride type ONLY if unknown and no rides exist
-  if (!rideType) {
-    return {
-      view: 'ride-options',
-      cardSummary: 'one-tap ride type picker',
-      cardText: 'Pick your bike type in the card above so every suggestion strictly matches what you ride.',
-      text: 'What kind of riding do you do? Pick Road, Gravel, Mountain, or Mix so Pedal Crew filters every route and club strictly to your bike.',
-      structuredContent: {
-        state: 'needs_ride_type',
-        needs_ride_type: true,
-        scope,
-        date: input.date ?? null,
-        city: input.city ?? profile.city ?? null,
-        include_plans: Boolean(input.include_plans ?? scope === 'weekend'),
-        why: 'We filter every club, organized ride, and solo route strictly to your bike type.',
-      },
-    };
+  const rideOptEvo = profile.onboarding_completed_at
+    ? await evolveRiderProfile(store, {
+        surface: 'ride_options',
+        riderToday: today,
+        includeWhatsNew: false,
+        includeQuestion: !initialRideType,
+        profile,
+        activities,
+        memberships,
+      })
+    : null;
+  if (rideOptEvo?.profile) {
+    profile = rideOptEvo.profile;
   }
+  const effectiveRideType = initialRideType ?? profile.ride_type ?? null;
+
+  // Lazy one-tap ask for ride type ONLY if unknown, not inferred, and not suppressed by skip/1-per-day cap
+  if (!effectiveRideType) {
+    const canAsk = !profile.onboarding_completed_at || Boolean(rideOptEvo?.profile_question?.field_id === 'ride_type');
+    if (canAsk) {
+      return {
+        view: 'ride-options',
+        cardSummary: 'one-tap ride type picker',
+        cardText: 'Pick your bike type in the card above so every suggestion strictly matches what you ride.',
+        text: 'What kind of riding do you do? Pick Road, Gravel, Mountain, or Mix so Pedal Crew filters every route and club strictly to your bike.',
+        structuredContent: {
+          state: 'needs_ride_type',
+          needs_ride_type: true,
+          scope,
+          date: input.date ?? null,
+          city: input.city ?? profile.city ?? null,
+          include_plans: Boolean(input.include_plans ?? scope === 'weekend'),
+          why: 'We filter every club, organized ride, and solo route strictly to your bike type.',
+          ...(rideOptEvo?.profile_question ? { profile_question: rideOptEvo.profile_question } : {}),
+        },
+      };
+    }
+  }
+  const rideType: RideType = effectiveRideType ?? 'mixed';
 
   // Lazy location-first city resolution (same rules as find_local_rides)
   const savedHome = profile.city?.trim() || null;
@@ -2470,15 +2510,30 @@ export async function runAddClub(
 }
 
 export async function runGetTodayBrief(store: PedalCrewStore, input: { date?: string }): Promise<ToolOutput> {
-  const [profile, activities, goals, events] = await Promise.all([
+  const [rawProfile, activities, rawGoals, events] = await Promise.all([
     store.getProfile(),
     store.listActivities(30),
     store.listGoals(),
     store.listEvents(),
   ]);
-  const riderToday = todayIsoInTz(profile.timezone);
+  const riderToday = todayIsoInTz(rawProfile.timezone);
   const requestedDate = input.date ?? riderToday;
   const isRiderToday = requestedDate === riderToday;
+
+  const evolution = rawProfile.onboarding_completed_at
+    ? await evolveRiderProfile(store, {
+        surface: 'today_brief',
+        riderToday,
+        includeWhatsNew: isRiderToday,
+        includeQuestion: isRiderToday,
+        profile: rawProfile,
+        goals: rawGoals,
+        events,
+        activities,
+      })
+    : null;
+  const profile = evolution?.profile ?? rawProfile;
+  const goals = evolution?.goals ?? rawGoals;
   const weekStart = isoWeekStart(requestedDate);
   const [existingPlan, picks] = await Promise.all([
     store.getTrainingPlan(weekStart),
@@ -2563,7 +2618,11 @@ export async function runGetTodayBrief(store: PedalCrewStore, input: { date?: st
   const accountStatuses = await store.listRideAccountStatuses();
   const accountSigninNote = buildDailyBriefNeedsSigninNote(accountStatuses);
 
+  const whatsNew = evolution?.whats_new ?? null;
+  const profileQuestion = evolution?.profile_question ?? null;
+
   const text = [
+    ...(whatsNew ? [whatsNew.line] : []),
     `${dayLabels.day_label} (${requestedDate}): ${todayPlan?.workout_title ?? 'Easy Ride'} (${todayPlan?.target_duration_min ?? 0} min)`,
     `Fuel & sleep: ${fuelCue.summary} ${fuelCue.sleep_cue}`,
     `${recentRideHeading}: ${yesterdayText}`,
@@ -2571,6 +2630,11 @@ export async function runGetTodayBrief(store: PedalCrewStore, input: { date?: st
       ? `Active goals: ${activeGoals.map((g) => `${g.title} (P${g.priority})`).join(', ')}`
       : 'No active goals set yet — use set_goal anytime.',
     ...(accountSigninNote ? [accountSigninNote] : []),
+    ...(profileQuestion
+      ? [
+          `Quick question (${profileQuestion.why}): ${profileQuestion.prompt} Options: ${profileQuestion.options.map((o) => o.label).join(' · ')} (or Skip).`,
+        ]
+      : []),
   ].join('\n');
 
   return {
@@ -2591,6 +2655,9 @@ export async function runGetTodayBrief(store: PedalCrewStore, input: { date?: st
       yesterday_activities: yesterdayActivities,
       active_goals: activeGoals,
       brief_viewed_stamped: isRiderToday,
+      setup_version: profile.setup_version ?? null,
+      ...(whatsNew ? { whats_new: whatsNew } : {}),
+      ...(profileQuestion ? { profile_question: profileQuestion } : {}),
       ...(accountSigninNote ? { account_signin_note: accountSigninNote } : {}),
     },
   };
@@ -2779,6 +2846,9 @@ export async function runSetProfile(
     weekly_notes?: string;
     days_per_week?: string | number;
     ride_source_preference?: string;
+    answer_question_field?: string;
+    skip_question_field?: string;
+    question_surface?: string;
   }
 ): Promise<ToolOutput> {
   const cached = await store.getIdempotent<ToolOutput>('set_profile', input.client_id);
@@ -2793,11 +2863,38 @@ export async function runSetProfile(
     days_per_week,
     ride_source_preference,
     goal_kind: _goalKind,
+    answer_question_field,
+    skip_question_field,
+    question_surface,
     ...patch
   } = input;
   void _goalKind;
 
   const existing = await store.getProfile();
+  const riderToday = todayIsoInTz(existing.timezone);
+
+  if (typeof skip_question_field === 'string' && skip_question_field.trim()) {
+    const skipped = await recordProfileQuestionSkip(store, {
+      field_id: skip_question_field.trim(),
+      surface: question_surface,
+      riderToday,
+    });
+    const out: ToolOutput = {
+      view: 'onboarding-defaults',
+      cardText: skipped.confirmation,
+      text: skipped.confirmation,
+      structuredContent: {
+        question_skipped: true,
+        field_id: skip_question_field.trim(),
+        confirmation: skipped.confirmation,
+        permanently_suppressed: skipped.permanently_suppressed,
+        next_eligible_at: skipped.next_eligible_at,
+        profile: existing,
+      },
+    };
+    await store.saveIdempotent('set_profile', client_id, out);
+    return out;
+  }
   const availPatch: Record<string, unknown> = {
     ...(existing.availability && typeof existing.availability === 'object' ? existing.availability : {}),
     ...(patch.availability && typeof patch.availability === 'object'
@@ -2826,12 +2923,20 @@ export async function runSetProfile(
     onboarding_step && !patch.unit_system && !existing.onboarding_completed_at
       ? { unit_system: inferUnitSystemFromTimezone((patch.timezone as string | undefined) ?? existing.timezone) }
       : {};
+  const riderProvenance = buildRiderProvenancePatch(existing.field_provenance, patch);
   const saved = await store.upsertProfile({
     ...defaultPhil,
     ...inferredUnits,
     ...patch,
+    ...(riderProvenance ? { field_provenance: riderProvenance } : {}),
     ...(Object.keys(availPatch).length > 0 ? { availability: availPatch } : {}),
-    ...(shouldComplete ? { onboarding_completed_at: new Date().toISOString() } : {}),
+    ...(shouldComplete
+      ? {
+          onboarding_completed_at: new Date().toISOString(),
+          setup_version: CURRENT_SETUP_VERSION,
+          whats_new_seen_version: CURRENT_SETUP_VERSION,
+        }
+      : {}),
   });
 
   if (goal_title) {
@@ -2845,6 +2950,30 @@ export async function runSetProfile(
     }
     const goals = await store.listGoals();
     out = await buildAllSetOutput(store, saved, goals);
+  } else if (typeof answer_question_field === 'string' && answer_question_field.trim()) {
+    const fieldId = answer_question_field.trim();
+    const rawVal =
+      (patch[fieldId] as string | number | undefined) ??
+      (fieldId === 'weekly_commitment' ? (patch.weekly_hours_target as number | undefined) : undefined) ??
+      (fieldId === 'units' ? (patch.unit_system as string | undefined) : undefined) ??
+      'saved';
+    const answered = await recordProfileQuestionAnswer(store, {
+      field_id: fieldId,
+      value: rawVal,
+      surface: question_surface,
+      riderToday,
+    });
+    out = {
+      view: 'onboarding-defaults',
+      cardText: answered.confirmation,
+      text: answered.confirmation,
+      structuredContent: {
+        question_answered: true,
+        field_id: fieldId,
+        confirmation: answered.confirmation,
+        profile: saved,
+      },
+    };
   } else {
     out = {
       view: 'onboarding-defaults',
@@ -3303,6 +3432,14 @@ export async function runLogActivity(
         ride_type: inferred.ride_type,
         ride_type_source: inferred.source ?? 'inferred_history',
         ride_type_inferred_from: inferred.inferred_from as unknown as Record<string, unknown>,
+        field_provenance: {
+          ...(profile.field_provenance ?? {}),
+          ride_type: {
+            source: 'inferred',
+            inferred_from: inferred.source === 'inferred_clubs' ? 'club_memberships' : 'ride_history',
+            updated_at: new Date().toISOString(),
+          },
+        },
       });
     }
   };
@@ -3676,7 +3813,18 @@ export async function runLogMeasurement(
     (o) => (o.type_code === 'weight_kg' || o.type_code === 'weight') && o.is_primary && o.value_num != null
   );
   if (weightObs && weightObs.value_num != null) {
-    await store.upsertProfile({ weight_kg: weightObs.value_num });
+    const curProf = await store.getProfile();
+    await store.upsertProfile({
+      weight_kg: weightObs.value_num,
+      field_provenance: {
+        ...(curProf.field_provenance ?? {}),
+        weight_kg: {
+          source: resolvedSource === 'manual' ? 'rider' : 'inferred',
+          inferred_from: `observation:${resolvedSource}`,
+          updated_at: new Date().toISOString(),
+        },
+      },
+    });
   }
 
   await store.recordAuditEvent({

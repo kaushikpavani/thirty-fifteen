@@ -26,6 +26,35 @@ export type FuelDayType = 'easy' | 'moderate' | 'hard' | 'long' | 'race';
 export type EventPriority = 'A' | 'B' | 'C';
 export type RideType = 'road' | 'gravel' | 'mtb' | 'mixed';
 export type RideTypeSource = 'rider' | 'inferred_history' | 'inferred_clubs';
+export type FieldProvenanceSource = 'rider' | 'inferred' | 'converted' | 'default';
+
+export interface FieldProvenanceEntry {
+  source: FieldProvenanceSource;
+  inferred_from?: string | null;
+  updated_at: string;
+}
+
+export type ProfileQuestionSurface = 'today_brief' | 'ride_options' | 'local_rides' | 'pre_ride_brief';
+export type ProfileQuestionStatus = 'shown' | 'answered' | 'skipped';
+
+export interface ProfileQuestionLogRecord {
+  id: string;
+  user_id: string;
+  field_id: string;
+  surface: ProfileQuestionSurface | string;
+  status: ProfileQuestionStatus;
+  asked_date: string; // YYYY-MM-DD in rider local timezone
+  shown_count: number;
+  skip_count: number;
+  last_shown_at: string;
+  last_skipped_at?: string | null;
+  next_eligible_at?: string | null;
+  permanently_suppressed: boolean;
+  answered_at?: string | null;
+  answer_value?: string | null;
+  created_at?: string;
+  updated_at?: string;
+}
 export type RideOptionKind = 'organized' | 'club' | 'solo';
 
 export interface RideMixPrefs {
@@ -61,6 +90,9 @@ export interface RiderProfile {
   my_clubs?: string[];
   verified_email_aliases?: string[];
   onboarding_completed_at?: string | null;
+  setup_version?: number | null;
+  whats_new_seen_version?: number | null;
+  field_provenance?: Record<string, FieldProvenanceEntry>;
   ftp_derived_version?: string | null;
   ftp_derived_at?: string | null;
 }

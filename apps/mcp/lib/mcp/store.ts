@@ -11,6 +11,7 @@ import type {
   ObservationTypeRecord,
   PlanDay,
   PowerCurvePoint,
+  ProfileQuestionLogRecord,
   RiderProfile,
   TrainingPlan,
   AdherenceStatus,
@@ -166,6 +167,10 @@ export interface PedalCrewStore {
   }): Promise<RiderClubMembershipRecord>;
   listRideOptionPicks(opts?: { fromDate?: string; limit?: number }): Promise<RideOptionPickRecord[]>;
   listRideAccountStatuses(): Promise<RideAccountStatusRecord[]>;
+  listProfileQuestionLog(): Promise<ProfileQuestionLogRecord[]>;
+  upsertProfileQuestionLog(
+    input: Omit<ProfileQuestionLogRecord, 'id' | 'user_id' | 'created_at' | 'updated_at'>
+  ): Promise<ProfileQuestionLogRecord>;
   sendPreRideBriefEmailNow(brief: PreRideBrief): Promise<{ sent: boolean; alreadySent?: boolean; to: string | null; skippedReason?: string }>;
   upsertRideAccountStatus(input: {
     service: string;
@@ -247,6 +252,9 @@ const DEFAULT_PROFILE = (userId: string, email: string | null, displayName: stri
   ride_mix_prefs: {},
   my_clubs: [],
   verified_email_aliases: [],
+  setup_version: null,
+  whats_new_seen_version: null,
+  field_provenance: {},
 });
 
 const DEFAULT_PREFS = (userId: string): DailyLoopPrefs => ({
@@ -1125,6 +1133,30 @@ export function createSupabaseStore(
         console.error('[pedal-crew] ride_option_picks adherence update failed:', error.message);
       }
     },
+    async listProfileQuestionLog() {
+      const { data } = await supabase
+        .from('profile_question_log')
+        .select('*')
+        .eq('user_id', userId)
+        .order('last_shown_at', { ascending: false });
+      return (data ?? []) as ProfileQuestionLogRecord[];
+    },
+    async upsertProfileQuestionLog(input) {
+      const { data, error } = await supabase
+        .from('profile_question_log')
+        .upsert(
+          {
+            ...input,
+            user_id: userId,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: 'user_id,field_id' }
+        )
+        .select('*')
+        .single();
+      if (error) throw new Error(error.message);
+      return data as ProfileQuestionLogRecord;
+    },
     async exportAllUserData() {
       // Use service client (strictly scoped to userId) when available so 30/15 tables
       // with restricted rider SELECT policies (app_events, app_feedback) are included.
@@ -1155,6 +1187,7 @@ export function createSupabaseStore(
         local_ride_results,
         rider_club_memberships,
         ride_option_picks,
+        profile_question_log,
         daily_loop_prefs,
         daily_loop_sends,
         mcp_write_idempotency,
@@ -1184,6 +1217,7 @@ export function createSupabaseStore(
         fetchTable('local_ride_results'),
         fetchTable('rider_club_memberships'),
         fetchTable('ride_option_picks'),
+        fetchTable('profile_question_log'),
         fetchTable('daily_loop_prefs'),
         fetchTable('daily_loop_sends'),
         fetchTable('mcp_write_idempotency'),
@@ -1216,6 +1250,7 @@ export function createSupabaseStore(
         local_ride_results,
         rider_club_memberships,
         ride_option_picks,
+        profile_question_log,
         daily_loop_prefs,
         daily_loop_sends,
         mcp_write_idempotency,
@@ -1266,6 +1301,7 @@ export function createMemoryStore(
   const clubMemberships: RiderClubMembershipRecord[] = [];
   const rideOptionPicks: RideOptionPickRecord[] = [];
   const rideAccountStatuses: RideAccountStatusRecord[] = [];
+  const profileQuestionLog: ProfileQuestionLogRecord[] = [];
   const sentBriefEmailKeys = new Set<string>();
   const plans = new Map<string, TrainingPlan>();
   const connections = new Map<string, ExternalConnectionRow>();
@@ -1702,6 +1738,32 @@ export function createMemoryStore(
         row.matched_activity_id = patch.matched_activity_id;
       }
     },
+    async listProfileQuestionLog() {
+      return profileQuestionLog.map((r) => ({ ...r }));
+    },
+    async upsertProfileQuestionLog(input) {
+      const nowIso = new Date().toISOString();
+      const idx = profileQuestionLog.findIndex((r) => r.field_id === input.field_id);
+      if (idx >= 0) {
+        const updated: ProfileQuestionLogRecord = {
+          ...profileQuestionLog[idx],
+          ...input,
+          user_id: userId,
+          updated_at: nowIso,
+        };
+        profileQuestionLog[idx] = updated;
+        return { ...updated };
+      }
+      const created: ProfileQuestionLogRecord = {
+        ...input,
+        id: nextId('pql'),
+        user_id: userId,
+        created_at: nowIso,
+        updated_at: nowIso,
+      };
+      profileQuestionLog.push(created);
+      return { ...created };
+    },
     async exportAllUserData() {
       const planRows = Array.from(plans.values()).map((p) => ({
         week_start: p.week_start,
@@ -1735,6 +1797,7 @@ export function createMemoryStore(
         local_ride_results: localRideResults as unknown as Record<string, unknown>[],
         rider_club_memberships: clubMemberships as unknown as Record<string, unknown>[],
         ride_option_picks: rideOptionPicks as unknown as Record<string, unknown>[],
+        profile_question_log: profileQuestionLog as unknown as Record<string, unknown>[],
         daily_loop_prefs: [{ ...prefs } as unknown as Record<string, unknown>],
         daily_loop_sends: [],
         mcp_write_idempotency: Array.from(idempotency.entries()).map(([k, v]) => ({ key: k, response_json: v })),
@@ -1758,6 +1821,7 @@ export function createMemoryStore(
       localRideResults.length = 0;
       clubMemberships.length = 0;
       rideOptionPicks.length = 0;
+      profileQuestionLog.length = 0;
       plans.clear();
       auditEvents.length = 0;
       return {

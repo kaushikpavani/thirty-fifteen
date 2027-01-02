@@ -1316,6 +1316,64 @@ const CLIENT_SCRIPT = `
     });
   }
 
+  // Inline tools/call helper: returns { ok, payload, error } without replacing the entire card
+  function callServerToolInline(toolName, toolArgs) {
+    const startedAt = Date.now();
+    return new Promise((resolve) => {
+      const id = ++rpcId;
+      const timer = setTimeout(() => {
+        if (!pendingRpc.has(id)) return;
+        pendingRpc.delete(id);
+        sendTelemetry('tools_call_timeout', {
+          tool_name: toolName,
+          duration_ms: Date.now() - startedAt,
+          error_code: 'TIMEOUT',
+          used_fallback: false,
+        });
+        resolve({ ok: false, error: 'Timed out saving to Pedal Crew.' });
+      }, toolCallTimeoutMs);
+      pendingRpc.set(id, {
+        resolve: (res) => {
+          clearTimeout(timer);
+          const duration_ms = Date.now() - startedAt;
+          if (res && !res.isError) {
+            const viewData = res._meta && res._meta['pedalcrew/view'];
+            const payload = (viewData && typeof viewData === 'object') ? viewData : (res.structuredContent || res);
+            sendTelemetry('tools_call_ok', { tool_name: toolName, duration_ms, used_fallback: false });
+            resolve({ ok: true, payload });
+            return;
+          }
+          sendTelemetry('tools_call_bad_result', {
+            tool_name: toolName,
+            duration_ms,
+            error_code: res && res.isError ? 'TOOL_IS_ERROR' : 'UNEXPECTED_RESULT',
+            used_fallback: false,
+          });
+          resolve({ ok: false, error: 'Couldn’t save right now.' });
+        },
+        reject: (err) => {
+          clearTimeout(timer);
+          sendTelemetry('tools_call_error', {
+            tool_name: toolName,
+            duration_ms: Date.now() - startedAt,
+            error_code: err && err.code != null ? String(err.code) : 'RPC_ERROR',
+            used_fallback: false,
+          });
+          resolve({ ok: false, error: 'Couldn’t reach Pedal Crew.' });
+        },
+      });
+      postToHost({
+        jsonrpc: '2.0',
+        id,
+        method: 'tools/call',
+        params: {
+          name: toolName,
+          arguments: toolArgs || {},
+        },
+      });
+    });
+  }
+
   // DOM helpers
   function h(tag, attrs, children) {
     const el = document.createElement(tag);
@@ -1990,6 +2048,76 @@ const CLIENT_SCRIPT = `
     ]);
   }
 
+  function renderWhatsNewLine(wn) {
+    if (!wn || !wn.line) return null;
+    const cleanText = String(wn.line).replace(/^New:\s*/i, '');
+    return h('div', { class: 'whats-new-line' }, [
+      h('span', { class: 'whats-new-badge' }, 'What’s new'),
+      h('span', null, cleanText),
+    ]);
+  }
+
+  function renderProfileQuestionTile(q) {
+    if (!q || !q.prompt || !Array.isArray(q.options) || q.options.length === 0) return null;
+    const tile = h('div', { class: 'quick-q-tile', 'data-field-id': q.field_id || '' }, []);
+    const statusEl = h('p', { class: 'muted', style: 'display:none;margin:0;font-size:12px;' }, '');
+    const allButtons = [];
+
+    const setBusy = (busy, label) => {
+      for (const b of allButtons) b.disabled = busy;
+      if (busy) {
+        statusEl.style.display = 'block';
+        statusEl.className = 'muted';
+        statusEl.textContent = label || 'Saving…';
+      }
+    };
+
+    const runAction = async (toolArgs, busyLabel, defaultConfirm) => {
+      setBusy(true, busyLabel);
+      const res = await callServerToolInline(q.save_tool || 'set_profile', toolArgs);
+      if (res.ok) {
+        const msg = (res.payload && res.payload.confirmation) || defaultConfirm;
+        tile.innerHTML = '';
+        tile.appendChild(h('p', { class: 'quick-q-confirmed' }, '✓ ' + msg));
+        return;
+      }
+      for (const b of allButtons) b.disabled = false;
+      statusEl.style.display = 'block';
+      statusEl.className = 'muted';
+      statusEl.textContent = (res.error || 'Couldn’t save right now.') + ' ';
+      const retryBtn = h('button', { class: 'quick-q-skip', type: 'button' }, 'Retry');
+      retryBtn.addEventListener('click', () => runAction(toolArgs, busyLabel, defaultConfirm));
+      statusEl.appendChild(retryBtn);
+    };
+
+    const row = h('div', { class: 'quick-q-row' }, q.options.map((opt) => {
+      const btn = h('button', { class: 'btn quick-q-chip', type: 'button' }, opt.label);
+      allButtons.push(btn);
+      btn.addEventListener('click', () => {
+        runAction(opt.tool_args || {}, 'Saving…', 'Saved — ' + opt.label + '.');
+      });
+      return btn;
+    }));
+
+    if (q.skip_tool_args) {
+      const skipBtn = h('button', { class: 'quick-q-skip', type: 'button' }, 'Skip');
+      allButtons.push(skipBtn);
+      skipBtn.addEventListener('click', () => {
+        runAction(q.skip_tool_args, 'Skipping…', 'Got it — we won’t ask again for a month.');
+      });
+      row.appendChild(skipBtn);
+    }
+
+    tile.appendChild(h('div', { class: 'quick-q-head' }, [
+      h('p', { class: 'quick-q-prompt' }, q.prompt),
+      h('span', { class: 'pill', style: 'font-size:10px;' }, '1 quick tap'),
+    ]));
+    if (q.why) tile.appendChild(h('p', { class: 'quick-q-why' }, q.why));
+    tile.appendChild(row);
+    tile.appendChild(statusEl);
+    return tile;
+  }
+
   function renderTodayBrief(p) {
     const pillText = p.day_label && p.day_label !== 'Today' ? p.day_label + ' · ' + (fmtDateShort(p.date) || p.date) : (fmtDateShort(p.date) || 'Today');
     setPill(pillText, 'accent');
@@ -1999,6 +2127,7 @@ const CLIENT_SCRIPT = `
     const goals = Array.isArray(p.active_goals) ? p.active_goals : [];
 
     return h('div', { class: 'stack' }, [
+      p.whats_new ? renderWhatsNewLine(p.whats_new) : null,
       h('div', { class: 'tile accent' }, [
         h('p', { class: 'kicker' }, p.session_heading || 'Today’s session'),
         h('h1', { style: 'margin-bottom:4px;' }, session ? session.workout_title : 'Easy Ride or Rest'),
@@ -2033,6 +2162,7 @@ const CLIENT_SCRIPT = `
           h('span', { class: 'pill' }, 'P' + (g.priority || 2) + ' · ' + g.title + (g.deadline ? ' (' + g.deadline + ')' : ''))
         )),
       ]) : null,
+      p.profile_question ? renderProfileQuestionTile(p.profile_question) : null,
       h('div', { class: 'actions' }, [
         toolBtn('View 7-day plan', 'get_plan', {}, 'Show me my 7-day training plan.', { variant: 'primary', hintSay: 'show my 7-day plan' }),
         toolBtn('Make today lighter', 'adjust_plan', { reason: 'fatigue', intent: 'Make today’s workout lighter' }, 'Make today’s workout lighter.', { hintSay: 'make today’s workout lighter' }),
@@ -3052,6 +3182,28 @@ const CLIENT_SCRIPT = `
           });
           return btn;
         })),
+        p.profile_question && p.profile_question.skip_tool_args
+          ? (() => {
+              const skipWrap = h('div', { style: 'display:flex;justify-content:flex-end;' }, []);
+              const skipBtn = h('button', { class: 'quick-q-skip', type: 'button' }, 'Skip for now');
+              skipBtn.addEventListener('click', async () => {
+                skipBtn.disabled = true;
+                skipBtn.textContent = 'Skipping…';
+                const res = await callServerToolInline('set_profile', p.profile_question.skip_tool_args);
+                if (res.ok) {
+                  skipWrap.innerHTML = '';
+                  skipWrap.appendChild(
+                    h('p', { class: 'quick-q-confirmed' }, '✓ ' + ((res.payload && res.payload.confirmation) || 'Got it — we won’t ask again for a month.'))
+                  );
+                } else {
+                  skipBtn.disabled = false;
+                  skipBtn.textContent = 'Retry skip';
+                }
+              });
+              skipWrap.appendChild(skipBtn);
+              return skipWrap;
+            })()
+          : null,
       ]);
     }
 
@@ -3681,6 +3833,17 @@ export function renderMcpViewHtml(slug: McpViewSlug): string {
     color: #fcd34d;
   }
 
+  .whats-new-line { display: flex; align-items: flex-start; gap: 8px; padding: 9px 11px; border-radius: 10px; background: color-mix(in srgb, var(--accent) 10%, var(--card)); border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent); font-size: 12.5px; line-height: 1.4; color: var(--fg); }
+  .whats-new-badge { flex-shrink: 0; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; padding: 2px 6px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--accent); margin-top: 1px; }
+  .quick-q-tile { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 12px; display: grid; gap: 8px; }
+  .quick-q-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .quick-q-prompt { font-size: 13.5px; font-weight: 600; color: var(--fg); margin: 0; }
+  .quick-q-why { font-size: 12px; color: var(--fg-2); margin: 0; }
+  .quick-q-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .quick-q-chip { padding: 6px 11px; font-size: 12.5px; border-radius: 999px; }
+  .quick-q-skip { background: transparent; border: none; color: var(--fg-2); font-size: 12px; padding: 6px 8px; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+  .quick-q-skip:hover { color: var(--fg); }
+  .quick-q-confirmed { font-size: 12.5px; color: var(--ok, #34d399); font-weight: 500; margin: 0; }
 </style>
 </head>
 <body data-view="${escapeHtml(slug)}">
