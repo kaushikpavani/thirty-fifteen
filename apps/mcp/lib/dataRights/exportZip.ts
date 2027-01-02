@@ -21,6 +21,7 @@ export interface ExportBundleInput {
   training_plans: Record<string, unknown>[];
   plan_days: Record<string, unknown>[];
   external_connections: Record<string, unknown>[];
+  ride_account_statuses?: Record<string, unknown>[];
   local_ride_results: Record<string, unknown>[];
   rider_club_memberships: Record<string, unknown>[];
   ride_option_picks: Record<string, unknown>[];
@@ -80,6 +81,7 @@ export function buildExportDocument(bundle: ExportBundleInput): Record<string, u
     training_plans: bundle.training_plans,
     plan_days: bundle.plan_days,
     external_connections: sanitizedConnections,
+    ride_account_statuses: bundle.ride_account_statuses ?? [],
     local_ride_results: bundle.local_ride_results,
     rider_club_memberships: bundle.rider_club_memberships ?? [],
     ride_option_picks: bundle.ride_option_picks ?? [],

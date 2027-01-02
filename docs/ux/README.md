@@ -23,6 +23,9 @@ specs now include them.
 | [sound.md](sound.md) | Built-in music, coach voices, count-in, ticks, haptics |
 | [voice-script.md](voice-script.md) | Every spoken line, for re-recording with a human voice |
 | [chat-cards.md](chat-cards.md) | Pedal Crew hosted-chat onboarding flow and MCP App card specs (`ui://pedalcrew/*`) |
+| [ride-options.md](ride-options.md) | Plan-matched ride options, ride prescriptions, and post-ride adherence |
+| [pre-ride-brief.md](pre-ride-brief.md) | Pull + push pre-ride briefings, Open-Meteo weather, static route map PNG, and Garmin GPX push |
+| [ride-accounts.md](ride-accounts.md) | Zero-credential chat-app ride account automation (`get_account_setup`, `report_account_status`) |
 
 Design canvas (mockups, Sept 2026 redesign “Carbon & Ember”): see the shared Claude artifact
 “30/15 — Redesign”. Code in `src/theme/tokens.ts` is the living source for values.

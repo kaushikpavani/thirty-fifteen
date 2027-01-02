@@ -17,6 +17,7 @@ export const MCP_VIEW_SLUGS = [
   'local-rides',
   'ride-options',
   'ride-brief',
+  'account-setup',
   'export-ready',
   'delete-warning',
   'deleted',
@@ -122,6 +123,12 @@ export const MCP_APP_VIEWS: Record<McpViewSlug, McpViewDefinition> = {
     title: 'Pre-Ride Briefing',
     description: 'Distance, where the route goes, static map, Garmin GPX action, start/mid/finish weather, prescription, kit, bike check, and fueling.',
   },
+  'account-setup': {
+    slug: 'account-setup',
+    uri: `${BRAND.uiScheme}/account-setup`,
+    title: 'Ride Account Automation',
+    description: 'Pick which ride accounts your chat app handles (Strava, Garmin Connect, Ride with GPS, clubs) — status flags only, never passwords.',
+  },
   'export-ready': {
     slug: 'export-ready',
     uri: `${BRAND.uiScheme}/export-ready`,
@@ -166,6 +173,8 @@ export const MCP_TOOL_VIEWS = {
   add_club: MCP_APP_VIEWS['ride-options'].uri,
   get_ride_brief: MCP_APP_VIEWS['ride-brief'].uri,
   update_ride_details: MCP_APP_VIEWS['ride-brief'].uri,
+  get_account_setup: MCP_APP_VIEWS['account-setup'].uri,
+  report_account_status: MCP_APP_VIEWS['account-setup'].uri,
   get_today_brief: MCP_APP_VIEWS['today-brief'].uri,
   get_progress: MCP_APP_VIEWS['goal-dashboard'].uri,
   query_data: MCP_APP_VIEWS['metric-trends'].uri,
@@ -1793,6 +1802,18 @@ const CLIENT_SCRIPT = `
       h('div', null, [
         h('h2', null, 'How should I get your rides?'),
         h('div', { class: 'actions', style: 'margin-top:6px;' }, [
+          h('button', {
+            type: 'button',
+            class: 'btn primary',
+            onClick: (ev) => {
+              const b = ev.currentTarget;
+              b.disabled = true;
+              b.textContent = 'Opening…';
+              callServerTool('get_account_setup', {}, 'Let my chat app handle my ride accounts (Strava, Garmin Connect, Ride with GPS, and my clubs).', {
+                onFallback: () => { b.textContent = 'Sent ✓'; },
+              });
+            },
+          }, 'Let my chat app handle my ride accounts'),
           connectBtn('Have my chat app pull from Strava or Garmin', 'strava', 'Set up the daily evening ride check to pull my rides from Strava (or Garmin Connect) and log them into Pedal Crew.'),
           p.intervals_oauth_configured && p.intervals_connect_url
             ? h('a', { class: 'btn', href: p.intervals_connect_url, target: '_blank', rel: 'noopener noreferrer' }, 'Connect Intervals.icu (instant)')
@@ -2661,6 +2682,71 @@ const CLIENT_SCRIPT = `
 
 
 
+
+  function renderAccountSetup(p) {
+    const services = Array.isArray(p.services) ? p.services : [];
+    const readyCount = services.filter((s) => s.status === 'ready').length;
+    setPill(readyCount > 0 ? readyCount + ' ready' : 'Automation setup', readyCount > 0 ? 'accent' : 'muted');
+
+    const selected = new Set(services.filter((s) => s.default_selected || s.status === 'ready' || s.status === 'needs_signin').map((s) => s.service));
+    const statusLabel = (st) => {
+      if (st === 'ready') return 'Ready';
+      if (st === 'needs_signin') return 'Needs sign-in again';
+      if (st === 'not_used') return 'Not used';
+      return 'Not set up';
+    };
+
+    const rows = services.map((s) => {
+      const cb = h('input', { type: 'checkbox', checked: selected.has(s.service) ? 'checked' : undefined });
+      const row = h('label', { class: 'acct-row' + (selected.has(s.service) ? ' checked' : '') }, [
+        cb,
+        h('div', { style: 'flex:1;min-width:0;' }, [
+          h('div', { class: 'acct-head' }, [
+            h('span', { class: 'acct-name' }, s.label),
+            h('span', { class: 'acct-status ' + (s.status || 'not_set_up') }, statusLabel(s.status)),
+          ]),
+          h('div', { class: 'acct-meta' }, (s.capability_labels || []).join(' · ')),
+          s.linked_to && s.linked_to.length > 0
+            ? h('div', { class: 'acct-link' }, 'Linked to ' + s.linked_to.map((x) => x.replace(/_/g, ' ')).join(', '))
+            : null,
+        ]),
+      ]);
+      cb.addEventListener('change', () => {
+        if (cb.checked) { selected.add(s.service); row.classList.add('checked'); }
+        else { selected.delete(s.service); row.classList.remove('checked'); }
+      });
+      return row;
+    });
+
+    const setupBtn = h('button', { class: 'btn primary', type: 'button' }, 'Set up selected accounts');
+    setupBtn.addEventListener('click', () => {
+      const chosen = services.filter((s) => selected.has(s.service));
+      const names = chosen.map((s) => s.label).join(', ') || 'my ride accounts';
+      sendUserMessage(
+        'Please set up these ride accounts for me in your own browser using your secure login flow (never ask for my passwords in chat): ' +
+          names +
+          '. Link Ride with GPS to Garmin Connect if selected, verify each service with a quick read-only check, and call Pedal Crew report_account_status for each.',
+        setupBtn
+      );
+    });
+
+    const skipBtn = h('button', { class: 'btn', type: 'button' }, 'Not right now');
+    skipBtn.addEventListener('click', () => {
+      sendUserMessage('Skip ride account setup for now.', skipBtn);
+    });
+
+    return h('div', { class: 'stack' }, [
+      h('div', null, [
+        h('p', { class: 'kicker' }, 'Hands-free automation'),
+        h('h1', null, 'Let your chat app handle your ride accounts'),
+        h('p', { class: 'lead' }, p.context || 'Sign in once through your chat app’s secure login flow so it can pull rides, send routes to Garmin, and handle club sign-ups automatically.'),
+      ]),
+      h('div', { class: 'acct-list' }, rows),
+      h('p', { class: 'muted', style: 'font-size:11.5px;line-height:1.4;' }, 'Pedal Crew never sees your passwords, usernames, or tokens — only whether each account is ready.'),
+      h('div', { class: 'actions' }, [setupBtn, skipBtn]),
+    ]);
+  }
+
   function renderRideBrief(p) {
     const b = p.brief || p;
     const ride = b.ride || {};
@@ -3156,6 +3242,7 @@ const CLIENT_SCRIPT = `
     'local-rides': renderLocalRides,
     'ride-options': renderRideOptions,
     'ride-brief': renderRideBrief,
+    'account-setup': renderAccountSetup,
     'export-ready': renderExportReady,
     'delete-warning': renderDeleteWarning,
     deleted: renderDeleted,
@@ -3405,6 +3492,20 @@ export function renderMcpViewHtml(slug: McpViewSlug): string {
     color: var(--muted);
     line-height: 1.4;
   }
+
+
+  .acct-list { display: flex; flex-direction: column; gap: 8px; }
+  .acct-row { display: flex; align-items: flex-start; gap: 10px; padding: 12px; border-radius: 12px; background: var(--tile-bg); border: 1px solid var(--border); cursor: pointer; }
+  .acct-row.checked { border-color: rgba(34,197,94,0.45); background: rgba(34,197,94,0.05); }
+  .acct-row input[type=checkbox] { margin-top: 3px; accent-color: #22c55e; width: 16px; height: 16px; flex-shrink: 0; }
+  .acct-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%; }
+  .acct-name { font-size: 14px; font-weight: 700; color: var(--fg); }
+  .acct-status { font-size: 10.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+  .acct-status.ready { background: rgba(34,197,94,0.16); color: #4ade80; border: 1px solid rgba(34,197,94,0.35); }
+  .acct-status.needs_signin { background: rgba(245,158,11,0.16); color: #fbbf24; border: 1px solid rgba(245,158,11,0.35); }
+  .acct-status.not_set_up, .acct-status.not_used { background: rgba(148,163,184,0.12); color: var(--muted); border: 1px solid var(--border); }
+  .acct-meta { font-size: 12px; color: var(--muted); margin-top: 3px; line-height: 1.35; }
+  .acct-link { font-size: 11.5px; color: #38bdf8; margin-top: 3px; }
 
   .wx-strip { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
   .wx-cell { background: rgba(255,255,255,0.035); border: 1px solid var(--border); border-radius: 10px; padding: 10px 8px; }

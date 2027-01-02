@@ -24,6 +24,7 @@ import type {
 } from './rideOptions';
 import { ACTIVITY_FILES_BUCKET } from '../dataRights/deleteAccount';
 import { revokeIntervalsConnection } from '../ingest/intervalsOAuth';
+import type { RideAccountCapability, RideAccountServiceStatus, RideAccountStatusRecord } from './accountSetup';
 
 export interface DailyLoopPrefs {
   user_id: string;
@@ -118,6 +119,16 @@ export interface PedalCrewStore {
     status?: 'active' | 'muted';
   }): Promise<RiderClubMembershipRecord>;
   listRideOptionPicks(opts?: { fromDate?: string; limit?: number }): Promise<RideOptionPickRecord[]>;
+  listRideAccountStatuses(): Promise<RideAccountStatusRecord[]>;
+  upsertRideAccountStatus(input: {
+    service: string;
+    service_label: string;
+    service_url?: string | null;
+    capabilities?: RideAccountCapability[];
+    status: RideAccountServiceStatus;
+    linked_to?: string[];
+    checked_at?: string | null;
+  }): Promise<RideAccountStatusRecord>;
   saveRideOptionPick(input: Omit<RideOptionPickRecord, 'id' | 'user_id' | 'picked_at'>): Promise<RideOptionPickRecord>;
   updateRideOptionPickDetails(
     pickId: string,
@@ -778,6 +789,37 @@ export function createSupabaseStore(
       if (error) throw new Error(`rider_club_memberships insert failed: ${error.message}`);
       return data as RiderClubMembershipRecord;
     },
+    async listRideAccountStatuses() {
+      const { data } = await supabase
+        .from('ride_account_statuses')
+        .select('*')
+        .eq('user_id', userId)
+        .order('service', { ascending: true });
+      return (data ?? []) as RideAccountStatusRecord[];
+    },
+    async upsertRideAccountStatus(input) {
+      const now = new Date().toISOString();
+      const { data, error } = await supabase
+        .from('ride_account_statuses')
+        .upsert(
+          {
+            user_id: userId,
+            service: input.service.trim().toLowerCase(),
+            service_label: input.service_label.trim(),
+            service_url: input.service_url ?? null,
+            capabilities: input.capabilities ?? [],
+            status: input.status,
+            linked_to: input.linked_to ?? [],
+            checked_at: input.checked_at ?? now,
+            updated_at: now,
+          },
+          { onConflict: 'user_id,service' }
+        )
+        .select('*')
+        .single();
+      if (error) throw new Error(`ride_account_statuses upsert failed: ${error.message}`);
+      return data as RideAccountStatusRecord;
+    },
     async listRideOptionPicks(opts) {
       let q = supabase
         .from('ride_option_picks')
@@ -976,6 +1018,7 @@ export function createMemoryStore(
   const localClubs: LocalClubRecord[] = seed?.localClubs ?? [];
   const clubMemberships: RiderClubMembershipRecord[] = [];
   const rideOptionPicks: RideOptionPickRecord[] = [];
+  const rideAccountStatuses: RideAccountStatusRecord[] = [];
   const plans = new Map<string, TrainingPlan>();
   const connections = new Map<string, ExternalConnectionRow>();
   const activityStreams = new Map<string, Record<string, unknown>>();
@@ -1218,6 +1261,38 @@ export function createMemoryStore(
       clubMemberships.unshift(rec);
       return rec;
     },
+    async listRideAccountStatuses() {
+      return [...rideAccountStatuses].sort((a, b) => a.service.localeCompare(b.service));
+    },
+    async upsertRideAccountStatus(input) {
+      const now = new Date().toISOString();
+      const svc = input.service.trim().toLowerCase();
+      const existing = rideAccountStatuses.find((r) => r.service === svc);
+      if (existing) {
+        existing.service_label = input.service_label.trim();
+        if (input.service_url !== undefined) existing.service_url = input.service_url;
+        if (input.capabilities) existing.capabilities = input.capabilities;
+        existing.status = input.status;
+        if (input.linked_to) existing.linked_to = input.linked_to;
+        existing.checked_at = input.checked_at ?? now;
+        existing.updated_at = now;
+        return existing;
+      }
+      const rec: RideAccountStatusRecord = {
+        id: nextId('acct'),
+        user_id: userId,
+        service: svc,
+        service_label: input.service_label.trim(),
+        service_url: input.service_url ?? null,
+        capabilities: input.capabilities ?? [],
+        status: input.status,
+        linked_to: input.linked_to ?? [],
+        checked_at: input.checked_at ?? now,
+        updated_at: now,
+      };
+      rideAccountStatuses.push(rec);
+      return rec;
+    },
     async listRideOptionPicks(opts) {
       let rows = [...rideOptionPicks].sort((a, b) => b.plan_date.localeCompare(a.plan_date));
       if (opts?.fromDate) rows = rows.filter((r) => r.plan_date >= opts.fromDate!);
@@ -1275,6 +1350,7 @@ export function createMemoryStore(
         training_plans: planRows as unknown as Record<string, unknown>[],
         plan_days: planDayRows as unknown as Record<string, unknown>[],
         external_connections: Array.from(connections.values()) as unknown as Record<string, unknown>[],
+        ride_account_statuses: rideAccountStatuses as unknown as Record<string, unknown>[],
         local_ride_results: localRideResults as unknown as Record<string, unknown>[],
         rider_club_memberships: clubMemberships as unknown as Record<string, unknown>[],
         ride_option_picks: rideOptionPicks as unknown as Record<string, unknown>[],

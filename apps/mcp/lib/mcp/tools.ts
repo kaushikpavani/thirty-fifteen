@@ -55,6 +55,14 @@ import { buildUserExportZip } from '../dataRights/exportZip';
 import { USER_OWNED_TABLES } from '../dataRights/userTables';
 import { appBaseUrl } from './config';
 import { buildLivePreRideBrief, type RideDetailPatchInput } from './preRideBriefService';
+import {
+  buildAccountSetupItems,
+  buildDailyBriefNeedsSigninNote,
+  HOST_ACCOUNT_SETUP_INSTRUCTIONS,
+  resolveAutomationPaths,
+  type RideAccountCapability,
+  type RideAccountServiceStatus,
+} from './accountSetup';
 import type { PedalCrewStore } from './store';
 import { MCP_APP_VIEWS, type McpViewSlug } from './views';
 import {
@@ -182,6 +190,16 @@ function buildModelStructuredContent(
         ...(sc.recommended_routine ? { recommended_routine: sc.recommended_routine } : {}),
         ...(sc.evening_ride_check_routine ? { evening_ride_check_routine: sc.evening_ride_check_routine } : {}),
         ...(sc.recommended_routines ? { recommended_routines: sc.recommended_routines } : {}),
+      };
+    case 'account-setup':
+      return {
+        status: 'shown',
+        view: 'account_setup',
+        ...(sc.summary ? { summary: sc.summary } : {}),
+        ...(sc.automation_paths ? { automation_paths: sc.automation_paths } : {}),
+        ...(sc.host_instructions ? { host_instructions: sc.host_instructions } : {}),
+        ...(sc.services ? { services: sc.services } : {}),
+        ...withActions,
       };
     case 'ride-brief':
       return {
@@ -791,7 +809,7 @@ export function buildEveningRideCheckRoutine(
     timezone,
     prompt:
       `Every evening at ${checkTimeLocal} (${timezone}): (1) Call Pedal Crew get_sync_status to get the date range since my last sync and a 1-hour signed activity_upload_url. (2) Open ${providerLabel} in my logged-in browser and check for any rides in that date range. (3) Main path: for each new ride (or any ride logged earlier without a file), download the original file — on Strava use strava.com/activities/<id>/export_original (or the activity menu "..." → "Export Original"); on Garmin Connect use the gear icon → "Export File" — and upload it by POSTing the file to activity_upload_url (or passing file_base64 to log_activity). Pedal Crew saves the raw file and full per-second streams (power, HR, cadence, speed, elevation, GPS) and computes NP, IF, TSS, power curve, and HR zones automatically. (4) Fallback only if original-file export isn’t available: read all stats from both the Strava Overview and Analysis tabs — including avg/max HR, avg power, weighted/normalized power, max power, cadence, calories, elevation gain, moving time, distance, and start time (power and HR from my devices are real data and must be included, never left out) — and call log_activity. (5) If there are no new rides, call get_sync_status({ mark_checked: true, source: "strava" }) and skip quietly without messaging me. (6) If new rides were logged, message me a short post-ride note using the summary from Pedal Crew (what the ride did for my goal, plus fueling and recovery). Only mention metrics that exist; never comment on missing sensors or say you checked for heart rate or power. If sign-in fails or needs approval, skip syncing and note it in one short line. (7) Pre-ride briefing: call Pedal Crew get_ride_brief for tomorrow. If is_key_ride is true (any long, event, organized/club, or picked ride), first ensure distance, climbing, start time/place, and the route link/GPX are saved (if missing_route_details is true, fetch them from the event/club page and call update_ride_details), then message me the pre-ride briefing in plain text (distance, climbing, expected duration, where it goes, start time/place, weather, pace group/zones, kit, bike check, fueling, and offer to send the route to Garmin — when asked, (1) open route_url on ridewithgps.com yourself in your own browser and click Send to Garmin [one-time secure sign-in if needed], or (2) export/download Pedal Crew’s signed GPX and import it into Garmin Connect → Courses, ask for a one-time secure sign-in if needed, never tell the rider to tap it themselves, and confirm “It’ll appear on your device at next sync”). On the morning of a key ride (~90 min before rollout), call get_ride_brief({ date: today, check_morning_update: true }) and message me ONLY if morning_update_needed is true.`,
-    on_signin_failure: 'Skip syncing and mention in one short line that Strava/Garmin sign-in needs attention.',
+    on_signin_failure: 'Re-auth only on failure (never nag on a schedule): if a step fails because a session expired, call report_account_status({ service, status: "needs_signin" }), ask the rider once to sign in again right then via your secure login flow, retry the step, and call report_account_status({ service, status: "ready" }).',
     skip_if_no_new_rides: true,
   };
 }
@@ -805,7 +823,7 @@ export function buildRecommendedRoutine(timezone = 'America/Los_Angeles', briefT
     brief_time_local: briefTimeLocal,
     timezone,
     prompt: `Every morning at ${briefTimeLocal} (${timezone}): (1) Call Pedal Crew get_sync_status. If I have a ${providerLabel} login saved in my chat app and haven’t synced since yesterday’s rides, open Strava (Garmin Connect fallback), download each ride’s original file (strava.com/activities/<id>/export_original) and POST it to activity_upload_url (or pass file_base64 to log_activity; if export isn’t available, read full Overview + Analysis stats including avg/max HR, avg/weighted/max power, cadence, calories, elevation, moving time and call log_activity). If sign-in fails or needs approval, skip syncing and note it in one short line. (2) Call Pedal Crew get_today_brief and message me with today’s brief in plain text (yesterday’s summary, today’s workout with duration, the fueling and sleep cue, and any question Pedal Crew wants answered). Scheduled runs usually show no card, so use the summary in the tool result text; only mention metrics that exist and never comment on missing sensors.`,
-    on_signin_failure: 'Skip ride import, still call get_today_brief, and mention in one short line that sign-in needs attention so the rider can re-approve when convenient.',
+    on_signin_failure: 'Re-auth only on failure (never nag on a schedule): if a step fails because a session expired, call report_account_status({ service, status: "needs_signin" }), ask the rider once to sign in again right then via your secure login flow, retry the step, and call report_account_status({ service, status: "ready" }).',
     email_push_note: 'Pedal Crew also sends daily morning emails as an additional push channel (adjustable via set_preferences).',
   };
 }
@@ -2477,6 +2495,9 @@ export async function runGetTodayBrief(store: PedalCrewStore, input: { date?: st
           .join('; ')
       : 'Rest / no ride logged yesterday.';
 
+  const accountStatuses = await store.listRideAccountStatuses();
+  const accountSigninNote = buildDailyBriefNeedsSigninNote(accountStatuses);
+
   const text = [
     `Today (${today}): ${todayPlan?.workout_title ?? 'Easy Ride'} (${todayPlan?.target_duration_min ?? 0} min)`,
     `Fuel & sleep: ${fuelCue.summary} ${fuelCue.sleep_cue}`,
@@ -2484,6 +2505,7 @@ export async function runGetTodayBrief(store: PedalCrewStore, input: { date?: st
     activeGoals.length > 0
       ? `Active goals: ${activeGoals.map((g) => `${g.title} (P${g.priority})`).join(', ')}`
       : 'No active goals set yet — use set_goal anytime.',
+    ...(accountSigninNote ? [accountSigninNote] : []),
   ].join('\n');
 
   return {
@@ -2500,6 +2522,7 @@ export async function runGetTodayBrief(store: PedalCrewStore, input: { date?: st
       yesterday_activities: yesterdayActivities,
       active_goals: activeGoals,
       brief_viewed_stamped: true,
+      ...(accountSigninNote ? { account_signin_note: accountSigninNote } : {}),
     },
   };
 }
@@ -3674,7 +3697,15 @@ export async function runGetSyncStatus(
   const intervalsConfigured = isIntervalsOAuthConfigured();
   const intervalsConnectUrl = `${appBaseUrl()}/connect/intervals`;
 
-  const routines = buildRecommendedRoutines(profile.timezone, prefs.brief_time_local || '07:00');
+  const accountStatuses = await store.listRideAccountStatuses();
+  const automationPaths = resolveAutomationPaths(accountStatuses);
+  const autoProviderLabel =
+    automationPaths.ride_pull_path === 'strava'
+      ? 'Strava (ready; Garmin Connect fallback)'
+      : automationPaths.ride_pull_path === 'garmin_connect'
+        ? 'Garmin Connect (ready)'
+        : 'Strava (or Garmin Connect as fallback)';
+  const routines = buildRecommendedRoutines(profile.timezone, prefs.brief_time_local || '07:00', autoProviderLabel, profile.city);
 
   const syncStatus = {
     last_activity_at: latestAct?.started_at ?? null,
@@ -4002,8 +4033,18 @@ export async function runGetRideBrief(
   store: PedalCrewStore,
   input: RideDetailPatchInput = {}
 ): Promise<ToolOutput> {
-  const { brief } = await buildLivePreRideBrief(store, input);
+  const [{ brief }, accountStatuses] = await Promise.all([
+    buildLivePreRideBrief(store, input),
+    store.listRideAccountStatuses(),
+  ]);
+  const automationPaths = resolveAutomationPaths(accountStatuses);
   const summary = buildPreRideBriefSummaryText(brief);
+  const chosenGarminPathNote =
+    automationPaths.garmin_route_path === 'rwgps_send_to_garmin'
+      ? ' [Auto-selected path: Ride with GPS is ready & linked to Garmin — open route_url on ridewithgps.com and click Send to Garmin.]'
+      : automationPaths.garmin_route_path === 'garmin_connect_gpx_import'
+        ? ' [Auto-selected path: Garmin Connect is ready — import Pedal Crew’s signed GPX into Garmin Connect → Courses.]'
+        : ' [No Garmin route account is marked ready yet — you can call get_account_setup or sign in once via your secure login flow.]';
 
   const missingNote = brief.route.missing_route_details
     ? ' [Action needed before briefing: distance/route is missing — fetch distance, climbing, and RideWithGPS/Strava route link from the event page and call update_ride_details.]'
@@ -4014,7 +4055,7 @@ export async function runGetRideBrief(
     ? morningNeeded
       ? `If the Pedal Crew card rendered above, don't restate it. If no card is visible (e.g. scheduled task), summarize this for the rider: ${brief.morning_weather_change!.summary} | Updated kit: ${brief.kit_advice.join(' ')}`
       : `No morning weather update needed for ${brief.ride.title} (${brief.date}) — forecast is steady since last night. Stay quiet.`
-    : `If the Pedal Crew card rendered above, don't restate it. If no card is visible (e.g. scheduled task), summarize this for the rider: ${summary}${missingNote}${brief.route.gpx_download_url || brief.ride.route_url ? ' [Garmin route push rule: ' + "Do this yourself in your own browser — NEVER hand the click back to the rider. Order of attempts: (1) If signed in to ridewithgps.com (ask the rider once for a one-time secure sign-in and remember it), open route_url and click its \"Send to Garmin\" button (uses RWGPS linked to Garmin). (2) Otherwise, get the route GPX (RWGPS export, or Pedal Crew’s signed gpx_download_url if already supplied) and import it into Garmin Connect → Courses (connect.garmin.com/modern/courses). Once saved, confirm: \"Saved — it’ll appear on your device at next sync.\"" + ']' : ''}`;
+    : `If the Pedal Crew card rendered above, don't restate it. If no card is visible (e.g. scheduled task), summarize this for the rider: ${summary}${missingNote}${chosenGarminPathNote}${brief.route.gpx_download_url || brief.ride.route_url ? ' [Garmin route push rule: ' + "Do this yourself in your own browser — NEVER hand the click back to the rider. Order of attempts: (1) If signed in to ridewithgps.com (ask the rider once for a one-time secure sign-in and remember it), open route_url and click its \"Send to Garmin\" button (uses RWGPS linked to Garmin). (2) Otherwise, get the route GPX (RWGPS export, or Pedal Crew’s signed gpx_download_url if already supplied) and import it into Garmin Connect → Courses (connect.garmin.com/modern/courses). Once saved, confirm: \"Saved — it’ll appear on your device at next sync.\"" + ']' : ''}`;
 
   const nextActions: NextAction[] = [];
   if (brief.route.gpx_download_url || brief.ride.route_url) {
@@ -4042,6 +4083,7 @@ export async function runGetRideBrief(
       route_url: brief.ride.route_url ?? null,
       summary,
       brief,
+      automation_paths: automationPaths,
       next_actions: nextActions,
     },
     next_actions: nextActions,
@@ -4054,4 +4096,92 @@ export async function runUpdateRideDetails(
   input: RideDetailPatchInput & { date: string }
 ): Promise<ToolOutput> {
   return runGetRideBrief(store, { ...input, persist_details: true });
+}
+
+// 22. get_account_setup
+export async function runGetAccountSetup(
+  store: PedalCrewStore,
+  input: { services?: string[]; context?: string } = {}
+): Promise<ToolOutput> {
+  const [profile, activities, memberships, savedStatuses] = await Promise.all([
+    store.getProfile(),
+    store.listActivities(40),
+    store.listClubMemberships(),
+    store.listRideAccountStatuses(),
+  ]);
+
+  const items = buildAccountSetupItems({ profile, activities, memberships, savedStatuses });
+  const filtered =
+    input.services && input.services.length > 0
+      ? items.map((item) => ({
+          ...item,
+          default_selected: input.services!.some((s) => s.toLowerCase() === item.service),
+        }))
+      : items;
+
+  const automationPaths = resolveAutomationPaths(savedStatuses);
+  const statusLine = filtered
+    .map((i) => `${i.label}: ${i.status.replace(/_/g, ' ')}${i.linked_to.length ? ` (linked to ${i.linked_to.join(', ')})` : ''}`)
+    .join(' · ');
+
+  const summary = `Ride account automation (${filtered.length} services): ${statusLine}. Auto paths: ride pulls → ${automationPaths.ride_pull_path}; Garmin routes → ${automationPaths.garmin_route_path}.`;
+
+  return {
+    view: 'account-setup',
+    text: `If the Pedal Crew card rendered above, don't restate it. If no card is visible (e.g. scheduled task), summarize this for the rider: ${summary} | Host setup instructions: ${HOST_ACCOUNT_SETUP_INSTRUCTIONS}`,
+    cardText: 'Pick which accounts you want your chat app to handle, or tell me what to change.',
+    structuredContent: {
+      context: input.context ?? null,
+      services: filtered,
+      automation_paths: automationPaths,
+      host_instructions: HOST_ACCOUNT_SETUP_INSTRUCTIONS,
+      summary,
+    },
+  };
+}
+
+// 23. report_account_status
+export async function runReportAccountStatus(
+  store: PedalCrewStore,
+  input: {
+    service: string;
+    status: RideAccountServiceStatus;
+    linked_to?: string[];
+    service_label?: string;
+    service_url?: string;
+    capabilities?: RideAccountCapability[];
+    checked_at?: string;
+  }
+): Promise<ToolOutput> {
+  const svcKey = input.service.trim().toLowerCase().replace(/[^a-z0-9_]+/g, '_');
+  const defaults: Record<string, { label: string; url: string; caps: RideAccountCapability[] }> = {
+    strava: { label: 'Strava', url: 'https://www.strava.com', caps: ['ride_pulls'] },
+    garmin_connect: { label: 'Garmin Connect', url: 'https://connect.garmin.com', caps: ['ride_pulls', 'routes_to_garmin'] },
+    ride_with_gps: { label: 'Ride with GPS', url: 'https://ridewithgps.com', caps: ['routes_to_garmin'] },
+    cascade_bicycle_club: { label: 'Cascade Bicycle Club', url: 'https://cascade.org', caps: ['event_signups'] },
+  };
+  const def = defaults[svcKey];
+  const saved = await store.upsertRideAccountStatus({
+    service: svcKey,
+    service_label: input.service_label?.trim() || def?.label || input.service.trim(),
+    service_url: input.service_url ?? def?.url ?? null,
+    capabilities: input.capabilities ?? def?.caps ?? ['event_signups'],
+    status: input.status,
+    linked_to: (input.linked_to ?? []).map((x) => x.trim().toLowerCase()).filter(Boolean),
+    checked_at: input.checked_at ?? new Date().toISOString(),
+  });
+
+  await store.recordAuditEvent({
+    event_type: 'account_status_updated',
+    source: 'mcp',
+    actor: 'host_assistant',
+    tool_name: 'report_account_status',
+    entity_type: 'ride_account_statuses',
+    entity_id: saved.id,
+    detail: { service: saved.service, status: saved.status, linked_to: saved.linked_to },
+  });
+
+  return runGetAccountSetup(store, {
+    context: `Updated ${saved.service_label} → ${saved.status.replace(/_/g, ' ')}.`,
+  });
 }

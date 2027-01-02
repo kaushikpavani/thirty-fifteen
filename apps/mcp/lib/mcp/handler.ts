@@ -21,6 +21,8 @@ import {
   runPickRideOption,
   runGetRideBrief,
   runUpdateRideDetails,
+  runGetAccountSetup,
+  runReportAccountStatus,
   runAddClub,
   runGetOnboarding,
   runGetPlan,
@@ -907,6 +909,46 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (args) => formatToolResult(await runUpdateRideDetails(getStore(), args))
+  );
+
+
+  // 22. get_account_setup
+  registerPedalCrewTool(
+    server,
+    'get_account_setup',
+    {
+      title: 'Let Your Chat App Handle Your Ride Accounts',
+      description:
+        'Show the interactive ride-accounts card (Strava, Garmin Connect, Ride with GPS, and the rider’s club sites like Cascade Bicycle Club) with current status flags (Ready / Not set up / Needs sign-in again / Not used) and host instructions. Sign in once in YOUR OWN browser using your own secure login form or credential vault (never in chat; Pedal Crew never receives credentials, usernames, emails, or tokens), complete one-time linking (Ride with GPS → Settings → link Garmin Connect; optional Garmin → Strava auto-upload), verify each with a harmless read-only check, then call report_account_status. ' + CARD_TOOL_RULE,
+      inputSchema: {
+        services: z.array(z.string().max(60)).max(12).optional().describe('Optional service keys to pre-select (e.g. ["strava", "garmin_connect", "ride_with_gps", "cascade_bicycle_club"]).'),
+        context: z.string().max(200).optional().describe('Optional short reason this step was opened (e.g. "Needed to send Saturday’s route to Garmin").'),
+      },
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    async (args) => formatToolResult(await runGetAccountSetup(getStore(), args))
+  );
+
+  // 23. report_account_status
+  registerPedalCrewTool(
+    server,
+    'report_account_status',
+    {
+      title: 'Report Ride Account Automation Status',
+      description:
+        'Record ONLY the automation status flag (ready | needs_signin | not_used) and linked service names (e.g. linked_to: ["garmin_connect"] on ride_with_gps) after the host signs in and verifies a service in its own browser — or when a session expires mid-automation. NEVER pass usernames, emails, passwords, cookies, or third-party tokens. ' + CARD_TOOL_RULE,
+      inputSchema: {
+        service: z.string().min(2).max(60).describe('Service key: strava, garmin_connect, ride_with_gps, cascade_bicycle_club, or club slug.'),
+        status: z.enum(['ready', 'needs_signin', 'not_used']).describe('Current session status in the host browser.'),
+        linked_to: z.array(z.string().max(60)).max(6).optional().describe('Services linked to this account (e.g. ["garmin_connect"] on ride_with_gps).'),
+        service_label: z.string().max(100).optional(),
+        service_url: z.string().url().optional(),
+        capabilities: z.array(z.enum(['ride_pulls', 'routes_to_garmin', 'event_signups'])).max(3).optional(),
+        checked_at: z.string().max(40).optional().describe('ISO-8601 timestamp of the harmless verification check.'),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    async (args) => formatToolResult(await runReportAccountStatus(getStore(), args))
   );
 
 }

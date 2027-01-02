@@ -132,3 +132,12 @@ Full spec in [`docs/ux/pre-ride-brief.md`](./pre-ride-brief.md).
 - Triggered by `get_ride_brief({ date? })` (pull: *“How’s my tomorrow’s ride? How do I need to prep?”*) or `update_ride_details`.
 - Shows ride details (start time, meeting place), route stats + server-rendered static route map PNG (when route/lat-lon exists), key climbs & refill stops, 3-point Open-Meteo weather strip (start / midpoint / finish with wind & headwind/tailwind), existing ride prescription, kit advice, night-before prep, tailored bike check (only mentioning electronic shifting / power meter charging when the rider has them), morning timeline, warm-up, and on-bike fueling.
 - Paired with evening-before push via the folded **Evening ride check** routine (~18:00 local) and a rich HTML email from `/api/cron/daily-loop`, plus a quiet-by-default morning-of weather-change check (~90 min before rollout).
+
+---
+
+## 7. Ride Account Setup Card (`ui://pedalcrew/account-setup`)
+
+Full spec in [`docs/ux/ride-accounts.md`](./ride-accounts.md).
+- Offered on the **All set** card (*“Let my chat app handle my ride accounts”*) and whenever an automation step needs an account it lacks.
+- Lists Strava, Garmin Connect, Ride with GPS, and the rider’s clubs (e.g. Cascade Bicycle Club) with status pills (`Ready`, `Not set up`, `Needs sign-in again`, `Not used`) and what each automates (ride pulls, routes to Garmin, event sign-ups).
+- Pedal Crew stores **only status flags** (`ride_account_statuses`) — never usernames, emails, passwords, or third-party tokens. Re-auth is requested **only on failure** (plus a single quiet line on `today-brief` only when an active automation is blocked in `needs_signin`).
