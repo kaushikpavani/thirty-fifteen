@@ -82,8 +82,8 @@ This extends Pedal Crew’s existing day-before event brief (which previously se
 
 ### Sending the Route to Garmin (Assistant Executes Directly)
 - The chat assistant **does the push itself in its own browser** — it must never tell the rider "you’re one tap away, tap Send to Garmin yourself."
-- **Preferred path:** Download Pedal Crew’s signed GPX (`/api/route-gpx/<token>.gpx`) and import it into **Garmin Connect → Courses** (`connect.garmin.com/modern/courses`), which only requires the Garmin Connect login the assistant likely already has from syncing rides.
-- **Fallback path:** Open the RideWithGPS or Strava `route_url` and save/send it to Garmin in the assistant’s browser.
+- **1. Preferred path (Ride with GPS website):** If signed in to `ridewithgps.com` (ask the rider once for a one-time secure sign-in and remember it), open `route_url` in the assistant’s browser and click **"Send to Garmin"** (uses RWGPS linked to Garmin).
+- **2. Fallback path (Garmin Connect Courses):** Get the route GPX (RWGPS export, or Pedal Crew’s signed `/api/route-gpx/<token>.gpx` when already supplied) and import it into **Garmin Connect → Courses** (`connect.garmin.com/modern/courses`).
 - **Sign-in & confirmation:** If not signed in, ask the rider for a one-time sign-in through the host’s secure login flow and remember it. Once saved, confirm: *"Saved to Garmin Connect Courses — it’ll appear on your device at next sync."*
 
 ### Static Route Map & Signed GPX Endpoints

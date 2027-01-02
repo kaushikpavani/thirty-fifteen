@@ -2686,9 +2686,9 @@ const CLIENT_SCRIPT = `
     if (route.gpx_download_url || ride.route_url) {
       const garminBtn = h('button', { class: 'btn primary', type: 'button' }, 'Send route to my Garmin');
       garminBtn.addEventListener('click', () => {
-        const src = route.gpx_download_url
-          ? 'Prefer importing this signed GPX (' + route.gpx_download_url + ') into Garmin Connect -> Courses (connect.garmin.com/modern/courses)' + (ride.route_url ? '; fallback: save ' + ride.route_url + ' in RideWithGPS/Strava' : '')
-          : 'Save ' + ride.route_url + ' in RideWithGPS/Strava so it syncs to Garmin';
+        const src = ride.route_url
+          ? '(1) Open ' + ride.route_url + ' on ridewithgps.com and click Send to Garmin (ask me once for a one-time secure sign-in if needed); (2) otherwise download the GPX' + (route.gpx_download_url ? ' (' + route.gpx_download_url + ')' : '') + ' and import it into Garmin Connect -> Courses (connect.garmin.com/modern/courses)'
+          : 'Download this signed GPX (' + route.gpx_download_url + ') and import it into Garmin Connect -> Courses (connect.garmin.com/modern/courses)';
         sendUserMessage(
           'Send "' + (ride.title || 'my ride') + '" to my Garmin yourself in your own browser (do not ask me to tap it myself). ' + src + '. If you need a one-time sign-in, ask me through your secure login flow and remember it. Confirm once saved ("It\u2019ll appear on your device at next sync").',
           garminBtn
