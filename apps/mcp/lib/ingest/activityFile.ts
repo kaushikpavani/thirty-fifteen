@@ -1,3 +1,4 @@
+import { timestampToRiderLocalDate } from '@pedalcrew/coach-core';
 import { gunzipSync } from 'fflate';
 import { Decoder, Stream } from '@garmin/fitsdk';
 
@@ -79,16 +80,7 @@ export function detectActivityFileFormat(bytes: Uint8Array, hint?: string): Acti
 }
 
 function isoDateInTz(date: Date, timezone = 'America/Los_Angeles'): string {
-  try {
-    return new Intl.DateTimeFormat('en-CA', {
-      timeZone: timezone,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).format(date);
-  } catch {
-    return date.toISOString().slice(0, 10);
-  }
+  return timestampToRiderLocalDate(date, timezone);
 }
 
 function toFiniteNumber(v: unknown): number | null {

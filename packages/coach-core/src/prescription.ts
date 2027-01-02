@@ -18,9 +18,7 @@ import type {
   WorkoutType,
 } from './types';
 
-const KPH_PER_MPH = 1.609344;
-const METERS_PER_MILE = 1609.344;
-const FT_PER_METER = 3.28084;
+import { FT_PER_METER, KPH_PER_MPH, METERS_PER_MILE } from './units';
 
 export interface ResolvedMetricBasis {
   basis: PrescriptionMetricBasis;

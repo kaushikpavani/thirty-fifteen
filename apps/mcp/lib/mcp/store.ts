@@ -519,129 +519,161 @@ export function createSupabaseStore(
     async upsertObservations(items) {
       if (items.length === 0) return { saved: [], deduped: 0, primaryChanged: 0 };
       const priorities = await this.getSourcePriorities();
-      const saved: ObservationRecord[] = [];
-      let deduped = 0;
-      let primaryChanged = 0;
       const nowIso = new Date().toISOString();
 
+      // 1. Pre-fetch existing rows for all dedupe_keys in a single query
+      const uniqueDedupeKeys = Array.from(new Set(items.map((i) => i.dedupe_key)));
+      const { data: existingRows } = await supabase
+        .from('observations')
+        .select('id, dedupe_key, device, raw_payload, raw_file_path')
+        .eq('user_id', userId)
+        .in('dedupe_key', uniqueDedupeKeys);
+      const existingByKey = new Map<string, { id: string; dedupe_key: string; device?: string | null; raw_payload?: Record<string, unknown> | null; raw_file_path?: string | null }>();
+      for (const r of (existingRows ?? []) as Array<{ id: string; dedupe_key: string; device?: string | null; raw_payload?: Record<string, unknown> | null; raw_file_path?: string | null }>) {
+        existingByKey.set(r.dedupe_key, r);
+      }
+
+      // Deduplicate within the incoming batch itself (last write wins)
+      const byDedupeKey = new Map<string, typeof items[number]>();
+      let deduped = 0;
       for (const item of items) {
-        const { data: existing } = await supabase
-          .from('observations')
-          .select('*')
-          .eq('user_id', userId)
-          .eq('dedupe_key', item.dedupe_key)
-          .maybeSingle();
+        if (existingByKey.has(item.dedupe_key) || byDedupeKey.has(item.dedupe_key)) deduped++;
+        byDedupeKey.set(item.dedupe_key, item);
+      }
 
-        let row: ObservationRecord;
-        if (existing) {
-          deduped++;
-          const { data: updated, error: upErr } = await supabase
-            .from('observations')
-            .update({
-              start_at: item.start_at,
-              end_at: item.end_at ?? null,
-              local_date: item.local_date,
-              value_num: item.value_num ?? null,
-              value_json: item.value_json ?? null,
-              value_text: item.value_text ?? null,
-              value_bool: item.value_bool ?? null,
-              unit: item.unit ?? null,
-              original_value: item.original_value ?? null,
-              original_unit: item.original_unit ?? null,
-              device: item.device ?? (existing as ObservationRecord).device ?? null,
-              confidence: item.confidence,
-              raw_payload: item.raw_payload ?? (existing as ObservationRecord).raw_payload ?? null,
-              raw_file_path: item.raw_file_path ?? (existing as ObservationRecord).raw_file_path ?? null,
-              metadata: item.metadata ?? {},
-              ingested_at: nowIso,
-              updated_at: nowIso,
-            })
-            .eq('id', (existing as ObservationRecord).id)
-            .select('*')
-            .single();
-          if (upErr) throw new Error(upErr.message);
-          row = updated as ObservationRecord;
-        } else {
-          const { data: inserted, error: insErr } = await supabase
-            .from('observations')
-            .insert({
-              user_id: userId,
-              type_code: item.type_code,
-              start_at: item.start_at,
-              end_at: item.end_at ?? null,
-              local_date: item.local_date,
-              value_num: item.value_num ?? null,
-              value_json: item.value_json ?? null,
-              value_text: item.value_text ?? null,
-              value_bool: item.value_bool ?? null,
-              unit: item.unit ?? null,
-              original_value: item.original_value ?? null,
-              original_unit: item.original_unit ?? null,
-              source: item.source,
-              source_record_id: item.source_record_id ?? null,
-              device: item.device ?? null,
-              confidence: item.confidence,
-              is_primary: true,
-              dedupe_key: item.dedupe_key,
-              raw_payload: item.raw_payload ?? null,
-              raw_file_path: item.raw_file_path ?? null,
-              metadata: item.metadata ?? {},
-              actor: item.actor ?? 'rider',
-              ingested_at: nowIso,
-              schema_version: item.schema_version ?? 1,
-            })
-            .select('*')
-            .single();
-          if (insErr) throw new Error(insErr.message);
-          row = inserted as ObservationRecord;
-        }
+      // 2. Single batch upsert for all items
+      const upsertPayloads = Array.from(byDedupeKey.values()).map((item) => {
+        const existing = existingByKey.get(item.dedupe_key);
+        return {
+          user_id: userId,
+          type_code: item.type_code,
+          start_at: item.start_at,
+          end_at: item.end_at ?? null,
+          local_date: item.local_date,
+          value_num: item.value_num ?? null,
+          value_json: item.value_json ?? null,
+          value_text: item.value_text ?? null,
+          value_bool: item.value_bool ?? null,
+          unit: item.unit ?? null,
+          original_value: item.original_value ?? null,
+          original_unit: item.original_unit ?? null,
+          source: item.source,
+          source_record_id: item.source_record_id ?? null,
+          device: item.device ?? existing?.device ?? null,
+          confidence: item.confidence,
+          is_primary: true,
+          dedupe_key: item.dedupe_key,
+          raw_payload: item.raw_payload ?? existing?.raw_payload ?? null,
+          raw_file_path: item.raw_file_path ?? existing?.raw_file_path ?? null,
+          metadata: item.metadata ?? {},
+          actor: item.actor ?? 'rider',
+          ingested_at: nowIso,
+          updated_at: nowIso,
+          schema_version: item.schema_version ?? 1,
+        };
+      });
 
-        // Resolve is_primary across overlapping observations of the same type_code
-        const prio = priorities[item.type_code] ?? { source_order: [], overlap_window_minutes: 720 };
-        const { data: peers } = await supabase
-          .from('observations')
-          .select('*')
-          .eq('user_id', userId)
-          .eq('type_code', item.type_code)
-          .gte('local_date', item.local_date)
-          .lte('local_date', item.local_date);
-        const allPeers = ((peers ?? []) as ObservationRecord[]).filter((p) =>
+      const { data: upsertedRows, error: upsertErr } = await supabase
+        .from('observations')
+        .upsert(upsertPayloads, { onConflict: 'user_id,dedupe_key' })
+        .select('*');
+      if (upsertErr) throw new Error(upsertErr.message);
+      const saved = (upsertedRows ?? []) as ObservationRecord[];
+
+      // 3. Single batch peer lookup across affected (type_code, local_date) pairs
+      const typeCodes = Array.from(new Set(saved.map((r) => r.type_code)));
+      const localDates = Array.from(new Set(saved.map((r) => r.local_date)));
+      const { data: candidatePeers } = await supabase
+        .from('observations')
+        .select('*')
+        .eq('user_id', userId)
+        .in('type_code', typeCodes)
+        .in('local_date', localDates);
+      const peersByBucket = new Map<string, ObservationRecord[]>();
+      for (const p of (candidatePeers ?? []) as ObservationRecord[]) {
+        const key = `${p.type_code}|${p.local_date}`;
+        const arr = peersByBucket.get(key) ?? [];
+        arr.push(p);
+        peersByBucket.set(key, arr);
+      }
+
+      // 4. Resolve is_primary in memory and batch-update only changed rows (at most 2 queries)
+      const toTrueIds = new Set<string>();
+      const toFalseIds = new Set<string>();
+      const savedById = new Map(saved.map((r) => [r.id, r]));
+      const seenBuckets = new Set<string>();
+
+      for (const row of saved) {
+        const bucketKey = `${row.type_code}|${row.local_date}`;
+        if (seenBuckets.has(bucketKey)) continue;
+        seenBuckets.add(bucketKey);
+        const prio = priorities[row.type_code] ?? { source_order: [], overlap_window_minutes: 720 };
+        const bucketPeers = peersByBucket.get(bucketKey) ?? [];
+        if (bucketPeers.length <= 1) continue;
+        const overlapping = bucketPeers.filter((p) =>
           observationsOverlap(p, row, prio.overlap_window_minutes)
         );
-        if (allPeers.length > 1) {
-          const winnerId = pickPrimaryObservationId(allPeers, prio.source_order);
-          for (const peer of allPeers) {
-            const shouldBePrimary = peer.id === winnerId;
-            if (peer.is_primary !== shouldBePrimary) {
-              await supabase
-                .from('observations')
-                .update({ is_primary: shouldBePrimary, updated_at: nowIso })
-                .eq('id', peer.id);
-              primaryChanged++;
-              if (peer.id === row.id) row = { ...row, is_primary: shouldBePrimary };
+        if (overlapping.length <= 1) continue;
+        const winnerId = pickPrimaryObservationId(overlapping, prio.source_order);
+        for (const peer of overlapping) {
+          const shouldBePrimary = peer.id === winnerId;
+          if (peer.is_primary !== shouldBePrimary) {
+            if (shouldBePrimary) {
+              toTrueIds.add(peer.id);
+              toFalseIds.delete(peer.id);
+            } else {
+              toFalseIds.add(peer.id);
+              toTrueIds.delete(peer.id);
             }
+            const s = savedById.get(peer.id);
+            if (s) savedById.set(peer.id, { ...s, is_primary: shouldBePrimary });
           }
         }
-        saved.push(row);
       }
-      return { saved, deduped, primaryChanged };
+
+      const updatePromises: PromiseLike<unknown>[] = [];
+      if (toTrueIds.size > 0) {
+        updatePromises.push(
+          supabase
+            .from('observations')
+            .update({ is_primary: true, updated_at: nowIso })
+            .in('id', Array.from(toTrueIds))
+        );
+      }
+      if (toFalseIds.size > 0) {
+        updatePromises.push(
+          supabase
+            .from('observations')
+            .update({ is_primary: false, updated_at: nowIso })
+            .in('id', Array.from(toFalseIds))
+        );
+      }
+      if (updatePromises.length > 0) await Promise.all(updatePromises);
+
+      const primaryChanged = toTrueIds.size + toFalseIds.size;
+      return { saved: saved.map((r) => savedById.get(r.id) ?? r), deduped, primaryChanged };
     },
     async recomputeDerivedMetrics() {
       const [prof, acts] = await Promise.all([this.getProfile(), this.listActivities(2000)]);
       const nowIso = new Date().toISOString();
-      let activitiesUpdated = 0;
       const thresholds = {
         ftp_w: prof.ftp_w ?? null,
         lthr_bpm: prof.lthr_bpm ?? null,
         max_hr_bpm: prof.max_hr_bpm ?? null,
         resting_hr_bpm: prof.resting_hr_bpm ?? null,
       };
+      // Process activity updates in bounded concurrent batches of 10
       const updatedActs: ActivityRecord[] = [];
-      for (const act of acts) {
-        const { patch, power_curve } = recomputeActivityDerivedMetrics(act, thresholds, undefined, nowIso);
-        const savedAct = await this.updateActivity(act.id, patch, power_curve);
-        updatedActs.push(savedAct);
-        activitiesUpdated++;
+      const CONCURRENCY = 10;
+      for (let i = 0; i < acts.length; i += CONCURRENCY) {
+        const chunk = acts.slice(i, i + CONCURRENCY);
+        const results = await Promise.all(
+          chunk.map((act) => {
+            const { patch, power_curve } = recomputeActivityDerivedMetrics(act, thresholds, undefined, nowIso);
+            return this.updateActivity(act.id, patch, power_curve);
+          })
+        );
+        updatedActs.push(...results);
       }
       const loadRows = recomputeDailyTrainingLoadSeries(userId, updatedActs, nowIso);
       if (loadRows.length > 0) {
@@ -650,7 +682,7 @@ export function createSupabaseStore(
       if (prof.ftp_w != null) {
         await this.upsertProfile({ ftp_derived_version: DERIVED_METRICS_VERSION, ftp_derived_at: nowIso });
       }
-      return { activitiesUpdated, loadDaysUpdated: loadRows.length, derivedVersion: DERIVED_METRICS_VERSION };
+      return { activitiesUpdated: updatedActs.length, loadDaysUpdated: loadRows.length, derivedVersion: DERIVED_METRICS_VERSION };
     },
     async listMeasurements(limit = 500) {
       const obs = await this.listObservations({ primaryOnly: true, limit });

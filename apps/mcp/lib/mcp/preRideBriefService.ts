@@ -5,6 +5,7 @@
  */
 
 import {
+  FT_PER_METER,
   addCalendarDays,
   buildPreRideBrief,
   computeDailyReadiness,
@@ -31,7 +32,6 @@ import { signRouteGpxToken, signRouteMapToken, parseGpxXml } from '../dailyLoop/
 import { deriveWaypointsFromPoints, fetchHourlyRideWeather } from '../dailyLoop/weather';
 
 const METERS_PER_MILE = 1609.344;
-const FT_PER_METER = 3.28084;
 
 export interface RideDetailPatchInput {
   date?: string;

@@ -10,16 +10,13 @@ import type {
   TrainingPlan,
   WorkoutType,
 } from './types';
+import { addCalendarDays } from './dates';
 import { isoWeekStart } from './query';
 import { round1 } from './copy';
 import { isMastersAgeRange, weeklyRampCapPct } from './metrics';
 import { distanceLabel, goalPlanContext, type GoalPlanContext } from './goals';
 
-function addDays(isoDate: string, days: number): string {
-  const d = new Date(`${isoDate}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
-}
+const addDays = addCalendarDays;
 
 export interface GoalConflict {
   goal_a_id: string;

@@ -1,7 +1,6 @@
 import type { LoadMethod, UnitSystem } from './types';
 
-export const METERS_PER_MILE = 1609.344;
-export const KG_PER_LB = 0.45359237;
+import { KG_PER_LB, METERS_PER_MILE } from './units';
 
 export function metersToUnit(meters: number, unit: UnitSystem): { value: number; label: string } {
   if (unit === 'imperial') {

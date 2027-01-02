@@ -28,6 +28,7 @@ import { createSupabaseStore } from '../mcp/store';
 import { signChartToken } from './charts';
 import { getWeeklyCyclingDigest } from './digest';
 import { buildMorningWeatherUpdateEmail, buildPreRideBriefEmail } from './preRideEmail';
+import { renderEmailShell } from './emailTemplate';
 import { sendGuardedEmail } from './resend';
 
 export interface DailyLoopRunSummary {
@@ -69,6 +70,17 @@ function localClockParts(now: Date, timeZone: string): { isoDate: string; hour: 
   }
 }
 
+async function runWithConcurrency<T>(items: T[], limit: number, worker: (item: T) => Promise<void>): Promise<void> {
+  let idx = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (idx < items.length) {
+      const current = items[idx++];
+      await worker(current);
+    }
+  });
+  await Promise.all(workers);
+}
+
 export async function runHourlyDailyLoop(supabase: SupabaseClient, now = new Date()): Promise<DailyLoopRunSummary> {
   const summary: DailyLoopRunSummary = {
     checked_riders: 0,
@@ -79,23 +91,50 @@ export async function runHourlyDailyLoop(supabase: SupabaseClient, now = new Dat
     skipped: 0,
   };
 
-  const { data: profiles } = await supabase.from('rider_profiles').select('*').not('email', 'is', null);
-  const riders = (profiles ?? []) as RiderProfile[];
+  const PAGE_SIZE = 200;
+  const CONCURRENCY = 5;
+  let offset = 0;
 
-  for (const rider of riders) {
-    if (!rider.email) continue;
-    summary.checked_riders++;
+  while (true) {
+    const { data: profiles } = await supabase
+      .from('rider_profiles')
+      .select('*')
+      .not('email', 'is', null)
+      .range(offset, offset + PAGE_SIZE - 1);
+    const riders = ((profiles ?? []) as RiderProfile[]).filter((r) => Boolean(r.email));
+    if (riders.length === 0) break;
 
-    const { data: prefs } = await supabase
+    const userIds = riders.map((r) => r.user_id);
+    const { data: prefsRows } = await supabase
       .from('daily_loop_prefs')
       .select('*')
-      .eq('user_id', rider.user_id)
-      .maybeSingle();
+      .in('user_id', userIds);
+    const prefsByUser = new Map<string, Record<string, unknown>>();
+    for (const p of (prefsRows ?? []) as Array<Record<string, unknown>>) {
+      if (typeof p.user_id === 'string') prefsByUser.set(p.user_id, p);
+    }
+
+    await runWithConcurrency(riders, CONCURRENCY, async (rider) => {
+      if (!rider.email) return;
+      const riderEmail: string = rider.email;
+      summary.checked_riders++;
+      const prefs = (prefsByUser.get(rider.user_id) ?? null) as {
+        paused_until?: string | null;
+        email_fallback_enabled?: boolean;
+        unanswered_nudges?: number;
+        brief_time_local?: string | null;
+        fallback_delay_min?: number | null;
+        last_brief_viewed_at?: string | null;
+        pre_ride_email_enabled?: boolean;
+        weekly_email_enabled?: boolean;
+        weekly_insights_enabled?: boolean;
+        weekly_digest_enabled?: boolean;
+      } | null;
 
     const clock = localClockParts(now, rider.timezone || 'America/Los_Angeles');
     if (prefs?.paused_until && clock.isoDate <= prefs.paused_until) {
       summary.skipped++;
-      continue;
+      return;
     }
 
     // 1. Morning brief email fallback
@@ -110,7 +149,7 @@ export async function runHourlyDailyLoop(supabase: SupabaseClient, now = new Dat
 
       if (!viewedToday && nowMin >= dueMin && nowMin < dueMin + 60) {
         const weekStart = isoWeekStart(clock.isoDate);
-        const store = createSupabaseStore(supabase, rider.user_id, rider.email);
+        const store = createSupabaseStore(supabase, rider.user_id, riderEmail);
         const savedPlan = await store.getTrainingPlan(weekStart);
         const plan = savedPlan ?? generateWeeklyPlan(rider, weekStart);
         const todayPlan = plan.days.find((d) => d.local_date === clock.isoDate);
@@ -120,7 +159,7 @@ export async function runHourlyDailyLoop(supabase: SupabaseClient, now = new Dat
         const res = await sendGuardedEmail({
           supabase,
           userId: rider.user_id,
-          to: rider.email,
+          to: riderEmail,
           subject: `[${BRAND.name}] Today: ${todayPlan?.workout_title ?? 'Ride'}`,
           text: [
             ...(todayReadiness ? [`Body check: ${todayReadiness.headline}`] : []),
@@ -149,7 +188,7 @@ export async function runHourlyDailyLoop(supabase: SupabaseClient, now = new Dat
     if (prefs?.pre_ride_email_enabled !== false && clock.hour === 18) {
       const tomorrowIso = addCalendarDays(clock.isoDate, 1);
 
-      const store = createSupabaseStore(supabase, rider.user_id, rider.email);
+      const store = createSupabaseStore(supabase, rider.user_id, riderEmail);
       const { brief, weatherSnapshot, pickId, eventId, alreadyBriefEmailed } = await buildLivePreRideBrief(store, { date: tomorrowIso });
 
       if (brief.is_key_ride && !alreadyBriefEmailed) {
@@ -157,7 +196,7 @@ export async function runHourlyDailyLoop(supabase: SupabaseClient, now = new Dat
         const res = await sendGuardedEmail({
           supabase,
           userId: rider.user_id,
-          to: rider.email,
+          to: riderEmail,
           subject: email.subject,
           text: email.text,
           html: email.html,
@@ -192,7 +231,7 @@ export async function runHourlyDailyLoop(supabase: SupabaseClient, now = new Dat
 
     // 2b. Morning-of weather change alert (~90 min before rollout, window 60-120 min, quiet unless material change)
     if (prefs?.pre_ride_email_enabled !== false && clock.hour >= 4 && clock.hour <= 15) {
-      const store = createSupabaseStore(supabase, rider.user_id, rider.email);
+      const store = createSupabaseStore(supabase, rider.user_id, riderEmail);
       const { brief, pickId, eventId } = await buildLivePreRideBrief(store, {
         date: clock.isoDate,
         check_morning_update: true,
@@ -208,7 +247,7 @@ export async function runHourlyDailyLoop(supabase: SupabaseClient, now = new Dat
         const res = await sendGuardedEmail({
           supabase,
           userId: rider.user_id,
-          to: rider.email,
+          to: riderEmail,
           subject: email.subject,
           text: email.text,
           html: email.html,
@@ -268,15 +307,23 @@ export async function runHourlyDailyLoop(supabase: SupabaseClient, now = new Dat
       const res = await sendGuardedEmail({
         supabase,
         userId: rider.user_id,
-        to: rider.email,
+        to: riderEmail,
         subject: `[${BRAND.name}] Your Weekly Cycling Insights (${clock.isoDate})`,
         text,
-        html: `<p><strong>Week in review:</strong> ${weekActs.length} rides · ${formatDurationHuman(totalSec)} · ${formatDistance(totalDist, rider.unit_system)}</p><p><img src="${chartUrl}" alt="Weekly Ride Duration" width="600" style="max-width:100%;border-radius:10px" /></p><p style="color:#334155;font-size:14px">Ask Pedal Crew in chat anytime for progress charts, trends, or questions about your rides.</p><p style="color:#334155;font-size:14px"><strong>Weekend ride options:</strong> ask Pedal Crew in chat to &ldquo;suggest three plans for this weekend&rdquo; anytime, or turn on the Wednesday evening Weekend Preview routine.</p><p style="color:#64748b;font-size:13px">Reply directly to this email to log a ride or adjust next week.</p>`,
+        html: renderEmailShell({
+        kicker: 'Weekly Review',
+        title: `${weekActs.length} rides · ${formatDurationHuman(totalSec)} · ${formatDistance(totalDist, rider.unit_system)}`,
+        bodyHtml: `<p style="margin:0 0 12px;"><img src="${chartUrl}" alt="Weekly Ride Duration" width="552" style="max-width:100%;border-radius:10px;display:block;" /></p><p style="margin:0 0 10px;color:#cbd5e1;font-size:14px;line-height:1.5;">Ask Pedal Crew in chat anytime for progress charts, trends, or questions about your rides.</p><p style="margin:0;color:#cbd5e1;font-size:14px;line-height:1.5;"><strong>Weekend ride options:</strong> ask Pedal Crew in chat to &ldquo;suggest three plans for this weekend&rdquo; anytime.</p>`,
+      }),
         kind: 'weekly_insight',
         idempotencyKey: `weekly/${rider.user_id}/${clock.isoDate}`,
       });
       if (res.sent) summary.weekly_insights_sent++;
-    }
+      }
+    });
+
+    if ((profiles ?? []).length < PAGE_SIZE) break;
+    offset += PAGE_SIZE;
   }
 
   return summary;

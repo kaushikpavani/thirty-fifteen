@@ -3,6 +3,7 @@
  */
 
 import {
+  FT_PER_METER,
   BRAND,
   buildPreRideBriefSummaryText,
   formatTemp,
@@ -12,11 +13,8 @@ import {
 } from '@pedalcrew/coach-core';
 
 const METERS_PER_MILE = 1609.344;
-const FT_PER_METER = 3.28084;
 
-function esc(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-}
+import { escapeHtml as esc } from './emailTemplate';
 
 function fmtRouteStats(brief: PreRideBrief): { dist: string | null; elev: string | null; dur: string } {
   const u = brief.unit_system;

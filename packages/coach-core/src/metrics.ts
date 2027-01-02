@@ -1,3 +1,4 @@
+import { HR_ZONE_BOUNDS, POWER_ZONE_BOUNDS } from './zones';
 import type { ActivityRecord, AgeRange, DailyTrainingLoad, LoadMethod, PowerCurvePoint, RiderProfile } from './types';
 import { round1, round2 } from './copy';
 
@@ -199,12 +200,12 @@ export function computePowerZones(powerStream: number[], ftpW: number): Record<s
   for (const w of powerStream) {
     if (!Number.isFinite(w) || w < 0) continue;
     const pct = w / ftpW;
-    if (pct < 0.55) zones.z1++;
-    else if (pct < 0.75) zones.z2++;
-    else if (pct < 0.90) zones.z3++;
-    else if (pct < 1.05) zones.z4++;
-    else if (pct < 1.20) zones.z5++;
-    else if (pct < 1.50) zones.z6++;
+    if (pct < POWER_ZONE_BOUNDS.z1Max) zones.z1++;
+    else if (pct < POWER_ZONE_BOUNDS.z2Max) zones.z2++;
+    else if (pct < POWER_ZONE_BOUNDS.z3Max) zones.z3++;
+    else if (pct < POWER_ZONE_BOUNDS.z4Max) zones.z4++;
+    else if (pct < POWER_ZONE_BOUNDS.z5Max) zones.z5++;
+    else if (pct < POWER_ZONE_BOUNDS.z6Max) zones.z6++;
     else zones.z7++;
   }
   return zones;
@@ -216,10 +217,10 @@ export function computeHrZones(hrStream: number[], lthrBpm: number): Record<stri
   for (const hr of hrStream) {
     if (!Number.isFinite(hr) || hr <= 40) continue;
     const pct = hr / lthrBpm;
-    if (pct < 0.81) zones.z1++;
-    else if (pct < 0.89) zones.z2++;
-    else if (pct < 0.93) zones.z3++;
-    else if (pct < 0.99) zones.z4++;
+    if (pct < HR_ZONE_BOUNDS.z1Max) zones.z1++;
+    else if (pct < HR_ZONE_BOUNDS.z2Max) zones.z2++;
+    else if (pct < HR_ZONE_BOUNDS.z3Max) zones.z3++;
+    else if (pct < HR_ZONE_BOUNDS.z4Max) zones.z4++;
     else zones.z5++;
   }
   return zones;

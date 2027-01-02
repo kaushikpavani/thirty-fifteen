@@ -15,10 +15,7 @@ import type {
   WorkoutType,
 } from './types';
 
-const METERS_PER_MILE = 1609.344;
-const FT_PER_METER = 3.28084;
-const KPH_PER_MPH = 1.609344;
-const MPS_PER_MPH = 0.44704;
+import { FT_PER_METER, KPH_PER_MPH, METERS_PER_MILE, MPS_PER_MPH } from './units';
 
 export function degreesToCardinal(deg: number): string {
   const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
