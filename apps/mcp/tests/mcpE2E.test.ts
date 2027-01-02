@@ -27,7 +27,7 @@ describe('End-to-end MCP server over JSON-RPC (all 15 tools + 11+ ui:// views)',
     const { client } = await createConnectedTestMcp();
 
     const toolsList = await client.listTools();
-    expect(toolsList.tools).toHaveLength(18);
+    expect(toolsList.tools).toHaveLength(19);
     const names = toolsList.tools.map((t) => t.name).sort();
     expect(names).toEqual([
       'add_event',
@@ -40,6 +40,7 @@ describe('End-to-end MCP server over JSON-RPC (all 15 tools + 11+ ui:// views)',
       'get_onboarding',
       'get_plan',
       'get_progress',
+      'get_sync_status',
       'get_today_brief',
       'log_activity',
       'log_measurement',
@@ -402,7 +403,7 @@ describe('Card results do not repeat card data in text content', () => {
   it('exposes SEP-1865 _meta.ui.resourceUri + ui/resourceUri on every tool and text/html;profile=mcp-app + _meta.ui on every resource', async () => {
     const { client } = await createConnectedTestMcp();
     const toolsList = await client.listTools();
-    expect(toolsList.tools).toHaveLength(18);
+    expect(toolsList.tools).toHaveLength(19);
     for (const t of toolsList.tools) {
       const meta = (t as unknown as { _meta?: Record<string, unknown> })._meta;
       expect(meta, t.name).toBeDefined();

@@ -10,6 +10,7 @@ import {
   runAddEvent,
   runAdjustPlan,
   runConnectSource,
+  runGetSyncStatus,
   runDeleteMyData,
   runExportActivityFile,
   runExportMyData,
@@ -117,16 +118,23 @@ const LocalRideItemSchema = z.object({
 });
 
 const SingleActivitySchema = z.object({
-  started_at: z.string().optional(),
-  local_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  started_at: z.string().optional().describe('ISO-8601 start timestamp of the ride'),
+  local_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('Local calendar date YYYY-MM-DD'),
   title: z.string().max(140).optional(),
   sport: z.string().max(40).optional(),
-  duration_min: z.number().positive().max(2880),
+  duration_min: z.number().positive().max(2880).optional().describe('Elapsed or total duration in minutes (optional when file_base64 is supplied)'),
+  moving_min: z.number().positive().max(2880).optional().describe('Moving time in minutes'),
   distance: z.number().nonnegative().max(2000).optional(),
   distance_unit: z.enum(['mi', 'km']).optional(),
-  elevation_gain: z.number().nonnegative().max(30000).optional(),
-  avg_hr_bpm: z.number().int().min(40).max(230).optional(),
-  avg_power_w: z.number().int().min(10).max(2000).optional(),
+  elevation_gain: z.number().nonnegative().max(30000).optional().describe('Total elevation gain (meters by default, or feet when elevation_unit="ft")'),
+  elevation_unit: z.enum(['m', 'ft']).optional(),
+  avg_hr_bpm: z.number().int().min(40).max(230).optional().describe('Average heart rate in bpm (recorded device data — include whenever shown on Strava Overview or Analysis)'),
+  max_hr_bpm: z.number().int().min(40).max(240).optional().describe('Max heart rate in bpm'),
+  avg_power_w: z.number().int().min(10).max(2000).optional().describe('Average power in watts (recorded power-meter data — include whenever shown on Strava Overview or Analysis)'),
+  np_w: z.number().int().min(10).max(2000).optional().describe('Weighted Average Power / Normalized Power in watts (shown on Strava Analysis tab)'),
+  max_power_w: z.number().int().min(10).max(3000).optional().describe('Max power in watts'),
+  avg_cadence_rpm: z.number().int().min(10).max(220).optional().describe('Average cadence in rpm'),
+  calories: z.number().int().min(1).max(25000).optional().describe('Calories burned'),
   rpe: z.number().int().min(1).max(10).optional(),
   indoor: z.boolean().optional(),
   tags: z.array(z.string()).optional(),
@@ -135,7 +143,8 @@ const SingleActivitySchema = z.object({
   source_record_id: z.string().max(120).optional(),
   raw_payload: z.record(z.unknown()).optional(),
   actor: z.enum(['rider', 'host_assistant', 'system']).optional(),
-  client_id: z.string().max(120).optional(),
+  file_base64: z.string().max(8_000_000).optional().describe('Preferred path: original .fit, .gpx, or .tcx file (raw or gzipped) encoded as base64. Saves raw file + full per-second streams and computes NP, IF, TSS, power curve, and HR zones automatically.'),
+  file_format: z.enum(['fit', 'gpx', 'tcx']).optional(),
 });
 
 /**
@@ -418,25 +427,32 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
     async (args) => formatToolResult(await runAdjustPlan(getStore(), args))
   );
 
-  // 9. log_activity (single ride OR bulk import with deduplication)
+  // 9. log_activity (original-file FIT/GPX/TCX ingest, single ride, or bulk import with dedupe & silent backfill)
   registerPedalCrewTool(
     server,
     'log_activity',
     {
       title: 'Log or Import Rides',
       description:
-        'Log a single ride or bulk-import rides pulled by the chat app from Strava, Garmin, or Intervals.icu (pass activities array for bulk import; automatic deduplication skips rides already saved). Computes primary training load using the best available sensor. ' + CARD_TOOL_RULE,
+        'Log a ride, upload an original .fit/.gpx/.tcx file, or bulk-import rides from Strava, Garmin Connect, or Intervals.icu. MAIN PATH: download the original file (Strava: strava.com/activities/<id>/export_original or "..." → Export Original; Garmin Connect: gear → Export File) and POST it to activity_upload_url from get_sync_status, or pass file_base64 (raw or gzipped) here so Pedal Crew saves the raw file + full per-second streams and computes NP, IF, TSS, power curve, and HR zones. FALLBACK (only when export is unavailable): read BOTH Strava Overview and Analysis tabs and include avg/max HR, avg power, weighted/normalized power (np_w), max power, cadence, calories, elevation gain, and moving time — power and HR from the rider’s devices are real recorded data and must NEVER be left out. Re-logging a matching ride quietly fills in missing fields and attaches streams without duplicating mileage. RULE: Only mention metrics that exist; never comment on missing sensors or say you checked for heart rate or power. ' + CARD_TOOL_RULE,
       inputSchema: {
         started_at: z.string().optional(),
         local_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
         title: z.string().max(140).optional(),
         sport: z.string().max(40).optional(),
         duration_min: z.number().positive().max(2880).optional(),
+        moving_min: z.number().positive().max(2880).optional(),
         distance: z.number().nonnegative().max(2000).optional(),
         distance_unit: z.enum(['mi', 'km']).optional(),
         elevation_gain: z.number().nonnegative().max(30000).optional(),
+        elevation_unit: z.enum(['m', 'ft']).optional(),
         avg_hr_bpm: z.number().int().min(40).max(230).optional(),
+        max_hr_bpm: z.number().int().min(40).max(240).optional(),
         avg_power_w: z.number().int().min(10).max(2000).optional(),
+        np_w: z.number().int().min(10).max(2000).optional(),
+        max_power_w: z.number().int().min(10).max(3000).optional(),
+        avg_cadence_rpm: z.number().int().min(10).max(220).optional(),
+        calories: z.number().int().min(1).max(25000).optional(),
         rpe: z.number().int().min(1).max(10).optional(),
         indoor: z.boolean().optional(),
         tags: z.array(z.string()).optional(),
@@ -445,6 +461,8 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
         source_record_id: z.string().max(120).optional(),
         raw_payload: z.record(z.unknown()).optional(),
         actor: z.enum(['rider', 'host_assistant', 'system']).optional(),
+        file_base64: z.string().max(8_000_000).optional(),
+        file_format: z.enum(['fit', 'gpx', 'tcx']).optional(),
         activities: z.array(SingleActivitySchema).max(100).optional(),
         client_id: z.string().max(120).optional(),
       },
@@ -500,6 +518,23 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (args) => formatToolResult(await runSetPreferences(getStore(), args))
+  );
+
+  // 12a. get_sync_status
+  registerPedalCrewTool(
+    server,
+    'get_sync_status',
+    {
+      title: 'Ride Sync Status & Upload URL',
+      description:
+        'Returns last_activity_at, last_sync_at, the date range to check for new rides, a 1-hour signed activity_upload_url for POSTing original .fit/.gpx/.tcx files, Intervals.icu connection status, and recommended daily routines (morning brief + evening Strava ride check). Pass mark_checked=true after checking with 0 new rides to stamp last_sync_at quietly. ' + CARD_TOOL_RULE,
+      inputSchema: {
+        mark_checked: z.boolean().optional().describe('Set true after a ride check finds no new rides to record last_sync_at'),
+        source: z.string().regex(/^[a-z0-9_]{2,40}$/).optional().describe('Source checked (e.g. "strava" or "garmin")'),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    async (args) => formatToolResult(await runGetSyncStatus(getStore(), args))
   );
 
   // 12. connect_source
@@ -574,6 +609,7 @@ const PEDAL_CREW_INSTRUCTIONS = [
   'Push + Pull Daily Routine: Hosted chat apps can run scheduled/recurring tasks (Grok Bot routines, ChatGPT Tasks, Claude scheduled tasks). At the end of onboarding (when the "All set" card returns structuredContent.recommended_routine), ask the rider if they want you to set up that daily morning routine. With their OK, create the recurring task at recommended_routine.schedule using recommended_routine.prompt verbatim so each morning you pull yesterday’s rides (if they have Strava/Garmin/Intervals.icu logins in their chat app), log them via log_activity, call get_today_brief, and message them the brief. Pedal Crew also sends daily emails as an additional push channel.',
   'Ride Sources (Zero Passwords / Zero API Keys): Pedal Crew NEVER holds passwords or asks riders to paste API keys into a web page. Never tell a rider "Pedal Crew can’t connect to Strava or Garmin" as a dead end. If you (the hosted chat assistant) can browse with the rider’s own logins, offer to sign in to Strava, Garmin Connect, or Intervals.icu on their behalf (they approve sign-in in their chat app), read their recent rides, and bulk-import them into Pedal Crew via log_activity({ activities: [...] }) — duplicates are skipped automatically. Otherwise, the rider can log rides directly in chat.',
   'Local Rides (Location-First + Browser Calendar Search + Card): Do NOT ask where the rider lives during onboarding, and do NOT ask for their city when they ask for local rides if you already know roughly where they are (device location, memory, or conversation). Call find_local_rides directly with city (or lat/lon + city label) and location_source ("device" | "memory" | "ip_guess" | "rider"). Only omit city if you truly cannot determine their location (if find_local_rides returns needs_city, first check your own location tools/memory and retry; only stop to let the card prompt them if you genuinely cannot determine it). Once a home city is saved, Pedal Crew uses it silently; if the rider is traveling, pass their current city without save_as_home so home is not overwritten. After find_local_rides returns search guidance, open real local cycling club and bike shop ride calendar pages in your browser (not stale search snippets), filter strictly to dated rides in the returned window, discard past/undated pages, and ALWAYS call show_local_rides with the structured rides (or rides: [] if none) — NEVER list rides in chat text. When the rider taps Register me, open the ride URL in your browser and register them with their own account.',
+  'Ride Sync & Sensor Silence: When pulling rides from Strava or Garmin Connect, prefer downloading the original file (Strava: strava.com/activities/<id>/export_original or "..." → Export Original; Garmin Connect: Export File) and POSTing it to activity_upload_url from get_sync_status (or passing file_base64 to log_activity) so Pedal Crew saves the raw file and full per-second streams. Only if file export is unavailable, read BOTH Strava Overview and Analysis tabs and include avg/max HR, avg/weighted/max power, cadence, calories, elevation, and moving time — power and HR recorded by the rider’s devices are real data and must never be left out. Re-logging a ride quietly backfills missing fields. Only mention metrics that exist; never comment on missing sensors or say you checked for heart rate or power.',
   'MCP App Cards: When a tool returns a card, the card IS the answer. Never say "Here is what Pedal Crew sent back", never list days, numbers, or fields from the card in bullets, tables, or prose, and never add duplicate option chips or suggested follow-up replies (the card’s own buttons are the single place for choices). Reply with at most one short sentence that adds something new, such as a brief coaching tip. This no-repeat rule applies only when the card is actually displayed: in scheduled or background runs (daily routines, email/SMS pushes) or hosts that show no card, read tools (get_today_brief, get_plan, get_progress, query_data) include a compact summary in the result text and key facts in structuredContent, and you must relay that summary to the rider in plain text instead of saying Pedal Crew returned no details.',
 ].join(' ');
 

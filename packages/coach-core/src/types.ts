@@ -76,6 +76,8 @@ export interface ActivityRecord {
   has_rpe: boolean;
   avg_power_w?: number | null;
   np_w?: number | null;
+  max_power_w?: number | null;
+  calories?: number | null;
   if_ratio?: number | null;
   tss?: number | null;
   peak_5s_w?: number | null;

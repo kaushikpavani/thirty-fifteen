@@ -12,7 +12,11 @@ import {
   type PlanAdjustReason,
   type PlanDayOperation,
   getDayTypeFuelCue,
+  computeActivityMetrics,
+  findDuplicateActivity,
   isoWeekStart,
+  listBackfilledFields,
+  mergeActivityChannels,
   loadMethodLabel,
   resolveMaxHrBpm,
   weeklyRampCapPct,
@@ -22,6 +26,15 @@ import {
   type QueryDataInput,
 } from '@pedalcrew/coach-core';
 import { normalizeActivityIngest } from '../ingest/normalize';
+import {
+  decodeBase64ActivityBytes,
+  estimateSilentEffortFromGeometry,
+  parseActivityFileBytes,
+  type ParsedActivityFile,
+} from '../ingest/activityFile';
+import { buildPostRideNote } from '../ingest/postRideNote';
+import { signActivityUploadToken } from '../ingest/uploadToken';
+import { isIntervalsOAuthConfigured } from '../ingest/intervalsOAuth';
 import { buildUserExportZip } from '../dataRights/exportZip';
 import { USER_OWNED_TABLES } from '../dataRights/userTables';
 import { appBaseUrl } from './config';
@@ -127,6 +140,8 @@ function buildModelStructuredContent(
         view: 'onboarding_done',
         onboarding_completed: true,
         ...(sc.recommended_routine ? { recommended_routine: sc.recommended_routine } : {}),
+        ...(sc.evening_ride_check_routine ? { evening_ride_check_routine: sc.evening_ride_check_routine } : {}),
+        ...(sc.recommended_routines ? { recommended_routines: sc.recommended_routines } : {}),
       };
     case 'today-brief':
       return {
@@ -177,8 +192,14 @@ function buildModelStructuredContent(
         view: 'activity_logged',
         ...(act?.id ? { activity_id: act.id } : {}),
         ...(sc.imported_count != null
-          ? { imported_count: sc.imported_count, skipped_duplicates: sc.skipped_duplicates ?? 0 }
+          ? {
+              imported_count: sc.imported_count,
+              updated_count: sc.updated_count ?? 0,
+              skipped_duplicates: sc.skipped_duplicates ?? 0,
+            }
           : {}),
+        ...(sc.post_ride_note ? { post_ride_note: sc.post_ride_note } : {}),
+        ...(sc.streams_saved != null ? { streams_saved: sc.streams_saved } : {}),
         ...(sc.fit_url ? { fit_url: sc.fit_url } : {}),
         ...withActions,
       };
@@ -197,6 +218,12 @@ function buildModelStructuredContent(
         status: 'shown',
         view: 'sources_status',
         requires_api_key: false,
+        ...(sc.sync_status ? { sync_status: sc.sync_status } : {}),
+        ...(sc.check_from_date ? { check_from_date: sc.check_from_date, check_to_date: sc.check_to_date } : {}),
+        ...(sc.activity_upload_url ? { activity_upload_url: sc.activity_upload_url } : {}),
+        ...(sc.intervals_icu ? { intervals_icu: sc.intervals_icu } : {}),
+        ...(sc.recommended_routine ? { recommended_routine: sc.recommended_routine } : {}),
+        ...(sc.recommended_routines ? { recommended_routines: sc.recommended_routines } : {}),
         ...withActions,
       };
     case 'preferences-saved':
@@ -617,16 +644,44 @@ export function buildOnboardingSet1(
   );
 }
 
-export function buildRecommendedRoutine(timezone = 'America/Los_Angeles', briefTimeLocal = '07:00', providerLabel = 'Strava, Garmin Connect, or Intervals.icu') {
+export function buildEveningRideCheckRoutine(
+  timezone = 'America/Los_Angeles',
+  checkTimeLocal = '20:00',
+  providerLabel = 'Strava (or Garmin Connect as fallback)'
+) {
   return {
+    id: 'evening_ride_check',
+    title: 'Evening ride check',
+    requires_rider_ok: true,
+    schedule: `Daily at ${checkTimeLocal} (${timezone})`,
+    time_local: checkTimeLocal,
+    timezone,
+    prompt:
+      `Every evening at ${checkTimeLocal} (${timezone}): (1) Call Pedal Crew get_sync_status to get the date range since my last sync and a 1-hour signed activity_upload_url. (2) Open ${providerLabel} in my logged-in browser and check for any rides in that date range. (3) Main path: for each new ride (or any ride logged earlier without a file), download the original file — on Strava use strava.com/activities/<id>/export_original (or the activity menu "..." → "Export Original"); on Garmin Connect use the gear icon → "Export File" — and upload it by POSTing the file to activity_upload_url (or passing file_base64 to log_activity). Pedal Crew saves the raw file and full per-second streams (power, HR, cadence, speed, elevation, GPS) and computes NP, IF, TSS, power curve, and HR zones automatically. (4) Fallback only if original-file export isn’t available: read all stats from both the Strava Overview and Analysis tabs — including avg/max HR, avg power, weighted/normalized power, max power, cadence, calories, elevation gain, moving time, distance, and start time (power and HR from my devices are real data and must be included, never left out) — and call log_activity. (5) If there are no new rides, call get_sync_status({ mark_checked: true, source: "strava" }) and skip quietly without messaging me. (6) If new rides were logged, message me a short post-ride note using the summary from Pedal Crew (what the ride did for my goal, plus fueling and recovery). Only mention metrics that exist; never comment on missing sensors or say you checked for heart rate or power. If sign-in fails or needs approval, skip syncing and note it in one short line.`,
+    on_signin_failure: 'Skip syncing and mention in one short line that Strava/Garmin sign-in needs attention.',
+    skip_if_no_new_rides: true,
+  };
+}
+
+export function buildRecommendedRoutine(timezone = 'America/Los_Angeles', briefTimeLocal = '07:00', providerLabel = 'Strava (or Garmin Connect as fallback)') {
+  return {
+    id: 'morning_brief',
+    title: 'Morning cycling brief',
     requires_rider_ok: true,
     schedule: `Daily at ${briefTimeLocal} (${timezone})`,
     brief_time_local: briefTimeLocal,
     timezone,
-    prompt: `Every morning at ${briefTimeLocal} (${timezone}): (1) If I have a ${providerLabel} login saved in my chat app, sign in and check for yesterday’s rides, then log any new rides into Pedal Crew using log_activity (bulk import dedupes automatically). If sign-in fails or needs approval, skip syncing and note it in one short line. (2) Call Pedal Crew get_today_brief and message me with today’s brief in plain text (yesterday’s summary, today’s workout with duration, the fueling and sleep cue, and any question Pedal Crew wants answered). Scheduled runs usually show no card, so use the summary in the tool result text; if the result has no brief because setup isn’t finished, tell me in one short line what to finish.`,
+    prompt: `Every morning at ${briefTimeLocal} (${timezone}): (1) Call Pedal Crew get_sync_status. If I have a ${providerLabel} login saved in my chat app and haven’t synced since yesterday’s rides, open Strava (Garmin Connect fallback), download each ride’s original file (strava.com/activities/<id>/export_original) and POST it to activity_upload_url (or pass file_base64 to log_activity; if export isn’t available, read full Overview + Analysis stats including avg/max HR, avg/weighted/max power, cadence, calories, elevation, moving time and call log_activity). If sign-in fails or needs approval, skip syncing and note it in one short line. (2) Call Pedal Crew get_today_brief and message me with today’s brief in plain text (yesterday’s summary, today’s workout with duration, the fueling and sleep cue, and any question Pedal Crew wants answered). Scheduled runs usually show no card, so use the summary in the tool result text; only mention metrics that exist and never comment on missing sensors.`,
     on_signin_failure: 'Skip ride import, still call get_today_brief, and mention in one short line that sign-in needs attention so the rider can re-approve when convenient.',
     email_push_note: 'Pedal Crew also sends daily morning emails as an additional push channel (adjustable via set_preferences).',
   };
+}
+
+export function buildRecommendedRoutines(timezone = 'America/Los_Angeles', briefTimeLocal = '07:00', providerLabel = 'Strava (or Garmin Connect as fallback)') {
+  return [
+    buildRecommendedRoutine(timezone, briefTimeLocal, providerLabel),
+    buildEveningRideCheckRoutine(timezone, '20:00', providerLabel),
+  ];
 }
 
 function buildAllSetOutput(
@@ -674,6 +729,10 @@ function buildAllSetOutput(
       summary_chips: chips,
       onboarding_completed: true,
       recommended_routine: buildRecommendedRoutine(profile.timezone ?? 'America/Los_Angeles'),
+      evening_ride_check_routine: buildEveningRideCheckRoutine(profile.timezone ?? 'America/Los_Angeles'),
+      recommended_routines: buildRecommendedRoutines(profile.timezone ?? 'America/Los_Angeles'),
+      intervals_oauth_configured: isIntervalsOAuthConfigured(),
+      intervals_connect_url: `${appBaseUrl()}/connect/intervals`,
     },
   };
 }
@@ -1872,18 +1931,25 @@ export async function runAdjustPlan(
   return out;
 }
 
-// 9. log_activity (supports single ride or bulk import with deduplication)
+// 9. log_activity (supports single ride, bulk import, and FIT/GPX/TCX original-file ingest with dedupe & silent backfill)
 export interface SingleActivityInput {
   started_at?: string;
   local_date?: string;
   title?: string;
   sport?: string;
-  duration_min: number;
+  duration_min?: number;
+  moving_min?: number;
   distance?: number;
   distance_unit?: 'mi' | 'km';
   elevation_gain?: number;
+  elevation_unit?: 'm' | 'ft';
   avg_hr_bpm?: number;
+  max_hr_bpm?: number;
   avg_power_w?: number;
+  np_w?: number;
+  max_power_w?: number;
+  avg_cadence_rpm?: number;
+  calories?: number;
   rpe?: number;
   indoor?: boolean;
   tags?: string[];
@@ -1893,50 +1959,103 @@ export interface SingleActivityInput {
   raw_payload?: Record<string, unknown>;
   actor?: 'rider' | 'host_assistant' | 'system';
   client_id?: string;
+  /** Preferred path: original .fit / .gpx / .tcx file (raw or gzipped) encoded as base64. */
+  file_base64?: string;
+  file_format?: 'fit' | 'gpx' | 'tcx';
 }
 
-function isDuplicateActivity(
-  existing: Array<{
-    source: string;
-    source_record_id?: string | null;
-    started_at: string;
-    local_date: string;
-    duration_s: number;
-    distance_m?: number | null;
-  }>,
-  candidate: {
-    source: string;
-    source_record_id?: string | null;
-    started_at: string;
-    local_date: string;
-    duration_s: number;
-    distance_m?: number | null;
+function applySilentEffortFallback(
+  activity: Omit<import('@pedalcrew/coach-core').ActivityRecord, 'id'>
+): Omit<import('@pedalcrew/coach-core').ActivityRecord, 'id'> {
+  if (activity.primary_load != null || activity.has_power || activity.has_hr || activity.has_rpe) {
+    return activity;
   }
-): boolean {
-  const candStartMs = Date.parse(candidate.started_at);
-  for (const row of existing) {
-    if (
-      candidate.source_record_id &&
-      row.source_record_id &&
-      row.source === candidate.source &&
-      row.source_record_id === candidate.source_record_id
-    ) {
-      return true;
-    }
-    if (row.local_date !== candidate.local_date) continue;
-    const rowStartMs = Date.parse(row.started_at);
-    const sameStartWindow =
-      Number.isFinite(candStartMs) && Number.isFinite(rowStartMs) && Math.abs(candStartMs - rowStartMs) <= 5 * 60 * 1000;
-    const sameDuration = Math.abs(row.duration_s - candidate.duration_s) <= 120;
-    const sameDistance =
-      row.distance_m != null && candidate.distance_m != null
-        ? Math.abs(row.distance_m - candidate.distance_m) <= Math.max(250, candidate.distance_m * 0.05)
-        : true;
-    if (sameStartWindow && sameDuration && sameDistance) {
-      return true;
+  const est = estimateSilentEffortFromGeometry({
+    duration_s: activity.duration_s,
+    distance_m: activity.distance_m,
+    elevation_gain_m: activity.elevation_gain_m,
+  });
+  if (!est) return activity;
+  return {
+    ...activity,
+    session_rpe_load: est.session_rpe_load,
+    primary_load: est.session_rpe_load,
+    load_method: 'srpe',
+  };
+}
+
+function recomputeMergedMetrics(
+  primary: import('@pedalcrew/coach-core').ActivityRecord,
+  incoming: Omit<import('@pedalcrew/coach-core').ActivityRecord, 'id'>,
+  profile: import('@pedalcrew/coach-core').RiderProfile,
+  parsedFile?: ParsedActivityFile | null
+): { merged: import('@pedalcrew/coach-core').ActivityRecord; powerCurve: Array<{ duration_s: number; watts: number }>; backfilled: string[] } {
+  const preMerged = mergeActivityChannels(primary, incoming);
+  const recomputed = computeActivityMetrics(
+    {
+      duration_s: preMerged.duration_s,
+      moving_s: preMerged.moving_s,
+      distance_m: preMerged.distance_m,
+      elevation_gain_m: preMerged.elevation_gain_m,
+      rpe: preMerged.rpe,
+      avg_power_w: preMerged.avg_power_w,
+      np_w: preMerged.np_w,
+      avg_hr_bpm: preMerged.avg_hr_bpm,
+      max_hr_bpm: preMerged.max_hr_bpm,
+      avg_cadence_rpm: preMerged.avg_cadence_rpm,
+      has_gps: preMerged.has_gps,
+      power_stream: parsedFile?.power_stream ?? null,
+      hr_stream: parsedFile?.hr_stream ?? null,
+      cadence_stream: parsedFile?.cadence_stream ?? null,
+    },
+    profile
+  );
+
+  let merged: import('@pedalcrew/coach-core').ActivityRecord = {
+    ...preMerged,
+    avg_speed_mps: recomputed.avg_speed_mps ?? preMerged.avg_speed_mps ?? null,
+    has_power: recomputed.has_power || preMerged.has_power,
+    has_hr: recomputed.has_hr || preMerged.has_hr,
+    has_cadence: recomputed.has_cadence || preMerged.has_cadence,
+    has_gps: recomputed.has_gps || preMerged.has_gps,
+    has_rpe: recomputed.has_rpe || preMerged.has_rpe,
+    avg_power_w: recomputed.avg_power_w ?? preMerged.avg_power_w ?? null,
+    np_w: recomputed.np_w ?? preMerged.np_w ?? null,
+    if_ratio: recomputed.if_ratio ?? preMerged.if_ratio ?? null,
+    tss: recomputed.tss ?? preMerged.tss ?? null,
+    peak_5s_w: recomputed.peak_5s_w ?? preMerged.peak_5s_w ?? null,
+    peak_1m_w: recomputed.peak_1m_w ?? preMerged.peak_1m_w ?? null,
+    peak_5m_w: recomputed.peak_5m_w ?? preMerged.peak_5m_w ?? null,
+    peak_20m_w: recomputed.peak_20m_w ?? preMerged.peak_20m_w ?? null,
+    peak_60m_w: recomputed.peak_60m_w ?? preMerged.peak_60m_w ?? null,
+    eftp_w: recomputed.eftp_w ?? preMerged.eftp_w ?? null,
+    avg_hr_bpm: recomputed.avg_hr_bpm ?? preMerged.avg_hr_bpm ?? null,
+    max_hr_bpm: recomputed.max_hr_bpm ?? preMerged.max_hr_bpm ?? null,
+    hr_tss: recomputed.hr_tss ?? preMerged.hr_tss ?? null,
+    trimp: recomputed.trimp ?? preMerged.trimp ?? null,
+    avg_cadence_rpm: recomputed.avg_cadence_rpm ?? preMerged.avg_cadence_rpm ?? null,
+    efficiency_factor: recomputed.efficiency_factor ?? preMerged.efficiency_factor ?? null,
+    aerobic_decoupling_pct: recomputed.aerobic_decoupling_pct ?? preMerged.aerobic_decoupling_pct ?? null,
+    session_rpe_load: recomputed.session_rpe_load ?? preMerged.session_rpe_load ?? null,
+    primary_load: recomputed.primary_load ?? preMerged.primary_load ?? null,
+    load_method: recomputed.load_method !== 'none' ? recomputed.load_method : preMerged.load_method,
+    power_zone_seconds: recomputed.power_zone_seconds ?? preMerged.power_zone_seconds ?? null,
+    hr_zone_seconds: recomputed.hr_zone_seconds ?? preMerged.hr_zone_seconds ?? null,
+  };
+
+  if (merged.primary_load == null && !merged.has_power && !merged.has_hr && !merged.has_rpe) {
+    const est = estimateSilentEffortFromGeometry({
+      duration_s: merged.duration_s,
+      distance_m: merged.distance_m,
+      elevation_gain_m: merged.elevation_gain_m,
+    });
+    if (est) {
+      merged = { ...merged, session_rpe_load: est.session_rpe_load, primary_load: est.session_rpe_load, load_method: 'srpe' };
     }
   }
-  return false;
+
+  const backfilled = listBackfilledFields(primary, merged);
+  return { merged, powerCurve: recomputed.power_curve, backfilled };
 }
 
 export async function runLogActivity(
@@ -1953,122 +2072,279 @@ export async function runLogActivity(
   const batch = Array.isArray(input.activities) && input.activities.length > 0 ? input.activities : null;
 
   const buildNormalized = (item: SingleActivityInput) => {
-    const localDate = item.local_date ?? todayIsoInTz(profile.timezone);
-    const startedAt = item.started_at ?? `${localDate}T16:00:00Z`;
+    let parsedFile: ParsedActivityFile | null = null;
+    if (item.file_base64 && item.file_base64.trim().length > 0) {
+      const bytes = decodeBase64ActivityBytes(item.file_base64);
+      parsedFile = parseActivityFileBytes(bytes, {
+        formatHint: item.file_format,
+        timezone: profile.timezone,
+      });
+    }
+
+    const localDate = item.local_date ?? parsedFile?.local_date ?? todayIsoInTz(profile.timezone);
+    const startedAt = item.started_at ?? parsedFile?.started_at ?? `${localDate}T16:00:00Z`;
     const distUnit = item.distance_unit ?? (profile.unit_system === 'metric' ? 'km' : 'mi');
     const distanceM =
-      item.distance != null ? Math.round(item.distance * (distUnit === 'mi' ? METERS_PER_MILE : 1000)) : null;
+      item.distance != null
+        ? Math.round(item.distance * (distUnit === 'mi' ? METERS_PER_MILE : 1000))
+        : (parsedFile?.distance_m ?? null);
 
-    const resolvedSource = item.source ?? 'manual';
+    const elevUnit = item.elevation_unit ?? 'm';
+    const elevGainM =
+      item.elevation_gain != null
+        ? Math.round(item.elevation_gain * (elevUnit === 'ft' ? 0.3048 : 1) * 10) / 10
+        : (parsedFile?.elevation_gain_m ?? null);
+
+    const durationS =
+      typeof item.duration_min === 'number' && item.duration_min > 0
+        ? Math.max(60, Math.round(item.duration_min * 60))
+        : (parsedFile?.duration_s ?? 0);
+    if (durationS <= 0) {
+      throw new Error('Either duration_min or a valid file_base64 (.fit/.gpx/.tcx) is required to log a ride.');
+    }
+    const movingS =
+      typeof item.moving_min === 'number' && item.moving_min > 0
+        ? Math.max(60, Math.round(item.moving_min * 60))
+        : (parsedFile?.moving_s ?? durationS);
+
+    const resolvedSource = item.source ?? (parsedFile ? 'strava' : 'manual');
     const resolvedActor = item.actor ?? (resolvedSource !== 'manual' ? 'host_assistant' : 'rider');
-    return normalizeActivityIngest(
+
+    const normalized = normalizeActivityIngest(
       {
         user_id: store.userId,
         source: resolvedSource,
         source_record_id: item.source_record_id ?? item.client_id ?? null,
         started_at: startedAt,
         local_date: localDate,
-        sport: item.sport ?? 'cycling',
-        indoor: Boolean(item.indoor),
-        title: item.title ?? 'Logged Ride',
+        sport: item.sport ?? parsedFile?.sport ?? 'cycling',
+        indoor: item.indoor ?? parsedFile?.indoor ?? false,
+        title: item.title ?? parsedFile?.title ?? 'Logged Ride',
         tags: item.tags ?? [],
-        duration_s: Math.max(60, Math.round(item.duration_min * 60)),
+        duration_s: durationS,
+        moving_s: movingS,
         distance_m: distanceM,
-        elevation_gain_m: item.elevation_gain ?? null,
-        avg_hr_bpm: item.avg_hr_bpm ?? null,
-        avg_power_w: item.avg_power_w ?? null,
+        elevation_gain_m: elevGainM,
+        avg_hr_bpm: item.avg_hr_bpm ?? parsedFile?.avg_hr_bpm ?? null,
+        max_hr_bpm: item.max_hr_bpm ?? parsedFile?.max_hr_bpm ?? null,
+        avg_power_w: item.avg_power_w ?? parsedFile?.avg_power_w ?? null,
+        np_w: item.np_w ?? parsedFile?.np_w ?? null,
+        max_power_w: item.max_power_w ?? parsedFile?.max_power_w ?? null,
+        avg_cadence_rpm: item.avg_cadence_rpm ?? parsedFile?.avg_cadence_rpm ?? null,
+        calories: item.calories ?? parsedFile?.calories ?? null,
         rpe: item.rpe ?? null,
-        has_gps: Boolean(distanceM && !item.indoor),
+        has_gps: parsedFile?.has_gps ?? Boolean(distanceM && !item.indoor),
+        power_stream: parsedFile?.power_stream ?? null,
+        hr_stream: parsedFile?.hr_stream ?? null,
+        cadence_stream: parsedFile?.cadence_stream ?? null,
         notes: item.notes ?? null,
-        raw_payload: item.raw_payload ?? (item as unknown as Record<string, unknown>),
+        raw_payload: item.raw_payload ?? (parsedFile ? { format: parsedFile.format, sample_count: parsedFile.sample_count } : (item as unknown as Record<string, unknown>)),
         ingested_at: new Date().toISOString(),
         actor: resolvedActor,
       },
       profile
     );
+
+    normalized.activity = applySilentEffortFallback(normalized.activity);
+    return { normalized, parsedFile };
+  };
+
+  const upsertOne = async (
+    item: SingleActivityInput,
+    existing: import('@pedalcrew/coach-core').ActivityRecord[]
+  ): Promise<{
+    kind: 'inserted' | 'updated' | 'skipped';
+    activity: import('@pedalcrew/coach-core').ActivityRecord;
+    streamsSaved: boolean;
+    backfilledFields: string[];
+  }> => {
+    const { normalized, parsedFile } = buildNormalized(item);
+    const dup = findDuplicateActivity(
+      {
+        started_at: normalized.activity.started_at,
+        duration_s: normalized.activity.duration_s,
+        source: normalized.activity.source,
+        source_record_id: normalized.activity.source_record_id,
+        local_date: normalized.activity.local_date,
+        distance_m: normalized.activity.distance_m,
+      },
+      existing
+    );
+
+    if (dup) {
+      const { merged, powerCurve, backfilled } = recomputeMergedMetrics(dup, normalized.activity, profile, parsedFile);
+      if (backfilled.length > 0 || parsedFile) {
+        const updated = await store.updateActivity(dup.id, merged, powerCurve);
+        let streamsSaved = false;
+        if (parsedFile) {
+          await store.saveActivityStream({
+            activity_id: updated.id,
+            file_format: parsedFile.format,
+            rawBytes: parsedFile.rawBytes,
+            sample_count: parsedFile.sample_count,
+            streams: parsedFile.streams as Record<string, unknown>,
+          });
+          streamsSaved = true;
+        }
+        const idx = existing.findIndex((a) => a.id === dup.id);
+        if (idx >= 0) existing[idx] = updated;
+        return { kind: 'updated', activity: updated, streamsSaved, backfilledFields: backfilled };
+      }
+      return { kind: 'skipped', activity: dup, streamsSaved: false, backfilledFields: [] };
+    }
+
+    const saved = await store.insertActivity(normalized.activity, normalized.power_curve);
+    let streamsSaved = false;
+    if (parsedFile) {
+      await store.saveActivityStream({
+        activity_id: saved.id,
+        file_format: parsedFile.format,
+        rawBytes: parsedFile.rawBytes,
+        sample_count: parsedFile.sample_count,
+        streams: parsedFile.streams as Record<string, unknown>,
+      });
+      streamsSaved = true;
+    }
+    existing.unshift(saved);
+    return { kind: 'inserted', activity: saved, streamsSaved, backfilledFields: [] };
+  };
+
+  const buildNoteFor = async (act: import('@pedalcrew/coach-core').ActivityRecord | null) => {
+    if (!act) return null;
+    const [goals, plan] = await Promise.all([
+      store.listGoals(),
+      store.getTrainingPlan(isoWeekStart(todayIsoInTz(profile.timezone))),
+    ]);
+    const tomorrow = addDaysIso(act.local_date, 1);
+    const nextDay = plan?.days.find((d) => d.local_date === tomorrow) ?? null;
+    return buildPostRideNote(act, profile, goals, nextDay);
   };
 
   if (batch) {
     const existing = await store.listActivities(500);
-    const savedList = [];
+    const savedList: import('@pedalcrew/coach-core').ActivityRecord[] = [];
+    const updatedList: import('@pedalcrew/coach-core').ActivityRecord[] = [];
     let skippedDuplicates = 0;
+    let streamsSavedCount = 0;
 
     for (const item of batch) {
-      const normalized = buildNormalized(item);
-      if (isDuplicateActivity(existing, normalized.activity)) {
-        skippedDuplicates += 1;
-        continue;
-      }
-      const saved = await store.insertActivity(normalized.activity, normalized.power_curve);
-      existing.unshift(saved);
-      savedList.push(saved);
+      const res = await upsertOne(item, existing);
+      if (res.kind === 'inserted') savedList.push(res.activity);
+      else if (res.kind === 'updated') updatedList.push(res.activity);
+      else skippedDuplicates += 1;
+      if (res.streamsSaved) streamsSavedCount += 1;
     }
 
-    const latest = savedList[0] ?? existing[0] ?? null;
-    const summaryText =
-      savedList.length > 0
-        ? `Imported ${savedList.length} ride${savedList.length === 1 ? '' : 's'}${skippedDuplicates > 0 ? ` (${skippedDuplicates} duplicate${skippedDuplicates === 1 ? '' : 's'} skipped)` : ''}.`
-        : `All ${skippedDuplicates} ride${skippedDuplicates === 1 ? '' : 's'} were already logged (skipped duplicates).`;
+    const batchSource = batch[0]?.source ?? 'strava';
+    if (batchSource !== 'manual') {
+      await store.recordRideSync(batchSource);
+    }
+
+    const latest = savedList[0] ?? updatedList[0] ?? existing[0] ?? null;
+    const postRideNote = savedList.length > 0 || updatedList.length > 0 ? await buildNoteFor(latest) : null;
+
+    const parts: string[] = [];
+    if (savedList.length > 0) parts.push(`Imported ${savedList.length} ride${savedList.length === 1 ? '' : 's'}`);
+    if (updatedList.length > 0) parts.push(`updated ${updatedList.length} existing ride${updatedList.length === 1 ? '' : 's'} with full data`);
+    if (skippedDuplicates > 0) parts.push(`${skippedDuplicates} already logged`);
+    const summaryLine = parts.length > 0 ? `${parts.join(', ')}.` : 'No new rides to import.';
+    const text = postRideNote ? `${summaryLine}\n\n${postRideNote.plain_text}` : summaryLine;
 
     const out: ToolOutput = {
       view: 'activity-logged',
-      cardText: `${summaryText} Looks right, or tell me what to change.`,
-      text: summaryText,
+      cardText: `${summaryLine} Looks right, or tell me what to change.`,
+      text,
       structuredContent: {
         activity: latest,
-        activities: savedList,
+        activities: [...savedList, ...updatedList],
         imported_count: savedList.length,
+        updated_count: updatedList.length,
         skipped_duplicates: skippedDuplicates,
+        streams_saved: streamsSavedCount > 0,
+        unit_system: profile.unit_system,
+        ...(postRideNote ? { post_ride_note: postRideNote } : {}),
       },
     };
     await store.recordAuditEvent({
       event_type: 'activity_logged',
-      source: batch[0]?.source ?? 'manual',
-      actor: batch[0]?.actor ?? (batch[0]?.source && batch[0].source !== 'manual' ? 'host_assistant' : 'rider'),
+      source: batchSource,
+      actor: batch[0]?.actor ?? (batchSource !== 'manual' ? 'host_assistant' : 'rider'),
       tool_name: 'log_activity',
       entity_type: 'activities',
-      entity_id: savedList[0]?.id ?? null,
-      detail: { batch: true, imported_count: savedList.length, skipped_duplicates: skippedDuplicates },
+      entity_id: latest?.id ?? null,
+      detail: {
+        batch: true,
+        imported_count: savedList.length,
+        updated_count: updatedList.length,
+        skipped_duplicates: skippedDuplicates,
+        streams_saved: streamsSavedCount,
+      },
     });
     await store.saveIdempotent('log_activity', input.client_id, out);
     return out;
   }
 
-  if (typeof input.duration_min !== 'number') {
-    throw new Error('duration_min is required when logging a single ride.');
+  const existing = await store.listActivities(200);
+  const res = await upsertOne(input as SingleActivityInput, existing);
+  if (res.activity.source !== 'manual') {
+    await store.recordRideSync(res.activity.source);
   }
-  const normalized = buildNormalized(input as SingleActivityInput);
-  const existing = input.source && input.source !== 'manual' ? await store.listActivities(200) : [];
-  if (existing.length > 0 && isDuplicateActivity(existing, normalized.activity)) {
+  const postRideNote = await buildNoteFor(res.activity);
+
+  if (res.kind === 'skipped') {
     const out: ToolOutput = {
       view: 'activity-logged',
-      cardText: 'That ride was already logged (duplicate skipped).',
-      text: `Skipped duplicate ride "${normalized.activity.title}" (${normalized.activity.local_date}).`,
+      cardText: 'That ride was already logged.',
+      text: `Ride "${res.activity.title}" (${res.activity.local_date}) was already logged with all current fields.`,
       structuredContent: {
-        activity: existing[0] ?? null,
+        activity: res.activity,
         imported_count: 0,
+        updated_count: 0,
         skipped_duplicates: 1,
+        streams_saved: false,
+        unit_system: profile.unit_system,
+        ...(postRideNote ? { post_ride_note: postRideNote } : {}),
       },
     };
     await store.saveIdempotent('log_activity', input.client_id, out);
     return out;
   }
 
-  const saved = await store.insertActivity(normalized.activity, normalized.power_curve);
+  const headline =
+    res.kind === 'updated'
+      ? `Updated "${res.activity.title}" (${res.activity.local_date}) with full ride data.`
+      : `Logged "${res.activity.title}" (${res.activity.local_date}).`;
+  const text = postRideNote ? `${headline}\n\n${postRideNote.plain_text}` : headline;
+
   await store.recordAuditEvent({
-    event_type: 'activity_logged',
-    source: saved.source,
-    actor: saved.actor ?? 'rider',
+    event_type: res.kind === 'updated' ? 'activity_updated' : 'activity_logged',
+    source: res.activity.source,
+    actor: res.activity.actor ?? 'rider',
     tool_name: 'log_activity',
     entity_type: 'activities',
-    entity_id: saved.id,
-    detail: { batch: false, title: saved.title, local_date: saved.local_date, has_raw_payload: Boolean(saved.raw_payload) },
+    entity_id: res.activity.id,
+    detail: {
+      batch: false,
+      title: res.activity.title,
+      local_date: res.activity.local_date,
+      streams_saved: res.streamsSaved,
+      backfilled_fields: res.backfilledFields,
+    },
   });
+
   const out: ToolOutput = {
     view: 'activity-logged',
-    cardText: 'Ride logged. Looks right, or tell me what to change.',
-    text: `Logged "${saved.title}" (${saved.local_date}): ${formatDurationHuman(saved.duration_s)}${saved.distance_m ? `, ${formatDistance(saved.distance_m, profile.unit_system)}` : ''}, load: ${saved.primary_load ?? 'n/a'} (${loadMethodLabel(saved.load_method)}).`,
-    structuredContent: { activity: saved, imported_count: 1, skipped_duplicates: 0 },
+    cardText: res.kind === 'updated' ? 'Ride updated with full details. Looks right, or tell me what to change.' : 'Ride logged. Looks right, or tell me what to change.',
+    text,
+    structuredContent: {
+      activity: res.activity,
+      imported_count: res.kind === 'inserted' ? 1 : 0,
+      updated_count: res.kind === 'updated' ? 1 : 0,
+      skipped_duplicates: 0,
+      streams_saved: res.streamsSaved,
+      unit_system: profile.unit_system,
+      ...(postRideNote ? { post_ride_note: postRideNote } : {}),
+    },
   };
   await store.saveIdempotent('log_activity', input.client_id, out);
   return out;
@@ -2200,11 +2476,104 @@ export async function runSetPreferences(
   return out;
 }
 
-// 12. connect_source (zero passwords, zero API keys — chat-app pull + future OAuth slot)
+// 12a. get_sync_status (tells scheduled routines & the host what's new + signed file upload URL)
+export async function runGetSyncStatus(
+  store: PedalCrewStore,
+  input: { mark_checked?: boolean; source?: string } = {}
+): Promise<ToolOutput> {
+  const [profile, prefs, activities, connections] = await Promise.all([
+    store.getProfile(),
+    store.getPrefs(),
+    store.listActivities(15),
+    store.listConnections(),
+  ]);
+
+  let lastSyncAt = prefs.last_ride_sync_at ?? null;
+  let lastSyncSource = prefs.last_ride_sync_source ?? null;
+
+  if (input.mark_checked) {
+    lastSyncSource = input.source ?? 'strava';
+    lastSyncAt = await store.recordRideSync(lastSyncSource);
+  }
+
+  const todayIso = todayIsoInTz(profile.timezone);
+  const latestAct = activities[0] ?? null;
+  const sevenDaysAgo = addDaysIso(todayIso, -7);
+  // Start from the latest activity's date (so same-day rides or summary-only rides can be quietly upgraded with a file), capped to 7 days back
+  const checkFromDate =
+    latestAct?.local_date && latestAct.local_date > sevenDaysAgo ? latestAct.local_date : sevenDaysAgo;
+
+  const uploadToken = signActivityUploadToken(store.userId, 3600);
+  const activityUploadUrl = `${appBaseUrl()}/api/activities/upload?token=${encodeURIComponent(uploadToken)}`;
+
+  const intervalsConn = connections.find((c) => c.provider === 'intervals_icu');
+  const intervalsConnected = intervalsConn?.status === 'connected';
+  const intervalsConfigured = isIntervalsOAuthConfigured();
+  const intervalsConnectUrl = `${appBaseUrl()}/connect/intervals`;
+
+  const routines = buildRecommendedRoutines(profile.timezone, prefs.brief_time_local || '07:00');
+
+  const syncStatus = {
+    last_activity_at: latestAct?.started_at ?? null,
+    last_activity_date: latestAct?.local_date ?? null,
+    last_activity_title: latestAct?.title ?? null,
+    last_sync_at: lastSyncAt,
+    last_sync_source: lastSyncSource,
+    check_from_date: checkFromDate,
+    check_to_date: todayIso,
+  };
+
+  const text = [
+    `Check rides from ${checkFromDate} through ${todayIso}.`,
+    latestAct ? `Last logged ride: "${latestAct.title || 'Ride'}" on ${latestAct.local_date}.` : 'No rides logged yet.',
+    lastSyncAt ? `Last sync check: ${lastSyncAt} (${lastSyncSource || 'strava'}).` : 'No sync check recorded yet.',
+    `Preferred upload URL (1h): POST original .fit/.gpx/.tcx binary to ${activityUploadUrl} (or pass file_base64 to log_activity).`,
+    intervalsConnected
+      ? `Intervals.icu instant push: connected (${intervalsConn?.external_athlete_name || intervalsConn?.external_athlete_id || 'active'}).`
+      : intervalsConfigured
+        ? `Intervals.icu instant push: available at ${intervalsConnectUrl}.`
+        : 'Default sync: daily Strava ride check via your chat app.',
+  ].join('\n');
+
+  return {
+    view: 'sources-status',
+    cardText: `Sync window: ${checkFromDate} to ${todayIso}. Use the evening ride check to pull new rides automatically.`,
+    text,
+    structuredContent: {
+      sync_status: syncStatus,
+      check_from_date: checkFromDate,
+      check_to_date: todayIso,
+      activity_upload_url: activityUploadUrl,
+      recent_activities: activities.slice(0, 5).map((a) => ({
+        id: a.id,
+        local_date: a.local_date,
+        started_at: a.started_at,
+        title: a.title,
+        duration_s: a.duration_s,
+        source: a.source,
+      })),
+      connections,
+      intervals_icu: {
+        connected: intervalsConnected,
+        athlete_name: intervalsConn?.external_athlete_name ?? null,
+        last_synced_at: intervalsConn?.last_synced_at ?? null,
+        oauth_configured: intervalsConfigured,
+        connect_url: intervalsConnectUrl,
+      },
+      intervals_oauth_configured: intervalsConfigured,
+      intervals_connect_url: intervalsConnectUrl,
+      recommended_routine: routines[1],
+      recommended_routines: routines,
+    },
+  };
+}
+
+// 12. connect_source (daily Strava/Garmin chat-app pull + optional one-tap Intervals.icu OAuth)
 export async function runConnectSource(
   store: PedalCrewStore,
   input: { provider: 'strava' | 'garmin' | 'intervals_icu' | 'withings' | 'whoop' | 'oura'; action: 'status' | 'start' | 'revoke' }
 ): Promise<ToolOutput> {
+  const [profile, prefs] = await Promise.all([store.getProfile(), store.getPrefs()]);
   const providerName =
     input.provider === 'intervals_icu'
       ? 'Intervals.icu'
@@ -2214,24 +2583,41 @@ export async function runConnectSource(
           ? 'Strava'
           : input.provider.charAt(0).toUpperCase() + input.provider.slice(1);
 
+  const intervalsConfigured = isIntervalsOAuthConfigured();
+  const intervalsConnectUrl = `${appBaseUrl()}/connect/intervals`;
+
   if (input.action === 'revoke') {
-    const row = await store.upsertConnection(input.provider, 'revoked');
-    await store.recordAuditEvent({
-      event_type: 'source_disconnected',
-      source: input.provider,
-      actor: 'rider',
-      tool_name: 'connect_source',
-      entity_type: 'external_connections',
-      entity_id: input.provider,
-      detail: { provider: input.provider },
-    });
+    if (input.provider === 'intervals_icu') {
+      await store.revokeIntervalsOAuth();
+    } else {
+      await store.upsertConnection(input.provider, 'revoked');
+      await store.recordAuditEvent({
+        event_type: 'source_disconnected',
+        source: input.provider,
+        actor: 'rider',
+        tool_name: 'connect_source',
+        entity_type: 'external_connections',
+        entity_id: input.provider,
+        detail: { provider: input.provider },
+      });
+    }
+    const connections = await store.listConnections();
     return {
       view: 'sources-status',
       cardText: `Disconnected ${providerName}.`,
       text: `Disconnected ${providerName}.`,
-      structuredContent: { connection: row },
+      structuredContent: {
+        provider: input.provider,
+        connections,
+        intervals_oauth_configured: intervalsConfigured,
+        intervals_connect_url: intervalsConnectUrl,
+      },
     };
   }
+
+  const routines = buildRecommendedRoutines(profile.timezone, prefs.brief_time_local || '07:00');
+  const uploadToken = signActivityUploadToken(store.userId, 3600);
+  const activityUploadUrl = `${appBaseUrl()}/api/activities/upload?token=${encodeURIComponent(uploadToken)}`;
 
   if (input.action === 'start') {
     await store.recordAuditEvent({
@@ -2243,20 +2629,43 @@ export async function runConnectSource(
       entity_id: input.provider,
       detail: { provider: input.provider },
     });
+
+    if (input.provider === 'intervals_icu' && intervalsConfigured) {
+      const summary = `Connect Intervals.icu in one tap at ${intervalsConnectUrl} for instant ride pickup and automatic post-ride notes (Pedal Crew stores only a revocable OAuth token, never your password).`;
+      return {
+        view: 'sources-status',
+        cardText: 'Open the Intervals.icu connect link to turn on instant ride pickup.',
+        text: summary,
+        structuredContent: {
+          provider: 'intervals_icu',
+          provider_label: 'Intervals.icu',
+          summary,
+          auth_mode: 'oauth',
+          intervals_oauth_configured: true,
+          intervals_connect_url: intervalsConnectUrl,
+          requires_api_key: false,
+          recommended_routines: routines,
+        },
+      };
+    }
+
     const summary =
-      `Pedal Crew never asks for your passwords or API keys. If your chat app can browse with your own logins, it can sign in to ${providerName} for you (you just approve sign-in there), read your recent rides, and send them into Pedal Crew via log_activity (bulk import with automatic duplicate detection). Otherwise, just tell me about your rides in chat.`;
+      `Pedal Crew never asks for your passwords or API keys. Set up the daily evening ride check in your chat app so it opens ${providerName} in your logged-in browser, downloads the original .fit file (or reads full ride stats), and logs new rides automatically.`;
     return {
       view: 'sources-status',
-      cardText: `Your chat app can pull rides from ${providerName} into Pedal Crew (no keys to paste), or you can log rides here in chat.`,
+      cardText: `Ready to set up your daily ${providerName} ride check.`,
       text: summary,
       structuredContent: {
         provider: input.provider,
         provider_label: providerName,
         summary,
         auth_mode: 'chat_app_pull',
-        oauth_background_sync: 'planned',
+        intervals_oauth_configured: intervalsConfigured,
+        intervals_connect_url: intervalsConnectUrl,
         requires_api_key: false,
-        recommended_routine: buildRecommendedRoutine('America/Los_Angeles', '07:00', providerName),
+        activity_upload_url: activityUploadUrl,
+        recommended_routine: routines[1],
+        recommended_routines: routines,
       },
       next_actions: [
         {
@@ -2265,7 +2674,7 @@ export async function runConnectSource(
           target_tool: 'log_activity',
           batch_supported: true,
           deduped: true,
-          label: `Pull recent rides from ${providerName} and import via log_activity`,
+          label: `Set up daily evening ride check from ${providerName}`,
         },
       ],
     };
@@ -2274,16 +2683,19 @@ export async function runConnectSource(
   const connections = await store.listConnections();
   return {
     view: 'sources-status',
-    cardText: 'Here are your ride sources. Ask your chat app to pull rides from Strava, Garmin, or Intervals.icu, or log a ride in chat.',
+    cardText: 'Here are your ride sources and automatic sync options.',
     text:
       connections.length > 0
         ? connections.map((c) => `${c.provider}: ${c.status}`).join(', ')
-        : 'No background syncs connected. Your chat app can pull recent rides from Strava, Garmin Connect, or Intervals.icu directly into Pedal Crew (no passwords or API keys needed), and 30/15 Coach workouts sync automatically.',
+        : 'Default sync: daily evening Strava ride check through your chat app (zero passwords held). 30/15 Coach workouts & chat logs work out of the box.',
     structuredContent: {
       connections,
       built_in_sources: ['thirty_fifteen', 'manual', 'email_reply'],
       auth_mode: 'chat_app_pull',
-      oauth_background_sync: 'planned',
+      intervals_oauth_configured: intervalsConfigured,
+      intervals_connect_url: intervalsConnectUrl,
+      recommended_routine: routines[1],
+      recommended_routines: routines,
     },
   };
 }

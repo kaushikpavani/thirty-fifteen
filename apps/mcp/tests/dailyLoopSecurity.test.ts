@@ -153,6 +153,7 @@ describe('Charts, crypto, Intervals.icu mapping, and export ZIP', () => {
       activities: [{ id: 'a1', title: 'Loop', duration_s: 3600 }],
       activity_power_curve: [],
       activity_laps: [],
+      activity_streams: [],
       daily_training_load: [],
       measurements: [{ id: 'm1', type_code: 'weight_kg', value: 78 }],
       goals: [],

@@ -15,6 +15,7 @@ export type EmailKind =
   | 'reply_confirmation'
   | 'security_notice'
   | 'event_brief'
+  | 'post_ride_note'
   | 'weekly_insight'
   | 'morning_fallback'
   | 'inbound_reply';
@@ -26,6 +27,7 @@ export function priorityForKind(kind: EmailKind): EmailPriority {
     case 'inbound_reply':
       return 1;
     case 'event_brief':
+    case 'post_ride_note':
     case 'weekly_insight':
       return 2;
     case 'morning_fallback':

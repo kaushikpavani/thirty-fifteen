@@ -67,12 +67,22 @@ Conservative, modest, evidence-based adjustments only — no speculative claims:
 
 ---
 
-## 4. Ride Data Sources & Bulk Import
+## 4. Automatic Ride Sync, Original-File Ingest & Sensor Silence
 
-- `connect_source` supports `strava`, `garmin`, `intervals_icu`, `withings`, `whoop`, `oura` without ever asking for passwords or API keys.
-- Returns `sources-status` card + `next_actions: [{ type: "chat_app_pull_rides", target_tool: "log_activity", batch_supported: true, deduped: true }]`.
-- `log_activity` accepts either a single ride or a bulk `activities` array and automatically deduplicates by `(source, source_record_id)` or matching date/start-time/duration/distance window.
-
+- **Default for everyone — Daily Strava ride check (8 PM local):**
+  - `get_sync_status` returns `last_activity_at`, `last_sync_at`, the `check_from_date`..`check_to_date` window, a 1-hour signed `activity_upload_url` (`POST /api/activities/upload?token=...`), Intervals.icu status, and `recommended_routines` (Morning brief at 07:00 + Evening ride check at 20:00). Passing `mark_checked: true` stamps `last_ride_sync_at` quietly when there are no new rides.
+  - The All set card and `sources-status` card offer both the Morning brief and Evening ride check routines. The Evening ride check instructs the host assistant to open `strava.com` (Garmin Connect fallback) in the rider's logged-in browser, skip quietly when there are no new rides, and send a short post-ride note when rides are logged.
+- **Main path — Original file download + full stream storage:**
+  - The host downloads the original ride file (Strava `strava.com/activities/<id>/export_original` or `...` → "Export Original"; Garmin Connect → "Export File") and POSTs it to `activity_upload_url` (or passes raw/gzipped `file_base64` to `log_activity`).
+  - Pedal Crew parses `.fit`, `.gpx`, and `.tcx` files, saves the raw file in private per-user Supabase Storage (`pedalcrew-activity-files/{userId}/{activityId}.{ext}`) and per-second streams (`time_s`, `power_w`, `hr_bpm`, `cadence_rpm`, `speed_mps`, `altitude_m`, `lat`, `lng`) in `public.activity_streams`, and computes NP, IF, TSS, power curve, and HR/power zones automatically.
+  - **Fallback (only if file export is unavailable):** read both Strava Overview and Analysis tabs and include avg/max HR, avg power, weighted/normalized power (`np_w`), max power, cadence, calories, elevation gain, and moving time. Power and HR recorded by the rider's devices are real data and must never be left out.
+  - **Silent backfill:** re-logging a matching ride (or uploading a file for a previously summary-logged ride) merges missing fields and attaches streams without creating a duplicate.
+- **Sensor-silence rule (no nagging):**
+  - Not every rider has a power meter or HR strap. When a ride has no HR or power, Pedal Crew estimates effort silently from duration, speed, and elevation. The `activity-logged` card only renders tiles for metrics that exist (never showing "Effort: —" or "Load: None"), and the assistant must only mention metrics that exist — never commenting on missing sensors.
+- **Optional upgrade — Intervals.icu one-tap OAuth + instant webhook:**
+  - Gated behind `INTERVALS_CLIENT_ID`, `INTERVALS_CLIENT_SECRET`, and `INTERVALS_WEBHOOK_SECRET`. When unset, the one-tap OAuth button is hidden on the cards.
+  - When configured, riders connect in one tap at `https://heypedalcrew.com/connect/intervals` (revocable Bearer OAuth token stored encrypted with AES-256-GCM; never a password; one-tap disconnect revokes remotely via `DELETE /api/v1/disconnect-app`).
+  - `POST /api/webhooks/intervals` verifies `secret`, ingests `ACTIVITY_UPLOADED` / `ACTIVITY_ANALYZED` events idempotently, updates sync status, and sends an automatic post-ride email via Resend.
 ---
 
 ## 5. MCP Apps Wire Contract (SEP-1865) & Single-Action-Surface Rule

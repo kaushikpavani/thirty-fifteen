@@ -23,6 +23,8 @@ export interface ActivityIngestRecord {
   rpe?: number | null;
   avg_power_w?: number | null;
   np_w?: number | null;
+  max_power_w?: number | null;
+  calories?: number | null;
   avg_hr_bpm?: number | null;
   max_hr_bpm?: number | null;
   avg_cadence_rpm?: number | null;
@@ -96,6 +98,16 @@ export function normalizeActivityIngest(
       has_rpe: computed.has_rpe,
       avg_power_w: computed.avg_power_w,
       np_w: computed.np_w,
+      max_power_w:
+        raw.max_power_w != null && Number.isFinite(raw.max_power_w) && raw.max_power_w > 0
+          ? Math.round(raw.max_power_w)
+          : raw.power_stream && raw.power_stream.length > 0
+            ? Math.round(Math.max(0, ...raw.power_stream.filter((v) => Number.isFinite(v)))) || null
+            : null,
+      calories:
+        raw.calories != null && Number.isFinite(raw.calories) && raw.calories > 0
+          ? Math.round(raw.calories)
+          : null,
       if_ratio: computed.if_ratio,
       tss: computed.tss,
       peak_5s_w: computed.peak_5s_w,

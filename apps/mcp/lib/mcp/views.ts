@@ -158,6 +158,7 @@ export const MCP_TOOL_VIEWS = {
   log_measurement: MCP_APP_VIEWS['activity-logged'].uri,
   set_preferences: MCP_APP_VIEWS['preferences-saved'].uri,
   connect_source: MCP_APP_VIEWS['sources-status'].uri,
+  get_sync_status: MCP_APP_VIEWS['sources-status'].uri,
   export_activity_file: MCP_APP_VIEWS['activity-logged'].uri,
   export_my_data: MCP_APP_VIEWS['export-ready'].uri,
   delete_my_data: MCP_APP_VIEWS['delete-warning'].uri,
@@ -1683,15 +1684,18 @@ const CLIENT_SCRIPT = `
       h('div', null, [
         h('h2', null, 'How should I get your rides?'),
         h('div', { class: 'actions', style: 'margin-top:6px;' }, [
+          connectBtn('Have my chat app pull from Strava or Garmin', 'strava', 'Set up the daily evening ride check to pull my rides from Strava (or Garmin Connect) and log them into Pedal Crew.'),
+          p.intervals_oauth_configured && p.intervals_connect_url
+            ? h('a', { class: 'btn', href: p.intervals_connect_url, target: '_blank', rel: 'noopener noreferrer' }, 'Connect Intervals.icu (instant)')
+            : null,
           actionBtn('Log rides here in chat', 'I’ll log my rides here in chat for now.'),
-          connectBtn('Have my chat app pull from Strava or Garmin', 'strava', 'Have my chat app pull my rides from Strava or Garmin and log them into Pedal Crew.'),
-          connectBtn('Connect Intervals.icu', 'intervals_icu', 'Have my chat app pull my rides from Intervals.icu and log them into Pedal Crew.'),
         ]),
       ]),
       h('div', null, [
         h('h2', null, 'Daily coaching & next steps'),
         h('div', { class: 'actions', style: 'margin-top:6px;' }, [
-          actionBtn('Set up daily morning routine', 'Yes, set up the daily morning routine to pull my rides and send my Pedal Crew brief.', 'primary'),
+          actionBtn('Set up morning brief', 'Yes, set up the daily morning routine to send my Pedal Crew cycling brief.', 'primary'),
+          actionBtn('Set up evening ride check', 'Yes, set up the daily evening ride check (8 PM) to pull new rides from Strava and send me a short post-ride note.'),
           actionBtn('See today’s brief', 'Show me today’s cycling brief.'),
           actionBtn('This week’s plan', 'Show me this week’s training plan.'),
           actionBtn('Find local rides', 'Find local group rides near me.'),
@@ -2025,18 +2029,54 @@ const CLIENT_SCRIPT = `
         ]),
       ]);
     }
-    setPill(a.local_date || 'Logged', 'accent');
+    setPill(p.streams_saved ? (a.local_date || 'Logged') + ' · Full data' : (a.local_date || 'Logged'), 'accent');
+    const unitSys = p.unit_system || 'imperial';
+    const statTiles = [
+      h('div', { class: 'tile' }, [h('div', { class: 'stat-label' }, 'Duration'), h('div', { class: 'stat-val' }, fmtDuration(a.duration_s))]),
+    ];
+    if (a.distance_m != null && a.distance_m > 0) {
+      statTiles.push(h('div', { class: 'tile' }, [h('div', { class: 'stat-label' }, 'Distance'), h('div', { class: 'stat-val' }, fmtDistance(a.distance_m, unitSys))]));
+    }
+    if (a.elevation_gain_m != null && a.elevation_gain_m > 0) {
+      const elevText = unitSys === 'metric' ? (Math.round(a.elevation_gain_m) + ' m') : (Math.round(a.elevation_gain_m * 3.28084) + ' ft');
+      statTiles.push(h('div', { class: 'tile' }, [h('div', { class: 'stat-label' }, 'Elevation'), h('div', { class: 'stat-val' }, elevText)]));
+    }
+    if (a.avg_power_w != null && a.avg_power_w > 0) {
+      const pwrSub = a.np_w ? ('NP ' + Math.round(a.np_w) + ' W') : null;
+      statTiles.push(h('div', { class: 'tile' }, [
+        h('div', { class: 'stat-label' }, 'Avg Power'),
+        h('div', { class: 'stat-val' }, Math.round(a.avg_power_w) + ' W'),
+        pwrSub ? h('div', { class: 'muted', style: 'font-size:11px;margin-top:2px;' }, pwrSub) : null,
+      ]));
+    }
+    if (a.avg_hr_bpm != null && a.avg_hr_bpm > 0) {
+      const hrSub = a.max_hr_bpm ? ('Max ' + Math.round(a.max_hr_bpm) + ' bpm') : null;
+      statTiles.push(h('div', { class: 'tile' }, [
+        h('div', { class: 'stat-label' }, 'Avg HR'),
+        h('div', { class: 'stat-val' }, Math.round(a.avg_hr_bpm) + ' bpm'),
+        hrSub ? h('div', { class: 'muted', style: 'font-size:11px;margin-top:2px;' }, hrSub) : null,
+      ]));
+    }
+    if (a.primary_load != null && a.primary_load > 0) {
+      const loadLbl = a.load_method === 'tss' ? 'TSS' : (a.load_method === 'hrtss' ? 'hrTSS' : (a.load_method === 'trimp' ? 'TRIMP' : 'Load'));
+      statTiles.push(h('div', { class: 'tile' }, [
+        h('div', { class: 'stat-label' }, loadLbl),
+        h('div', { class: 'stat-val' }, String(Math.round(a.primary_load))),
+      ]));
+    }
+    const gridClass = statTiles.length >= 4 ? 'stats-grid four' : (statTiles.length === 3 ? 'stats-grid three' : 'stats-grid');
+    const note = p.post_ride_note || null;
     return h('div', { class: 'stack' }, [
       h('div', null, [
-        h('p', { class: 'kicker' }, p.latest_activity ? 'Latest ride' : 'Ride logged'),
+        h('p', { class: 'kicker' }, p.updated_count > 0 ? 'Ride updated' : (p.latest_activity ? 'Latest ride' : 'Ride logged')),
         h('h1', null, a.title || 'Logged Ride'),
       ]),
-      h('div', { class: 'stats-grid four' }, [
-        h('div', { class: 'tile' }, [h('div', { class: 'stat-label' }, 'Duration'), h('div', { class: 'stat-val' }, fmtDuration(a.duration_s))]),
-        h('div', { class: 'tile' }, [h('div', { class: 'stat-label' }, 'Distance'), h('div', { class: 'stat-val' }, fmtDistance(a.distance_m, 'imperial'))]),
-        h('div', { class: 'tile' }, [h('div', { class: 'stat-label' }, a.avg_power_w ? 'Avg Power' : (a.avg_hr_bpm ? 'Avg HR' : 'Effort')), h('div', { class: 'stat-val' }, a.avg_power_w ? (a.avg_power_w + ' W') : (a.avg_hr_bpm ? (a.avg_hr_bpm + ' bpm') : (a.rpe ? 'RPE ' + a.rpe : '—')))]),
-        h('div', { class: 'tile' }, [h('div', { class: 'stat-label' }, 'Load'), h('div', { class: 'stat-val', style: 'font-size:15px;' }, a.primary_load != null ? (Math.round(a.primary_load) + ' ' + fmtLabel(a.load_method)) : fmtLabel(a.load_method || 'none'))]),
-      ]),
+      h('div', { class: gridClass }, statTiles),
+      note && note.goal_impact ? h('div', { class: 'tile accent' }, [
+        h('div', { class: 'stat-label' }, 'Post-ride note'),
+        h('p', { style: 'font-size:13px;color:var(--fg);margin-top:4px;line-height:1.45;' }, note.goal_impact),
+        note.fuel_recovery ? h('p', { class: 'muted', style: 'font-size:12.5px;margin-top:6px;line-height:1.4;' }, 'Fuel & recovery: ' + note.fuel_recovery) : null,
+      ]) : null,
       a.notes ? h('p', { class: 'muted' }, a.notes) : null,
       h('div', { class: 'actions' }, [
         actionBtn('Looks right', 'Looks right.', 'primary'),
@@ -2075,35 +2115,62 @@ const CLIENT_SCRIPT = `
   }
 
   function renderSourcesStatus(p) {
-    setPill('Zero passwords or keys', 'accent');
     const conns = Array.isArray(p.connections) ? p.connections : [];
-    const providerLabel = p.provider ? fmtLabel(p.provider) : 'Strava, Garmin, or Intervals.icu';
+    const ivConn = conns.find((c) => c.provider === 'intervals_icu' && c.status === 'connected');
+    const ivInfo = p.intervals_icu || {};
+    const ivConnected = Boolean(ivConn || ivInfo.connected);
+    const ivConfigured = Boolean(p.intervals_oauth_configured || ivInfo.oauth_configured);
+    const ivUrl = p.intervals_connect_url || ivInfo.connect_url || 'https://heypedalcrew.com/connect/intervals';
+    const sync = p.sync_status || null;
+    setPill(ivConnected ? 'Instant push on' : 'Daily ride check', 'accent');
+
     return h('div', { class: 'stack' }, [
       h('div', null, [
-        h('p', { class: 'kicker' }, 'Ride data sources'),
-        h('h1', null, p.provider ? 'Pull Rides from ' + providerLabel : 'Your Ride Sources'),
-        h('p', { class: 'lead' }, p.summary || 'Pedal Crew never holds your passwords or API keys. Your chat app can sign in to Strava, Garmin, or Intervals.icu with your own logins and send recent rides straight here.'),
+        h('p', { class: 'kicker' }, 'Automatic ride sync'),
+        h('h1', null, p.provider ? 'Sync Rides from ' + fmtLabel(p.provider) : 'Your Ride Sync'),
+        h('p', { class: 'lead' }, p.summary || 'Your chat app can check Strava every evening for new rides and upload the original ride files automatically — zero passwords held by Pedal Crew.'),
       ]),
+      sync ? h('div', { class: 'kv-grid' }, [
+        h('div', { class: 'kv-item' }, [h('div', { class: 'kv-k' }, 'Last logged ride'), h('div', { class: 'kv-v' }, sync.last_activity_date ? (sync.last_activity_date + (sync.last_activity_title ? ' · ' + sync.last_activity_title : '')) : 'None yet')]),
+        h('div', { class: 'kv-item' }, [h('div', { class: 'kv-k' }, 'Check window'), h('div', { class: 'kv-v' }, (sync.check_from_date || '—') + ' → ' + (sync.check_to_date || 'Today'))]),
+      ]) : null,
       h('div', { class: 'tile accent' }, [
-        h('div', { class: 'stat-label' }, 'How it works'),
+        h('div', { class: 'stat-label' }, 'Default · Daily Strava check (8 PM)'),
         h('p', { style: 'font-size:13px;color:var(--fg);margin-top:4px;line-height:1.45;' },
-          'Ask your chat app to pull your recent rides from ' + providerLabel + ' — you just approve sign-in in your chat app, and it imports them here automatically (duplicates are skipped).'
+          'Your chat app checks Strava (Garmin Connect fallback) each evening, downloads the original ride file so full power/HR/GPS streams are saved, and sends a short post-ride note. Skips quietly on rest days.'
         ),
         h('div', { class: 'actions', style: 'margin-top:10px;' }, [
-          actionBtn('Pull from Strava', 'Pull my recent rides from Strava and log them into Pedal Crew.', 'primary'),
-          actionBtn('Pull from Garmin', 'Pull my recent rides from Garmin Connect and log them into Pedal Crew.'),
-          actionBtn('Pull from Intervals.icu', 'Pull my recent rides from Intervals.icu and log them into Pedal Crew.'),
-          actionBtn('Log a ride in chat', 'I want to log a ride right here in chat.', 'ghost'),
+          actionBtn('Set up evening ride check', 'Yes, set up the daily evening ride check (8 PM) to pull new rides from Strava and send me a short post-ride note.', 'primary'),
+          actionBtn('Pull from Strava now', 'Check Strava now for any new rides, download the original .fit file, and upload it to Pedal Crew.'),
+          actionBtn('Pull from Garmin now', 'Check Garmin Connect now for any new rides, download the original .fit file, and upload it to Pedal Crew.'),
         ]),
       ]),
-      conns.length > 0 ? h('div', { class: 'day-list' }, conns.map((c) =>
-        h('div', { class: 'day-row' }, [
-          h('span', { class: 'day-title' }, fmtLabel(c.provider)),
-          h('span', { class: 'pill ' + (c.status === 'connected' ? 'accent' : '') }, fmtLabel(c.status)),
-        ])
-      )) : null,
+      ivConfigured ? h('div', { class: 'tile' }, [
+        h('div', { class: 'stat-label' }, 'Optional · Instant pickup via Intervals.icu'),
+        h('p', { style: 'font-size:13px;color:var(--fg-2);margin-top:4px;line-height:1.45;' },
+          ivConnected
+            ? 'Connected! New rides from Garmin sync to Pedal Crew within minutes and trigger an automatic post-ride note.'
+            : 'Free one-tap connection. Garmin sends rides to Intervals.icu and Pedal Crew picks them up within minutes (revocable OAuth token, never a password).'
+        ),
+        h('div', { class: 'actions', style: 'margin-top:10px;' }, [
+          ivConnected
+            ? h('button', {
+                type: 'button',
+                class: 'btn ghost',
+                onClick: (ev) => {
+                  const b = ev.currentTarget;
+                  b.disabled = true;
+                  b.textContent = 'Disconnecting…';
+                  callServerTool('connect_source', { provider: 'intervals_icu', action: 'revoke' }, 'Disconnect my Intervals.icu connection.', {
+                    onFallback: () => { b.textContent = 'Sent ✓'; },
+                  });
+                },
+              }, 'Disconnect Intervals.icu')
+            : h('a', { class: 'btn', href: ivUrl, target: '_blank', rel: 'noopener noreferrer' }, 'Connect Intervals.icu'),
+        ]),
+      ]) : null,
       h('div', { class: 'trust-foot' }, [
-        h('span', null, 'No API keys to copy or paste.'),
+        h('span', null, 'Original .FIT/.GPX/.TCX files saved privately per rider.'),
         h('span', null, '30/15 Coach workouts & chat logs work out of the box.'),
       ]),
     ]);

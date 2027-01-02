@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 export const EXPORTS_BUCKET = 'pedalcrew-exports';
+export const ACTIVITY_FILES_BUCKET = 'pedalcrew-activity-files';
 
 export interface DeleteAccountResult {
   deleted: boolean;
@@ -56,13 +57,15 @@ export async function executeAccountDeletion(
 ): Promise<DeleteAccountResult> {
   let storageDeleted = 0;
   try {
-    const objectPaths = await listUserStoragePaths(serviceClient, EXPORTS_BUCKET, userId);
-    if (objectPaths.length > 0) {
-      const { error: rmError } = await serviceClient.storage.from(EXPORTS_BUCKET).remove(objectPaths);
-      if (rmError) {
-        throw new Error(`Failed to delete export storage files: ${rmError.message}`);
+    for (const bucket of [EXPORTS_BUCKET, ACTIVITY_FILES_BUCKET]) {
+      const objectPaths = await listUserStoragePaths(serviceClient, bucket, userId);
+      if (objectPaths.length > 0) {
+        const { error: rmError } = await serviceClient.storage.from(bucket).remove(objectPaths);
+        if (rmError) {
+          throw new Error(`Failed to delete ${bucket} storage files: ${rmError.message}`);
+        }
+        storageDeleted += objectPaths.length;
       }
-      storageDeleted = objectPaths.length;
     }
   } catch (err) {
     // Re-throw storage deletion errors so no orphaned export file outlives its user

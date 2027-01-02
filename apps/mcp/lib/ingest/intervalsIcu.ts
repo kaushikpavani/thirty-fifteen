@@ -27,6 +27,8 @@ export interface IntervalsActivityDto {
   icu_rpe?: number;
   icu_pm_p_max?: number;
   icu_rolling_ftp?: number;
+  max_watts?: number;
+  calories?: number;
 }
 
 export interface IntervalsWellnessDto {
@@ -69,6 +71,8 @@ export function mapIntervalsActivityToIngest(
       elevation_gain_m: dto.total_elevation_gain ?? null,
       avg_power_w: dto.icu_average_watts ?? null,
       np_w: dto.icu_weighted_avg_watts ?? null,
+      max_power_w: dto.max_watts ?? null,
+      calories: dto.calories ?? null,
       avg_hr_bpm: dto.average_heartrate ?? null,
       max_hr_bpm: dto.max_heartrate ?? null,
       avg_cadence_rpm: dto.average_cadence ?? null,
@@ -99,8 +103,8 @@ export async function syncIntervalsIcu(
     return { imported_activities: 0, merged_duplicates: 0, imported_wellness: 0 };
   }
 
-  const apiKey = decryptSecret(conn.encrypted_credentials);
-  const authHeader = `Basic ${Buffer.from(`API_KEY:${apiKey}`).toString('base64')}`;
+  const token = decryptSecret(conn.encrypted_credentials);
+  const authHeader = `Bearer ${token}`;
   const athleteId = encodeURIComponent(conn.external_athlete_id);
   const oldest = options.oldestDate ?? new Date(Date.now() - 30 * 86400_000).toISOString().slice(0, 10);
   const newest = new Date().toISOString().slice(0, 10);

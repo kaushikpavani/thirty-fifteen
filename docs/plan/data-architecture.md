@@ -103,7 +103,7 @@ Instead of creating a new table for every wearable or metric (sleep, HRV, weight
 | `public.training_plans` | Weekly training plan headers | Yes (forced) | `training_plans` | Deleted |
 | `public.plan_days` | Daily prescribed sessions and fuel day types | Yes (forced) | `plan_days` | Deleted |
 | `public.external_connections` | Provider status rows (`encrypted_credentials` redacted on export) | Yes (forced) | `external_connections` | Deleted |
-| `public.daily_loop_prefs` | Brief time, email fallback, pause state | Yes (forced) | `daily_loop_prefs` | Deleted |
+| `public.daily_loop_prefs` | Brief time, email fallback, pause state, `last_ride_sync_at` & `last_ride_sync_source` | Yes (forced) | `daily_loop_prefs` | Deleted |
 | `public.daily_loop_sends` | Outbound/inbound email metadata & idempotency (no raw email bodies) | Yes (forced) | `daily_loop_sends` | Deleted |
 | `public.mcp_write_idempotency` | Tool write idempotency cache (`client_id`) | Yes (forced) | `mcp_write_idempotency` | Deleted |
 | `public.audit_events` | Append-only event & audit log (trigger-enforced) | Yes (forced) | `audit_events` | Deleted (`app.deleting_account='on'`) |

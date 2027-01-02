@@ -13,6 +13,7 @@ export interface ExportBundleInput {
   activities: Record<string, unknown>[];
   activity_power_curve: Record<string, unknown>[];
   activity_laps: Record<string, unknown>[];
+  activity_streams: Record<string, unknown>[];
   daily_training_load: Record<string, unknown>[];
   measurements: Record<string, unknown>[];
   goals: Record<string, unknown>[];
@@ -69,6 +70,7 @@ export function buildExportDocument(bundle: ExportBundleInput): Record<string, u
     activities: bundle.activities,
     activity_power_curve: bundle.activity_power_curve,
     activity_laps: bundle.activity_laps,
+    activity_streams: bundle.activity_streams ?? [],
     daily_training_load: bundle.daily_training_load,
     measurements: bundle.measurements,
     goals: bundle.goals,

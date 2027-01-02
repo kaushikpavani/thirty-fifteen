@@ -117,6 +117,9 @@ importers:
 
   apps/mcp:
     dependencies:
+      '@garmin/fitsdk':
+        specifier: ^21.225.0
+        version: 21.225.0
       '@modelcontextprotocol/sdk':
         specifier: ^1.12.1
         version: 1.32.3(zod@3.25.76)
@@ -1021,6 +1024,9 @@ packages:
   '@expo/xcpretty@4.4.7':
     resolution: {integrity: sha512-EbxYllZ7/ozONVZd425cm4XnolfW+AmSFT5aP7Jdno6oc3WrYQcHz2CO20z/2rwWwYgztmV2PXvYH+BQ8YFjqg==}
     hasBin: true
+
+  '@garmin/fitsdk@21.225.0':
+    resolution: {integrity: sha512-1g18bxl5OYtV4fYcd7rOrN9olWW4hBoSXVGjsRDgfQhB/jZ7nLQXNsfLReQZHlCS1tTI513gkHQJVmk6ePsznA==}
 
   '@hono/node-server@2.2.0':
     resolution: {integrity: sha512-eRiJ2DMgLE5RPSUmU/MApJpXf5TqK3RnGdqXldPExzX/90FdXN4o92r4TDSXowMSEJ6HSNJB6XfBiuiGsqdP4g==}
@@ -6405,6 +6411,8 @@ snapshots:
       '@babel/code-frame': 7.29.20
       chalk: 4.1.2
       js-yaml: 4.3.3
+
+  '@garmin/fitsdk@21.225.0': {}
 
   '@hono/node-server@2.2.0(hono@4.13.28)':
     dependencies:

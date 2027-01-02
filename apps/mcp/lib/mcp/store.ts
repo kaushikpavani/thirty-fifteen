@@ -13,6 +13,8 @@ import type {
   TrainingPlan,
 } from '@pedalcrew/coach-core';
 import type { ExportBundleInput } from '../dataRights/exportZip';
+import { ACTIVITY_FILES_BUCKET } from '../dataRights/deleteAccount';
+import { revokeIntervalsConnection } from '../ingest/intervalsOAuth';
 
 export interface DailyLoopPrefs {
   user_id: string;
@@ -24,12 +26,16 @@ export interface DailyLoopPrefs {
   paused_until?: string | null;
   unanswered_nudges: number;
   last_brief_viewed_at?: string | null;
+  last_ride_sync_at?: string | null;
+  last_ride_sync_source?: string | null;
 }
 
 export interface ExternalConnectionRow {
   provider: string;
   status: string;
   external_athlete_id?: string | null;
+  external_athlete_name?: string | null;
+  connected_at?: string | null;
   last_synced_at?: string | null;
   last_error?: string | null;
 }
@@ -68,6 +74,16 @@ export interface PedalCrewStore {
   listActivities(limit?: number): Promise<ActivityRecord[]>;
   getActivityById(id: string): Promise<ActivityRecord | null>;
   insertActivity(activity: Omit<ActivityRecord, 'id'>, powerCurve?: Array<{ duration_s: number; watts: number }>): Promise<ActivityRecord>;
+  updateActivity(id: string, patch: Partial<ActivityRecord>, powerCurve?: Array<{ duration_s: number; watts: number }>): Promise<ActivityRecord>;
+  saveActivityStream(input: {
+    activity_id: string;
+    file_format: 'fit' | 'gpx' | 'tcx';
+    rawBytes?: Uint8Array;
+    sample_count: number;
+    streams: Record<string, unknown>;
+  }): Promise<{ storage_path: string | null }>;
+  recordRideSync(source: string): Promise<string>;
+  revokeIntervalsOAuth(): Promise<{ revokedRemote: boolean }>;
   listPowerCurve(): Promise<PowerCurvePoint[]>;
   listDailyLoad(): Promise<DailyTrainingLoad[]>;
   listMeasurements(limit?: number): Promise<MeasurementRecord[]>;
@@ -206,6 +222,71 @@ export function createSupabaseStore(
         );
       }
       return saved;
+    },
+    async updateActivity(id, patch, powerCurve = []) {
+      const { id: _ignoreId, user_id: _ignoreUid, ...safePatch } = patch as Record<string, unknown>;
+      void _ignoreId;
+      void _ignoreUid;
+      const { data, error } = await supabase
+        .from('activities')
+        .update({ ...safePatch, updated_at: new Date().toISOString() })
+        .eq('user_id', userId)
+        .eq('id', id)
+        .select('*')
+        .single();
+      if (error) throw new Error(error.message);
+      const saved = data as ActivityRecord;
+      if (powerCurve.length > 0) {
+        await supabase.from('activity_power_curve').upsert(
+          powerCurve.map((p) => ({ activity_id: saved.id, user_id: userId, duration_s: p.duration_s, watts: p.watts })),
+          { onConflict: 'activity_id,duration_s' }
+        );
+      }
+      return saved;
+    },
+    async saveActivityStream(input) {
+      let storagePath: string | null = null;
+      if (input.rawBytes && input.rawBytes.length > 0) {
+        const path = `${userId}/${input.activity_id}.${input.file_format}`;
+        const contentType =
+          input.file_format === 'fit'
+            ? 'application/octet-stream'
+            : input.file_format === 'gpx'
+              ? 'application/gpx+xml'
+              : 'application/vnd.garmin.tcx+xml';
+        const client = serviceClientFactory ? serviceClientFactory() : supabase;
+        const { error: upErr } = await client.storage.from(ACTIVITY_FILES_BUCKET).upload(path, input.rawBytes, {
+          contentType,
+          upsert: true,
+        });
+        if (!upErr) storagePath = path;
+      }
+      await supabase.from('activity_streams').upsert(
+        {
+          activity_id: input.activity_id,
+          user_id: userId,
+          file_format: input.file_format,
+          storage_path: storagePath,
+          file_size_bytes: input.rawBytes ? input.rawBytes.length : null,
+          sample_count: input.sample_count,
+          streams: input.streams,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'activity_id' }
+      );
+      return { storage_path: storagePath };
+    },
+    async recordRideSync(source) {
+      const now = new Date().toISOString();
+      await supabase.from('daily_loop_prefs').upsert(
+        { user_id: userId, last_ride_sync_at: now, last_ride_sync_source: source, updated_at: now },
+        { onConflict: 'user_id' }
+      );
+      return now;
+    },
+    async revokeIntervalsOAuth() {
+      const client = serviceClientFactory ? serviceClientFactory() : supabase;
+      return revokeIntervalsConnection(client, userId);
     },
     async listPowerCurve() {
       const { data } = await supabase.from('activity_power_curve').select('*').eq('user_id', userId).limit(2000);
@@ -441,7 +522,7 @@ export function createSupabaseStore(
     async listConnections() {
       const { data } = await supabase
         .from('external_connections')
-        .select('provider, status, external_athlete_id, last_synced_at, last_error')
+        .select('provider, status, external_athlete_id, external_athlete_name, connected_at, last_synced_at, last_error')
         .eq('user_id', userId);
       return (data ?? []) as ExternalConnectionRow[];
     },
@@ -562,6 +643,7 @@ export function createSupabaseStore(
         activities,
         activity_power_curve,
         activity_laps,
+        activity_streams,
         daily_training_load,
         measurements,
         goals,
@@ -586,6 +668,7 @@ export function createSupabaseStore(
         fetchTable('activities'),
         fetchTable('activity_power_curve'),
         fetchTable('activity_laps'),
+        fetchTable('activity_streams'),
         fetchTable('daily_training_load'),
         fetchTable('measurements'),
         fetchTable('goals'),
@@ -613,6 +696,7 @@ export function createSupabaseStore(
         activities,
         activity_power_curve,
         activity_laps,
+        activity_streams,
         daily_training_load,
         measurements,
         goals,
@@ -666,6 +750,7 @@ export function createMemoryStore(
   const localRideResults: LocalRideResultRecord[] = [];
   const plans = new Map<string, TrainingPlan>();
   const connections = new Map<string, ExternalConnectionRow>();
+  const activityStreams = new Map<string, Record<string, unknown>>();
   const idempotency = new Map<string, unknown>();
   const auditEvents: AuditEventRecord[] = [];
   let seq = 1;
@@ -684,6 +769,40 @@ export function createMemoryStore(
       activities.unshift(saved);
       for (const p of pc) powerCurve.push({ activity_id: saved.id, user_id: userId, ...p });
       return saved;
+    },
+    async updateActivity(id, patch, pc = []) {
+      const idx = activities.findIndex((a) => a.id === id);
+      if (idx < 0) throw new Error('Activity not found');
+      activities[idx] = { ...activities[idx], ...patch, id, user_id: userId };
+      for (const p of pc) {
+        const pIdx = powerCurve.findIndex((x) => x.activity_id === id && x.duration_s === p.duration_s);
+        if (pIdx >= 0) powerCurve[pIdx] = { activity_id: id, user_id: userId, ...p };
+        else powerCurve.push({ activity_id: id, user_id: userId, ...p });
+      }
+      return activities[idx];
+    },
+    async saveActivityStream(input) {
+      const storagePath = input.rawBytes ? `${userId}/${input.activity_id}.${input.file_format}` : null;
+      activityStreams.set(input.activity_id, {
+        activity_id: input.activity_id,
+        user_id: userId,
+        file_format: input.file_format,
+        storage_path: storagePath,
+        file_size_bytes: input.rawBytes ? input.rawBytes.length : null,
+        sample_count: input.sample_count,
+        streams: input.streams,
+      });
+      return { storage_path: storagePath };
+    },
+    async recordRideSync(source) {
+      const now = new Date().toISOString();
+      prefs = { ...prefs, last_ride_sync_at: now, last_ride_sync_source: source };
+      return now;
+    },
+    async revokeIntervalsOAuth() {
+      const prev = connections.get('intervals_icu');
+      connections.set('intervals_icu', { ...(prev ?? { provider: 'intervals_icu' }), provider: 'intervals_icu', status: 'revoked' });
+      return { revokedRemote: false };
     },
     async listPowerCurve() { return [...powerCurve]; },
     async listDailyLoad() { return []; },
@@ -839,6 +958,7 @@ export function createMemoryStore(
         activities: activities as unknown as Record<string, unknown>[],
         activity_power_curve: powerCurve as unknown as Record<string, unknown>[],
         activity_laps: [],
+        activity_streams: Array.from(activityStreams.values()),
         daily_training_load: [],
         measurements: measurements as unknown as Record<string, unknown>[],
         goals: goals as unknown as Record<string, unknown>[],
