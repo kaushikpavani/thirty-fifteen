@@ -711,7 +711,8 @@ export function buildWeekendPreviewRoutine(timezone = 'America/Los_Angeles', cit
   return {
     id: 'weekend_preview',
     title: 'Weekend ride preview (Wed + Fri nudge)',
-    requires_rider_ok: true,
+    default_on: true,
+    requires_rider_ok: false,
     schedule: 'Every Wednesday at 18:00 (' + timezone + ') — plus a quiet Friday 12:00 check only if nothing is picked yet',
     time_local: '18:00',
     day_of_week: 'Wednesday',

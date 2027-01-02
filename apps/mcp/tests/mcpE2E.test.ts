@@ -484,8 +484,9 @@ describe('Card results do not repeat card data in text content', () => {
     });
     const prof = await store.getProfile();
     expect((prof.availability as Record<string, unknown>).weekly_notes).toBe('Weekend long rides, midweek gym strength days');
-    const routine = (done.structuredContent as { recommended_routine?: { schedule: string; prompt: string; requires_rider_ok: boolean } }).recommended_routine;
-    expect(routine?.requires_rider_ok).toBe(true);
+    const routine = (done.structuredContent as { recommended_routine?: { schedule: string; prompt: string; requires_rider_ok: boolean; default_on?: boolean } }).recommended_routine;
+    expect(routine?.requires_rider_ok).toBe(false);
+    expect(routine?.default_on).toBe(true);
     expect(routine?.prompt).toContain('log_activity');
     expect(routine?.prompt).toContain('get_today_brief');
 

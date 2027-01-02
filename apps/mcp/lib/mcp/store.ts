@@ -38,6 +38,9 @@ export interface DailyLoopPrefs {
   weekly_email_enabled: boolean;
   weekly_digest_enabled: boolean;
   pre_ride_email_enabled?: boolean;
+  morning_brief_routine_enabled?: boolean;
+  evening_ride_check_routine_enabled?: boolean;
+  weekend_preview_routine_enabled?: boolean;
   paused_until?: string | null;
   unanswered_nudges: number;
   last_brief_viewed_at?: string | null;
@@ -214,6 +217,10 @@ const DEFAULT_PREFS = (userId: string): DailyLoopPrefs => ({
   fallback_delay_min: 120,
   weekly_email_enabled: true,
   weekly_digest_enabled: true,
+  pre_ride_email_enabled: true,
+  morning_brief_routine_enabled: true,
+  evening_ride_check_routine_enabled: true,
+  weekend_preview_routine_enabled: true,
   paused_until: null,
   unanswered_nudges: 0,
   last_brief_viewed_at: null,

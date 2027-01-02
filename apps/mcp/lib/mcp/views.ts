@@ -852,6 +852,73 @@ const SHARED_CSS = `
     color: var(--muted);
     font-size: 13px;
   }
+  .whats-on {
+    border-radius: 14px;
+    padding: 12px 14px;
+    background: var(--tile-bg);
+    border: 1px solid var(--border);
+    display: grid;
+    gap: 7px;
+  }
+  .whats-on-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 12.5px;
+    line-height: 1.35;
+  }
+  .whats-on-k {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    color: var(--fg);
+    font-weight: 600;
+  }
+  .whats-on-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+    flex: 0 0 auto;
+  }
+  .whats-on-v {
+    color: var(--fg-2);
+    text-align: right;
+    font-size: 12px;
+  }
+  .whats-on-note {
+    margin-top: 2px;
+    padding-top: 7px;
+    border-top: 1px solid var(--border);
+    font-size: 11.5px;
+    color: var(--muted);
+    line-height: 1.4;
+  }
+  .card-feedback {
+    margin-top: 8px;
+    padding: 9px 11px;
+    border-radius: 10px;
+    font-size: 12px;
+    line-height: 1.4;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    background: var(--tile-bg);
+    border: 1px solid var(--border);
+    color: var(--fg-2);
+  }
+  .card-feedback.error {
+    border-color: color-mix(in srgb, var(--danger) 45%, var(--border));
+    background: color-mix(in srgb, var(--danger) 10%, var(--tile-bg));
+    color: var(--fg);
+  }
+  .card-feedback .btn {
+    padding: 5px 10px;
+    font-size: 11.5px;
+  }
   .city-form {
     display: flex;
     gap: 8px;
@@ -1092,17 +1159,55 @@ const CLIENT_SCRIPT = `
     });
   }
 
-  function sendUserMessage(text, btn) {
+  function showCardFeedback(anchorEl, opts) {
+    const parent = (anchorEl && anchorEl.closest && anchorEl.closest('.actions, .ride-actions')) || (anchorEl && anchorEl.parentElement) || root;
+    const hostContainer = (parent && parent.parentElement) || root;
+    let bar = hostContainer.querySelector('.card-feedback');
+    if (!bar) {
+      bar = document.createElement('div');
+      if (parent && parent.parentElement === hostContainer && parent.nextSibling) {
+        hostContainer.insertBefore(bar, parent.nextSibling);
+      } else {
+        hostContainer.appendChild(bar);
+      }
+    }
+    bar.className = 'card-feedback' + (opts && opts.kind === 'error' ? ' error' : '');
+    bar.innerHTML = '';
+    const msgSpan = document.createElement('span');
+    msgSpan.textContent = (opts && opts.text) || '';
+    bar.appendChild(msgSpan);
+    if (opts && typeof opts.onRetry === 'function') {
+      const retryBtn = document.createElement('button');
+      retryBtn.type = 'button';
+      retryBtn.className = 'btn';
+      retryBtn.textContent = 'Retry';
+      retryBtn.addEventListener('click', () => {
+        bar.remove();
+        opts.onRetry();
+      });
+      bar.appendChild(retryBtn);
+    }
+    notifySize();
+  }
+
+  function sendUserMessage(text, btn, hintSay) {
     window.__LAST_SENT_MESSAGE__ = text;
+    sendTelemetry('ui_message_sent', { used_fallback: true });
+    const phrase = hintSay || String(text).slice(0, 60);
     if (btn) {
-      const orig = btn.textContent;
+      const orig = btn.dataset.origLabel || btn.textContent;
+      btn.dataset.origLabel = orig;
       btn.disabled = true;
-      btn.textContent = 'Sent ✓';
+      btn.textContent = 'Asked your chat app…';
       setTimeout(() => {
         btn.disabled = false;
         btn.textContent = orig;
-      }, 1800);
+      }, 2400);
     }
+    showCardFeedback(btn || root, {
+      kind: 'info',
+      text: 'Asked your chat app… Nothing yet? Say “' + phrase + '”.',
+    });
     postToHost({
       jsonrpc: '2.0',
       id: ++rpcId,
@@ -1116,23 +1221,42 @@ const CLIENT_SCRIPT = `
 
   async function callServerTool(toolName, toolArgs, fallbackMessage, opts) {
     const onFallback = opts && opts.onFallback;
+    const btn = opts && opts.btn;
+    const hintSay = (opts && opts.hintSay) || fallbackMessage;
     window.__LAST_TOOL_CALL__ = { name: toolName, arguments: toolArgs };
     if (hasParentHost() && !initialized) {
       await waitForInit(1500);
     }
     if (!hasParentHost() || !hostSupportsServerTools) {
       sendTelemetry('tools_call_skipped', { tool_name: toolName, used_fallback: true });
-      sendUserMessage(fallbackMessage);
+      sendUserMessage(fallbackMessage, btn, hintSay);
       if (onFallback) onFallback();
       return false;
     }
     const startedAt = Date.now();
+    const handleFailure = (reasonText) => {
+      if (btn) {
+        btn.disabled = false;
+        if (btn.dataset.origLabel) btn.textContent = btn.dataset.origLabel;
+      }
+      showCardFeedback(btn || root, {
+        kind: 'error',
+        text: reasonText + (hintSay ? ' Or say “' + hintSay + '”.' : ''),
+        onRetry: () => {
+          if (btn) {
+            btn.disabled = true;
+            btn.textContent = (opts && opts.loadingLabel) || 'Loading…';
+          }
+          callServerTool(toolName, toolArgs, fallbackMessage, opts);
+        },
+      });
+      if (onFallback) onFallback();
+    };
     return new Promise((resolve) => {
       const id = ++rpcId;
       const timer = setTimeout(() => {
         if (!pendingRpc.has(id)) return;
         pendingRpc.delete(id);
-        hostSupportsServerTools = false;
         sendTelemetry('tools_call_timeout', {
           tool_name: toolName,
           duration_ms: Date.now() - startedAt,
@@ -1140,8 +1264,7 @@ const CLIENT_SCRIPT = `
           error_message: 'No tools/call response within ' + toolCallTimeoutMs + 'ms',
           used_fallback: true,
         });
-        sendUserMessage(fallbackMessage);
-        if (onFallback) onFallback();
+        handleFailure('Timed out loading from Pedal Crew.');
         resolve(false);
       }, toolCallTimeoutMs);
       pendingRpc.set(id, {
@@ -1165,13 +1288,11 @@ const CLIENT_SCRIPT = `
             error_code: res && res.isError ? 'TOOL_IS_ERROR' : 'UNEXPECTED_RESULT',
             used_fallback: true,
           });
-          sendUserMessage(fallbackMessage);
-          if (onFallback) onFallback();
+          handleFailure('Couldn’t load that right now.');
           resolve(false);
         },
         reject: (err) => {
           clearTimeout(timer);
-          hostSupportsServerTools = false;
           sendTelemetry('tools_call_error', {
             tool_name: toolName,
             duration_ms: Date.now() - startedAt,
@@ -1179,8 +1300,7 @@ const CLIENT_SCRIPT = `
             error_message: err && err.message ? String(err.message) : 'Unknown RPC error',
             used_fallback: true,
           });
-          sendUserMessage(fallbackMessage);
-          if (onFallback) onFallback();
+          handleFailure('Couldn’t reach Pedal Crew.');
           resolve(false);
         },
       });
@@ -1218,12 +1338,35 @@ const CLIENT_SCRIPT = `
     return el;
   }
 
-  function actionBtn(label, message, variant) {
+  function toolBtn(label, toolName, toolArgs, fallbackMessage, opts) {
+    const variant = opts && opts.variant;
+    const loadingLabel = (opts && opts.loadingLabel) || 'Loading…';
+    const hintSay = (opts && opts.hintSay) || label.toLowerCase();
     const cls = variant ? 'btn ' + variant : 'btn';
     const b = h('button', {
       type: 'button',
       class: cls,
-      onClick: (ev) => sendUserMessage(message, ev.currentTarget),
+      onClick: (ev) => {
+        const el = ev.currentTarget;
+        el.dataset.origLabel = label;
+        el.disabled = true;
+        el.textContent = loadingLabel;
+        callServerTool(toolName, toolArgs, fallbackMessage, {
+          btn: el,
+          loadingLabel,
+          hintSay,
+        });
+      },
+    }, label);
+    return b;
+  }
+
+  function actionBtn(label, message, variant, hintSay) {
+    const cls = variant ? 'btn ' + variant : 'btn';
+    const b = h('button', {
+      type: 'button',
+      class: cls,
+      onClick: (ev) => sendUserMessage(message, ev.currentTarget, hintSay || label.toLowerCase()),
     }, label);
     return b;
   }
@@ -1328,14 +1471,13 @@ const CLIENT_SCRIPT = `
         class: variant ? 'btn ' + variant : 'btn',
         onClick: (ev) => {
           const btn = ev.currentTarget;
-          const orig = btn.textContent;
+          btn.dataset.origLabel = btn.textContent;
           btn.disabled = true;
           btn.textContent = 'Opening…';
           callServerTool('get_onboarding', { step }, fallbackMsg, {
-            onFallback: () => {
-              btn.textContent = 'Sent ✓';
-              setTimeout(() => { btn.disabled = false; btn.textContent = orig; }, 1600);
-            },
+            btn,
+            loadingLabel: 'Opening…',
+            hintSay: step === 'done' ? 'skip setup' : 'get started with Pedal Crew',
           });
         },
       }, label);
@@ -1575,10 +1717,13 @@ const CLIENT_SCRIPT = `
 
       const args = buildArgs();
       const fallbackMsg = buildCompactFallback();
+      if (primaryBtn) primaryBtn.dataset.origLabel = 'Looks right — finish setup';
       callServerTool('set_profile', args, fallbackMsg, {
+        btn: primaryBtn,
+        loadingLabel: 'Finishing…',
+        hintSay: 'save my setup answers',
         onFallback: () => {
-          savingLabelEl.textContent = 'Sent ✓';
-          if (primaryBtn) primaryBtn.textContent = 'Sent ✓';
+          savingLabelEl.textContent = '';
         },
       });
     }
@@ -1727,8 +1872,11 @@ const CLIENT_SCRIPT = `
         primaryBtn.disabled = true;
         skipBtn.disabled = true;
         skipBtn.textContent = 'Skipping…';
+        skipBtn.dataset.origLabel = 'Skip for now';
         callServerTool('get_onboarding', { step: 'done' }, skipMsg, {
-          onFallback: () => { skipBtn.textContent = 'Sent ✓'; },
+          btn: skipBtn,
+          loadingLabel: 'Skipping…',
+          hintSay: 'skip setup for now',
         });
       },
     }, 'Skip for now');
@@ -1747,46 +1895,39 @@ const CLIENT_SCRIPT = `
   }
 
   function renderOnboardingDone(p) {
-    setPill('Configured', 'accent');
+    setPill('All set', 'accent');
     const chips = Array.isArray(p.summary_chips) ? p.summary_chips : [];
     const editBtn = h('button', {
       type: 'button',
       class: 'btn-edit',
       onClick: (ev) => {
         const b = ev.currentTarget;
+        b.dataset.origLabel = 'Edit answers';
         b.disabled = true;
         b.textContent = 'Opening…';
         callServerTool('get_onboarding', { step: 'questions' }, 'Edit my setup answers.', {
-          onFallback: () => { b.textContent = 'Sent ✓'; },
+          btn: b,
+          loadingLabel: 'Opening…',
+          hintSay: 'edit my setup answers',
         });
       },
     }, 'Edit answers');
 
-    function connectBtn(label, provider, fallbackMsg) {
-      return h('button', {
-        type: 'button',
-        class: 'btn',
-        onClick: (ev) => {
-          const b = ev.currentTarget;
-          const orig = b.textContent;
-          b.disabled = true;
-          b.textContent = 'Opening…';
-          callServerTool('connect_source', { provider }, fallbackMsg, {
-            onFallback: () => {
-              b.textContent = 'Sent ✓';
-              setTimeout(() => { b.disabled = false; b.textContent = orig; }, 1600);
-            },
-          });
-        },
-      }, label);
-    }
+    const d = p.defaults_on || {};
+    const whatsOnRows = [
+      ['Ride accounts', d.ride_accounts || 'Handled by your chat app'],
+      ['Morning brief', d.morning_brief || '7:00 AM daily'],
+      ['Evening ride check + pre-ride brief', d.evening_ride_check || '6:00 PM daily'],
+      ['Weekend preview', d.weekend_preview || 'Wed 6:00 PM'],
+      ['Emails', d.emails || 'Morning fallback, pre-ride & weekly'],
+    ];
 
     return h('div', { class: 'stack' }, [
       h('div', { class: 'tile accent', style: 'display:flex;align-items:flex-start;gap:12px;' }, [
         h('div', { class: 'cap-icon', style: 'background:var(--accent);color:var(--accent-ink);', html: ICONS.check }),
         h('div', null, [
           h('h1', { style: 'margin-bottom:4px;font-size:19px;' }, p.title || 'You’re all set'),
-          h('p', { class: 'muted', style: 'color:var(--fg-2);' }, p.subtitle || 'Your coaching profile is ready. Connect your rides below or set up a daily morning routine — Pedal Crew never holds your passwords or API keys.'),
+          h('p', { class: 'muted', style: 'color:var(--fg-2);' }, p.subtitle || 'Everything below is turned on by default. Pedal Crew never holds your passwords or API keys.'),
         ]),
       ]),
       chips.length > 0
@@ -1799,37 +1940,18 @@ const CLIENT_SCRIPT = `
             p.first_ride_idea.detail ? h('p', { class: 'muted', style: 'color:var(--fg-2);font-size:13px;' }, p.first_ride_idea.detail) : null,
           ])
         : null,
-      h('div', null, [
-        h('h2', null, 'How should I get your rides?'),
-        h('div', { class: 'actions', style: 'margin-top:6px;' }, [
-          h('button', {
-            type: 'button',
-            class: 'btn primary',
-            onClick: (ev) => {
-              const b = ev.currentTarget;
-              b.disabled = true;
-              b.textContent = 'Opening…';
-              callServerTool('get_account_setup', {}, 'Let my chat app handle my ride accounts (Strava, Garmin Connect, Ride with GPS, and my clubs).', {
-                onFallback: () => { b.textContent = 'Sent ✓'; },
-              });
-            },
-          }, 'Let my chat app handle my ride accounts'),
-          connectBtn('Have my chat app pull from Strava or Garmin', 'strava', 'Set up the daily evening ride check to pull my rides from Strava (or Garmin Connect) and log them into Pedal Crew.'),
-          p.intervals_oauth_configured && p.intervals_connect_url
-            ? h('a', { class: 'btn', href: p.intervals_connect_url, target: '_blank', rel: 'noopener noreferrer' }, 'Connect Intervals.icu (instant)')
-            : null,
-          actionBtn('Log rides here in chat', 'I’ll log my rides here in chat for now.'),
-        ]),
+      h('div', { class: 'whats-on' }, [
+        h('div', { class: 'stat-label', style: 'margin-bottom:2px;' }, 'What’s on'),
+        ...whatsOnRows.map(([k, v]) =>
+          h('div', { class: 'whats-on-row' }, [
+            h('span', { class: 'whats-on-k' }, [h('span', { class: 'whats-on-dot' }), k]),
+            h('span', { class: 'whats-on-v' }, v),
+          ])
+        ),
+        h('p', { class: 'whats-on-note' }, d.opt_out_hint || 'Say “stop morning briefs” or similar anytime to change this.'),
       ]),
-      h('div', null, [
-        h('h2', null, 'Daily coaching & next steps'),
-        h('div', { class: 'actions', style: 'margin-top:6px;' }, [
-          actionBtn('Set up morning brief', 'Yes, set up the daily morning routine to send my Pedal Crew cycling brief.', 'primary'),
-          actionBtn('Set up evening ride check', 'Yes, set up the daily evening ride check (8 PM) to pull new rides from Strava and send me a short post-ride note.'),
-          actionBtn('See today’s brief', 'Show me today’s cycling brief.'),
-          actionBtn('This week’s plan', 'Show me this week’s training plan.'),
-          actionBtn('Find local rides', 'Find local group rides near me.'),
-        ]),
+      h('div', { class: 'actions' }, [
+        toolBtn('This week’s plan', 'get_plan', {}, 'Show me this week’s training plan.', { hintSay: 'show this week’s plan' }),
       ]),
     ]);
   }
@@ -1912,9 +2034,9 @@ const CLIENT_SCRIPT = `
         )),
       ]) : null,
       h('div', { class: 'actions' }, [
-        actionBtn('Log a ride', 'I want to log a ride.', 'primary'),
-        actionBtn('View 7-day plan', 'Show me my 7-day training plan.'),
-        actionBtn('Adjust today', 'I need to adjust today’s workout.'),
+        toolBtn('View 7-day plan', 'get_plan', {}, 'Show me my 7-day training plan.', { variant: 'primary', hintSay: 'show my 7-day plan' }),
+        toolBtn('Make today lighter', 'adjust_plan', { reason: 'fatigue', intent: 'Make today’s workout lighter' }, 'Make today’s workout lighter.', { hintSay: 'make today’s workout lighter' }),
+        actionBtn('Log a ride', 'I want to log a ride.', undefined, 'log a ride'),
       ]),
     ]);
   }
@@ -1982,8 +2104,8 @@ const CLIENT_SCRIPT = `
         ]);
       })) : h('div', { class: 'empty-state' }, 'No workouts scheduled for this week yet.'),
       h('div', { class: 'actions' }, [
-        actionBtn('Move a day', 'Help me move a workout to another day this week.'),
-        actionBtn('Make this week lighter', 'Adjust this week’s plan to be lighter due to fatigue.'),
+        toolBtn('Make this week lighter', 'adjust_plan', { reason: 'fatigue', intent: 'Make this week lighter due to fatigue' }, 'Adjust this week’s plan to be lighter due to fatigue.', { hintSay: 'make this week lighter' }),
+        actionBtn('Move a day', 'Help me move a workout to another day this week.', undefined, 'move Tuesday’s ride to Wednesday'),
       ]),
     ]);
   }
@@ -2032,8 +2154,8 @@ const CLIENT_SCRIPT = `
         ]);
       })) : h('div', { class: 'empty-state' }, 'No active goals yet. Set a target like your first 60-mile ride or an FTP goal.'),
       h('div', { class: 'actions' }, [
-        actionBtn('Add or update a goal', 'Help me set or update a cycling goal.', 'primary'),
-        actionBtn('Show weekly trend', 'Show my weekly riding hours trend over the last 5 weeks.'),
+        toolBtn('Show weekly trend', 'query_data', { entity: 'activities', metrics: [{ field: 'duration_s', agg: 'sum' }], filters: { date_range: { preset: 'last_30d' } }, group_by: 'week', fill_empty_buckets: true }, 'Show my weekly riding hours trend over the last 5 weeks.', { variant: 'primary', hintSay: 'show my weekly riding hours' }),
+        actionBtn('Add or update a goal', 'Help me set or update a cycling goal.', undefined, 'add a cycling goal'),
       ]),
     ]);
   }
@@ -2060,7 +2182,7 @@ const CLIENT_SCRIPT = `
             h('p', { style: 'font-size:13.5px;color:var(--fg);' }, 'No conflicts across your active goals. Keep building steadily.'),
           ]),
       h('div', { class: 'actions' }, [
-        actionBtn('Adjust goal priority', 'Help me adjust priority on my active goals.', 'primary'),
+        actionBtn('Adjust goal priority', 'Help me adjust priority on my active goals.', 'primary', 'adjust my goal priority'),
       ]),
     ]);
   }
@@ -2083,7 +2205,7 @@ const CLIENT_SCRIPT = `
           h('p', { style: 'font-size:13.5px;color:var(--fg);' }, p.coach_hint || 'No rides matched this metric yet. We never estimate or invent watts without sensor data.'),
         ]),
         h('div', { class: 'actions' }, [
-          actionBtn('Show riding time instead', 'Show my weekly riding duration over the last 5 weeks instead.', 'primary'),
+          toolBtn('Show riding time instead', 'query_data', { entity: 'activities', metrics: [{ field: 'duration_s', agg: 'sum' }], filters: { date_range: { preset: 'last_30d' } }, group_by: 'week', fill_empty_buckets: true }, 'Show my weekly riding duration over the last 5 weeks instead.', { variant: 'primary', hintSay: 'show my weekly riding time' }),
         ]),
       ]);
     }
@@ -2156,8 +2278,8 @@ const CLIENT_SCRIPT = `
       points.length > 0 ? h('div', { class: 'chart-wrap', html: svgParts.join('') }) : h('div', { class: 'empty-state' }, 'No buckets to chart yet.'),
       p.coach_hint ? h('p', { class: 'muted' }, p.coach_hint) : null,
       h('div', { class: 'actions' }, [
-        actionBtn('Last 12 weeks', 'Show this same trend over the last 12 weeks.'),
-        actionBtn('Compare to prior period', 'Compare this metric to the previous period.'),
+        toolBtn('Last 12 weeks', 'query_data', { entity: 'activities', metrics: [{ field: 'duration_s', agg: 'sum' }], filters: { date_range: { preset: 'last_90d' } }, group_by: 'week', fill_empty_buckets: true }, 'Show this same trend over the last 12 weeks.', { hintSay: 'show this trend over the last 12 weeks' }),
+        toolBtn('Compare to prior period', 'query_data', { entity: 'activities', metrics: [{ field: 'duration_s', agg: 'sum' }], filters: { date_range: { preset: 'last_30d' } }, compare_to: { preset: 'prior_30d' }, group_by: 'week', fill_empty_buckets: true }, 'Compare this metric to the previous period.', { hintSay: 'compare to the prior period' }),
       ]),
     ]);
   }
@@ -2173,7 +2295,7 @@ const CLIENT_SCRIPT = `
         ]),
         h('div', { class: 'actions' }, [
           h('a', { class: 'btn primary', href: p.fit_url, target: '_blank', rel: 'noopener noreferrer' }, 'Download .FIT file'),
-          actionBtn('Help upload to Strava', 'Help me upload this .FIT file to Strava.'),
+          actionBtn('Help upload to Strava', 'Help me upload this .FIT file to Strava.', undefined, 'upload this FIT file to Strava'),
         ]),
       ]);
     }
@@ -2190,7 +2312,7 @@ const CLIENT_SCRIPT = `
           m.text_value && m.value != null ? h('p', { class: 'muted', style: 'margin-top:4px;' }, m.text_value) : null,
         ]),
         h('div', { class: 'actions' }, [
-          actionBtn('Looks right', 'Looks right, thanks.', 'primary'),
+          toolBtn('Today’s brief', 'get_today_brief', {}, 'Show me today’s cycling brief.', { hintSay: 'show today’s brief' }),
         ]),
       ]);
     }
@@ -2255,8 +2377,10 @@ const CLIENT_SCRIPT = `
       ]) : null,
       a.notes ? h('p', { class: 'muted' }, a.notes) : null,
       h('div', { class: 'actions' }, [
-        actionBtn('Looks right', 'Looks right.', 'primary'),
-        actionBtn('Export .FIT', 'Export a .FIT file for this ride.'),
+        a.id
+          ? toolBtn('Export .FIT', 'export_activity_file', { activity_id: a.id, format: 'fit' }, 'Export a .FIT file for this ride.', { hintSay: 'export a FIT file for this ride' })
+          : null,
+        toolBtn('View 7-day plan', 'get_plan', {}, 'Show me my 7-day training plan.', { hintSay: 'show my 7-day plan' }),
       ]),
     ]);
   }
@@ -2284,8 +2408,7 @@ const CLIENT_SCRIPT = `
         h('div', { class: 'kv-item' }, [h('div', { class: 'kv-k' }, k), h('div', { class: 'kv-v' }, String(v))])
       )),
       h('div', { class: 'actions' }, [
-        actionBtn('Looks right', 'Looks right.', 'primary'),
-        actionBtn('View 7-day plan', 'Show me my 7-day training plan.'),
+        toolBtn('View 7-day plan', 'get_plan', {}, 'Show me my 7-day training plan.', { variant: 'primary', hintSay: 'show my 7-day plan' }),
       ]),
     ]);
   }
@@ -2311,14 +2434,14 @@ const CLIENT_SCRIPT = `
         h('div', { class: 'kv-item' }, [h('div', { class: 'kv-k' }, 'Check window'), h('div', { class: 'kv-v' }, (sync.check_from_date || '—') + ' → ' + (sync.check_to_date || 'Today'))]),
       ]) : null,
       h('div', { class: 'tile accent' }, [
-        h('div', { class: 'stat-label' }, 'Default · Daily Strava check (8 PM)'),
+        h('div', { class: 'stat-label' }, 'On by default · Daily Strava check (6 PM)'),
         h('p', { style: 'font-size:13px;color:var(--fg);margin-top:4px;line-height:1.45;' },
-          'Your chat app checks Strava (Garmin Connect fallback) each evening, downloads the original ride file so full power/HR/GPS streams are saved, and sends a short post-ride note. Skips quietly on rest days.'
+          'Your chat app checks Strava (Garmin Connect fallback) each evening at 6 PM, downloads the original ride file so full power/HR/GPS streams are saved, and sends a short post-ride note. Skips quietly on rest days.'
         ),
         h('div', { class: 'actions', style: 'margin-top:10px;' }, [
-          actionBtn('Set up evening ride check', 'Yes, set up the daily evening ride check (8 PM) to pull new rides from Strava and send me a short post-ride note.', 'primary'),
-          actionBtn('Pull from Strava now', 'Check Strava now for any new rides, download the original .fit file, and upload it to Pedal Crew.'),
-          actionBtn('Pull from Garmin now', 'Check Garmin Connect now for any new rides, download the original .fit file, and upload it to Pedal Crew.'),
+          toolBtn('Manage ride accounts', 'get_account_setup', {}, 'Show my ride account setup.', { variant: 'primary', hintSay: 'show my ride accounts' }),
+          actionBtn('Pull from Strava now', 'Check Strava now for any new rides, download the original .fit file, and upload it to Pedal Crew.', undefined, 'pull my rides from Strava'),
+          actionBtn('Pull from Garmin now', 'Check Garmin Connect now for any new rides, download the original .fit file, and upload it to Pedal Crew.', undefined, 'pull my rides from Garmin'),
         ]),
       ]),
       ivConfigured ? h('div', { class: 'tile' }, [
@@ -2337,8 +2460,11 @@ const CLIENT_SCRIPT = `
                   const b = ev.currentTarget;
                   b.disabled = true;
                   b.textContent = 'Disconnecting…';
+                  b.dataset.origLabel = 'Disconnect Intervals.icu';
                   callServerTool('connect_source', { provider: 'intervals_icu', action: 'revoke' }, 'Disconnect my Intervals.icu connection.', {
-                    onFallback: () => { b.textContent = 'Sent ✓'; },
+                    btn: b,
+                    loadingLabel: 'Disconnecting…',
+                    hintSay: 'disconnect Intervals.icu',
                   });
                 },
               }, 'Disconnect Intervals.icu')
@@ -2362,12 +2488,16 @@ const CLIENT_SCRIPT = `
       ]),
       h('div', { class: 'kv-grid' }, [
         h('div', { class: 'kv-item' }, [h('div', { class: 'kv-k' }, 'Daily brief time'), h('div', { class: 'kv-v' }, prefs.brief_time_local || '07:00')]),
-        h('div', { class: 'kv-item' }, [h('div', { class: 'kv-k' }, 'Email fallback'), h('div', { class: 'kv-v' }, prefs.email_fallback_enabled ? 'On' : 'Off')]),
+        h('div', { class: 'kv-item' }, [h('div', { class: 'kv-k' }, 'Morning brief routine'), h('div', { class: 'kv-v' }, prefs.morning_brief_routine_enabled !== false ? 'On' : 'Off')]),
+        h('div', { class: 'kv-item' }, [h('div', { class: 'kv-k' }, 'Evening ride check'), h('div', { class: 'kv-v' }, prefs.evening_ride_check_routine_enabled !== false ? 'On' : 'Off')]),
+        h('div', { class: 'kv-item' }, [h('div', { class: 'kv-k' }, 'Weekend preview'), h('div', { class: 'kv-v' }, prefs.weekend_preview_routine_enabled !== false ? 'On' : 'Off')]),
+        h('div', { class: 'kv-item' }, [h('div', { class: 'kv-k' }, 'Morning email fallback'), h('div', { class: 'kv-v' }, prefs.email_fallback_enabled ? 'On' : 'Off')]),
+        h('div', { class: 'kv-item' }, [h('div', { class: 'kv-k' }, 'Pre-ride emails'), h('div', { class: 'kv-v' }, prefs.pre_ride_email_enabled !== false ? 'On' : 'Off')]),
         h('div', { class: 'kv-item' }, [h('div', { class: 'kv-k' }, 'Weekly email'), h('div', { class: 'kv-v' }, prefs.weekly_email_enabled ? 'On' : 'Off')]),
         h('div', { class: 'kv-item' }, [h('div', { class: 'kv-k' }, 'Paused until'), h('div', { class: 'kv-v' }, prefs.paused_until || 'Active')]),
       ]),
       h('div', { class: 'actions' }, [
-        actionBtn('Looks right', 'Looks right.', 'primary'),
+        toolBtn('See today’s brief', 'get_today_brief', {}, 'Show me today’s cycling brief.', { hintSay: 'show today’s brief' }),
       ]),
     ]);
   }
@@ -2432,10 +2562,9 @@ const CLIENT_SCRIPT = `
         },
         'Pedal Crew: my city is ' + val + ', find local rides',
         {
-          onFallback: () => {
-            saveBtn.disabled = false;
-            saveBtn.textContent = 'Sent ✓';
-          },
+          btn: saveBtn,
+          loadingLabel: 'Searching…',
+          hintSay: 'find local rides near ' + val,
         }
       );
     }
@@ -2601,10 +2730,9 @@ const CLIENT_SCRIPT = `
               args,
               'Add "' + r.title + '" on ' + r.date + ' at ' + r.start_time + ' (' + r.start_location + ') to my training plan.',
               {
-                onFallback: () => {
-                  addBtn.disabled = false;
-                  addBtn.textContent = 'Sent ✓';
-                },
+                btn: addBtn,
+                loadingLabel: 'Adding…',
+                hintSay: 'add ' + r.title + ' to my plan',
               }
             );
           });
@@ -2614,7 +2742,8 @@ const CLIENT_SCRIPT = `
             const targetUrl = r.registration_url || r.source_url;
             sendUserMessage(
               'Register me for ' + r.title + ' on ' + r.date + ' at ' + r.start_time + ' at ' + targetUrl + ' using my account',
-              regBtn
+              regBtn,
+              'register me for ' + r.title
             );
           });
 
@@ -2653,10 +2782,9 @@ const CLIENT_SCRIPT = `
         },
         'Pedal Crew: widen local rides search near ' + (p.city || 'me') + ' to the next 30 days',
         {
-          onFallback: () => {
-            widenBtn.disabled = false;
-            widenBtn.textContent = 'Sent ✓';
-          },
+          btn: widenBtn,
+          loadingLabel: 'Widening…',
+          hintSay: 'widen local rides to 30 days',
         }
       );
     });
@@ -2667,7 +2795,7 @@ const CLIENT_SCRIPT = `
       const msg = watchRoutine.prompt
         ? 'Please create a weekly recurring routine (' + (watchRoutine.schedule || 'Every Thursday at 18:00') + ') with this exact prompt: ' + watchRoutine.prompt
         : 'Please set up a weekly Thursday evening routine to check local cycling club calendars near ' + (p.city || 'me') + ' and show upcoming rides in Pedal Crew.';
-      sendUserMessage(msg, watchBtn);
+      sendUserMessage(msg, watchBtn, 'watch for new local rides');
     });
 
     return h('div', { class: 'stack' }, [
@@ -2727,13 +2855,19 @@ const CLIENT_SCRIPT = `
         'Please set up these ride accounts for me in your own browser using your secure login flow (never ask for my passwords in chat): ' +
           names +
           '. Link Ride with GPS to Garmin Connect if selected, verify each service with a quick read-only check, and call Pedal Crew report_account_status for each.',
-        setupBtn
+        setupBtn,
+        'set up my ' + names
       );
     });
 
     const skipBtn = h('button', { class: 'btn', type: 'button' }, 'Not right now');
     skipBtn.addEventListener('click', () => {
-      sendUserMessage('Skip ride account setup for now.', skipBtn);
+      skipBtn.disabled = true;
+      skipBtn.textContent = 'Skipped';
+      showCardFeedback(skipBtn, {
+        kind: 'info',
+        text: 'Skipped for now. Say “set up my ride accounts” anytime you want to connect them.',
+      });
     });
 
     return h('div', { class: 'stack' }, [
@@ -2778,13 +2912,17 @@ const CLIENT_SCRIPT = `
           : 'Download this signed GPX (' + route.gpx_download_url + ') and import it into Garmin Connect -> Courses (connect.garmin.com/modern/courses)';
         sendUserMessage(
           'Send "' + (ride.title || 'my ride') + '" to my Garmin yourself in your own browser (do not ask me to tap it myself). ' + src + '. If you need a one-time sign-in, ask me through your secure login flow and remember it. Confirm once saved ("It\u2019ll appear on your device at next sync").',
-          garminBtn
+          garminBtn,
+          'send this route to my Garmin'
         );
       });
       routeActions.push(garminBtn);
     }
     if (route.gpx_download_url) {
       routeActions.push(h('a', { class: 'btn', href: route.gpx_download_url, target: '_blank', rel: 'noopener noreferrer' }, 'Download GPX'));
+    }
+    if (!p.email_sent_confirmation && b.date) {
+      routeActions.push(toolBtn('Email me this brief', 'get_ride_brief', { date: b.date, send_email: true }, 'Email me this pre-ride brief.', { loadingLabel: 'Sending…', hintSay: 'email me this pre-ride brief' }));
     }
 
     const wx = b.weather;
@@ -2873,7 +3011,7 @@ const CLIENT_SCRIPT = `
         const msg = previewRoutine.prompt
           ? 'Please create a weekly recurring routine (' + (previewRoutine.schedule || 'Every Wednesday at 18:00') + ') with this exact prompt: ' + previewRoutine.prompt
           : 'Please set up a Wednesday 6 PM routine to preview weekend ride options in Pedal Crew (plus a quiet Friday noon nudge only if nothing is picked).';
-        sendUserMessage(msg, btn);
+        sendUserMessage(msg, btn, 'turn on Wednesday weekend preview');
       });
       return btn;
     };
@@ -3046,7 +3184,8 @@ const CLIENT_SCRIPT = `
               regBtn.addEventListener('click', () => {
                 sendUserMessage(
                   'Please open ' + (regLeg.registration_url || regLeg.source_url) + ' and register me for "' + regLeg.title + '" on ' + (regLeg.date || regLeg.workout_date || 'this weekend') + '.',
-                  regBtn
+                  regBtn,
+                  'register me for ' + regLeg.title
                 );
               });
             }
@@ -3123,7 +3262,8 @@ const CLIENT_SCRIPT = `
               secondBtn.addEventListener('click', () => {
                 sendUserMessage(
                   'Please open ' + (o.registration_url || o.source_url) + ' and register me for "' + o.title + '".',
-                  secondBtn
+                  secondBtn,
+                  'register me for ' + o.title
                 );
               });
             } else if (o.option_kind === 'solo' && (o.route_url || o.source_url)) {
@@ -3131,7 +3271,8 @@ const CLIENT_SCRIPT = `
               secondBtn.addEventListener('click', () => {
                 sendUserMessage(
                   'Please save this route to my Strava or Garmin Connect so it syncs to my bike computer: ' + (o.route_url || o.source_url) + ' ("' + o.title + '").',
-                  secondBtn
+                  secondBtn,
+                  'save ' + o.title + ' to my Garmin'
                 );
               });
             }
@@ -3163,13 +3304,18 @@ const CLIENT_SCRIPT = `
 
     // 5. Empty state
     setPill('No matches', 'gold');
-    const widenBtn = h('button', { class: 'btn primary', type: 'button' }, 'Widen to 30 days');
-    widenBtn.addEventListener('click', () => {
-      sendUserMessage(
-        'Pedal Crew: widen ' + (p.strict_ride_type || '') + ' ride options near ' + (p.city || 'me') + ' to the next 30 days and include solo routes.',
-        widenBtn
-      );
-    });
+    const widenBtn = toolBtn(
+      'Check full week options',
+      'get_ride_options',
+      {
+        scope: 'week',
+        ...(p.city ? { city: p.city } : {}),
+        ...(p.strict_ride_type ? { ride_type: p.strict_ride_type } : {}),
+        include_plans: true,
+      },
+      'Pedal Crew: widen ' + (p.strict_ride_type || '') + ' ride options near ' + (p.city || 'me') + ' to the next 30 days and include solo routes.',
+      { variant: 'primary', loadingLabel: 'Checking…', hintSay: 'find ride options for this week' }
+    );
     return h('div', { class: 'stack' }, [
       h('div', null, [
         h('p', { class: 'kicker' }, (p.city || 'Local') + ' · ' + rideTypeLabel(p.strict_ride_type)),
@@ -3211,8 +3357,8 @@ const CLIENT_SCRIPT = `
         h('p', { class: 'muted', style: 'color:var(--fg-2);margin-top:4px;' }, 'This permanently erases your Pedal Crew & 30/15 cloud data (' + (w.activities ?? 0) + ' rides, ' + (w.goals ?? 0) + ' goals, ' + (w.events ?? 0) + ' events, preferences, and login). Phone-only 30/15 rides stay on your device.'),
       ]),
       h('div', { class: 'actions' }, [
-        actionBtn('Export my data first', 'Export my data first before deleting.', 'primary'),
-        actionBtn('Yes, permanently delete', 'Yes, permanently delete my cloud account now.', 'danger'),
+        toolBtn('Export my data first', 'export_my_data', {}, 'Export my data first before deleting.', { variant: 'primary', loadingLabel: 'Exporting…', hintSay: 'export my data' }),
+        toolBtn('Yes, permanently delete', 'delete_my_data', { confirm: true }, 'Yes, permanently delete my cloud account now.', { variant: 'danger', loadingLabel: 'Deleting…', hintSay: 'permanently delete my account' }),
       ]),
     ]);
   }

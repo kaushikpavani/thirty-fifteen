@@ -66,15 +66,19 @@ Legacy stored titles stay valid: *Ride my first 60-mile ride* / *Finish a 100-mi
 - **Direct `tools/call` first, `ui/message` fallback:** On hosts supporting SEP-1865 view-initiated `tools/call`, the card calls `set_profile` directly and renders **All set** in place. Otherwise it sends one unambiguous `ui/message` (`Pedal Crew setup: save my setup answers (...) and finish setup.`).
 - **Backward compatibility:** `get_onboarding` accepts `step: "questions"` and keeps `questions_1` / `questions_2` as aliases so older cached hosts never break.
 
-### Step 2 — You're All Set + Ride Sources + Push Daily Routine (`ui://pedalcrew/onboarding-done`)
-- Summary chips (goal, weekly commitment, age range if provided, sex if provided, inferred units) + small **Edit answers** button.
-- **Your first ride this week** tile directly below the chips and above the buttons: the plan's first key day (first non-rest day on or after today this week, else next week's first ride), e.g. *Saturday: Long Ride — Build Toward 50 miles · 100 min* plus its one-line note. The current week is generated with the saved goal and ride type when setup completes. The chat text does not repeat it.
-- Primary CTA: **Set up daily morning routine** (returns `recommended_routine` for hosted chat app recurring tasks; Pedal Crew daily morning emails remain an additional push channel).
-- **Ride source action buttons** (moved from onboarding questions onto All set):
-  - **Log rides here in chat**
-  - **Have my chat app pull from Strava or Garmin**
-  - **Connect Intervals.icu**
-- Quick actions: **See today's brief**, **This week's plan**, **Find local rides**.
+### Step 2 — You're All Set (Defaults-On, Zero Setup Buttons) (`ui://pedalcrew/onboarding-done`)
+- **Everything defaults ON** — no setup buttons asking whether to connect ride accounts or create daily routines. Riders opt out anytime by saying so (*“don’t send me morning emails”*, *“stop morning briefs”*) via `set_preferences`.
+- Summary chips (goal, weekly commitment, age range if provided, sex if provided, inferred units) + small **Edit answers** button (`tools/call` → `get_onboarding`).
+- **Your first ride this week** tile directly below the chips: the plan's first key day (first non-rest day on or after today this week, else next week's first ride), e.g. *Saturday: Long Ride — Build Toward 50 miles · 100 min* plus its one-line note. The current week is generated with the saved goal and ride type when setup completes. The chat text does not repeat it.
+- Compact **What’s on** list:
+  - **Ride accounts** — Handled by your chat app
+  - **Morning brief** — 7:00 AM daily
+  - **Evening ride check + pre-ride brief** — 6:00 PM daily
+  - **Weekend preview** — Wed 6:00 PM
+  - **Emails** — Morning fallback, pre-ride & weekly
+  - Quiet footer line: *“Say ‘stop morning briefs’ or similar anytime to change this.”*
+- Single optional secondary button: **This week’s plan** (`tools/call` → `get_plan` rendered inline in the same card).
+- **Model-visible host instructions on completion:** tells the host to immediately (without asking) create the 3 `recommended_routines` in its scheduler using their prompts verbatim and run `get_account_setup` (signing in to Strava, Garmin Connect, Ride with GPS in its own browser as needed and calling `report_account_status`, asking the rider only for sign-ins it actually needs). When a rider opts out via `set_preferences`, the host deletes the corresponding scheduled routine. If the host cannot create scheduled tasks, Pedal Crew’s server-side emails (all ON by default in `daily_loop_prefs`) cover the push.
 
 ---
 
@@ -89,9 +93,9 @@ Conservative, modest, evidence-based adjustments only — no speculative claims:
 
 ## 4. Automatic Ride Sync, Original-File Ingest & Sensor Silence
 
-- **Default for everyone — Daily Strava ride check (8 PM local):**
-  - `get_sync_status` returns `last_activity_at`, `last_sync_at`, the `check_from_date`..`check_to_date` window, a 1-hour signed `activity_upload_url` (`POST /api/activities/upload?token=...`), Intervals.icu status, and `recommended_routines` (Morning brief at 07:00 + Evening ride check at 20:00). Passing `mark_checked: true` stamps `last_ride_sync_at` quietly when there are no new rides.
-  - The All set card and `sources-status` card offer both the Morning brief and Evening ride check routines. The Evening ride check instructs the host assistant to open `strava.com` (Garmin Connect fallback) in the rider's logged-in browser, skip quietly when there are no new rides, and send a short post-ride note when rides are logged.
+- **On by default for everyone — Daily Strava ride check (6 PM local):**
+  - `get_sync_status` returns `last_activity_at`, `last_sync_at`, the `check_from_date`..`check_to_date` window, a 1-hour signed `activity_upload_url` (`POST /api/activities/upload?token=...`), Intervals.icu status, and `recommended_routines` (Morning brief at 07:00, Evening ride check + pre-ride brief at 18:00, Weekend preview Wed 18:00 — all `default_on: true`). Passing `mark_checked: true` stamps `last_ride_sync_at` quietly when there are no new rides.
+  - Turned on automatically when onboarding finishes; opt-outs go through `set_preferences`. The Evening ride check instructs the host assistant to open `strava.com` (Garmin Connect fallback) in the rider's logged-in browser, skip quietly when there are no new rides, and send a short post-ride note when rides are logged.
 - **Main path — Original file download + full stream storage:**
   - The host downloads the original ride file (Strava `strava.com/activities/<id>/export_original` or `...` → "Export Original"; Garmin Connect → "Export File") and POSTs it to `activity_upload_url` (or passes raw/gzipped `file_base64` to `log_activity`).
   - Pedal Crew parses `.fit`, `.gpx`, and `.tcx` files, saves the raw file in private per-user Supabase Storage (`pedalcrew-activity-files/{userId}/{activityId}.{ext}`) and per-second streams (`time_s`, `power_w`, `hr_bpm`, `cadence_rpm`, `speed_mps`, `altitude_m`, `lat`, `lng`) in `public.activity_streams`, and computes NP, IF, TSS, power curve, and HR/power zones automatically.
@@ -113,7 +117,9 @@ Conservative, modest, evidence-based adjustments only — no speculative claims:
 - **Read tools stay relayable without a card (fix for empty briefs in scheduled runs).** The daily brief, week plan (including after add_event / adjust_plan), progress, trend charts, and local ride results keep a model-readable summary. Their result text reads “If the Pedal Crew card rendered above, don't restate it. If no card is visible (e.g. scheduled task), summarize this for the rider: …” followed by a compact one-line summary (today’s workout and duration, fueling and sleep cue, yesterday, goals; or the week’s days). Their model-visible `structuredContent` also keeps the key facts (`summary`, `today_workout`, `fuel_cue`, `sleep_cue`, `days`, and so on). The full render payload still travels in `_meta['pedalcrew/view']`. Interactive cards (onboarding, logging confirmations, exports, deletion) keep the short no-repeat directive. When the card is displayed, the model still must not restate it; when no card is visible (routines, pushes, hosts without MCP Apps), the assistant relays the summary in plain text.
 - The daily brief and week plan never return an empty result: if the week has no saved plan, they generate and save one. A rider who hasn’t finished setup gets a starter brief from default settings, plus a line saying Quick Setup is still open.
 - The `recommended_routine.prompt` on the All set card tells the assistant to message the brief in plain text, using the summary in the tool result when no card is shown.
-- **Bridge:** `ui/initialize` (`2026-01-26`) -> `ui/notifications/initialized`, `ui/notifications/tool-result`, `ui/notifications/host-context-changed`, `ui/notifications/size-changed`, `tools/call` (12 s timeout when advertised, with automatic fallback to unambiguous `ui/message`), `ui/message`, `ui/resource-teardown`.
+- **Bridge & Card Button Reliability Rule:** `ui/initialize` (`2026-01-26`) -> `ui/notifications/initialized`, `ui/notifications/tool-result`, `ui/notifications/host-context-changed`, `ui/notifications/size-changed`, `tools/call` (12 s timeout when advertised), `ui/message`, `ui/resource-teardown`.
+  - **Every button must produce visible results.** Prefer app-initiated `tools/call` with the result rendered inline in the same card (loading state → new view, or a clear inline error banner with a **Retry** button on failure/timeout).
+  - Use `ui/message` **only** as a fallback when a host lacks `serverTools` or for host-browser actions that cannot be an MCP tool call (e.g., signing in to Strava, registering on a club site, sending a route to Garmin). Never falsely display `Sent ✓`: always show *“Asked your chat app…”* plus an inline fallback hint such as *“Nothing yet? Say ‘find local rides’.”*
 
 ---
 
@@ -138,6 +144,6 @@ Full spec in [`docs/ux/pre-ride-brief.md`](./pre-ride-brief.md).
 ## 7. Ride Account Setup Card (`ui://pedalcrew/account-setup`)
 
 Full spec in [`docs/ux/ride-accounts.md`](./ride-accounts.md).
-- Offered on the **All set** card (*“Let my chat app handle my ride accounts”*) and whenever an automation step needs an account it lacks.
+- Triggered automatically by the host right after onboarding finishes (and on demand via `get_account_setup` or whenever an automation step needs an account it lacks).
 - Lists Strava, Garmin Connect, Ride with GPS, and the rider’s clubs (e.g. Cascade Bicycle Club) with status pills (`Ready`, `Not set up`, `Needs sign-in again`, `Not used`) and what each automates (ride pulls, routes to Garmin, event sign-ups).
 - Pedal Crew stores **only status flags** (`ride_account_statuses`) — never usernames, emails, passwords, or third-party tokens. Re-auth is requested **only on failure** (plus a single quiet line on `today-brief` only when an active automation is blocked in `needs_signin`).
