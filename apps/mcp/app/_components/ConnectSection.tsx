@@ -2,70 +2,60 @@
 
 import { useState } from 'react';
 
-type PlatformId = 'claude' | 'chatgpt' | 'grok' | 'lechat' | 'perplexity';
+type PlatformId = 'claude-duet' | 'openai-dots' | 'meta-muse' | 'grok-bot';
 
 const MCP_URL = 'https://heypedalcrew.com/api/mcp';
 
 const PLATFORMS: { id: PlatformId; name: string; steps: string[]; note: string }[] = [
   {
-    id: 'claude',
-    name: 'Claude',
+    id: 'claude-duet',
+    name: 'Claude Duet',
     steps: [
-      'Open Claude → Settings → Connectors → Add custom connector.',
+      'Open Claude Duet → Settings → Connectors → Add custom connector.',
       'Paste https://heypedalcrew.com/api/mcp and click Add.',
       'Click Connect, sign in with Google or Apple on heypedalcrew.com, and approve.',
-      'Start a new chat and say: “Set me up as a rider.”',
+      'Start a chat and say: “Set me up as a rider.”',
     ],
-    note: 'Works on the Claude website, desktop, and mobile apps. Free plans can add one custom connector.',
+    note: 'Runs morning briefs, evening ride checks, and weekend sign-ups automatically on its own cloud computer.',
   },
   {
-    id: 'chatgpt',
-    name: 'ChatGPT',
+    id: 'openai-dots',
+    name: 'OpenAI Dots',
     steps: [
-      'Open ChatGPT settings where custom MCP apps or connectors are enabled for your account.',
-      'Add https://heypedalcrew.com/api/mcp as the server URL.',
-      'Complete the Google or Apple sign-in and approval prompt on heypedalcrew.com.',
-      'Ask: “Set me up as a rider” to build your first week.',
-    ],
-    note: 'Custom MCP connector availability in ChatGPT depends on your plan and app version.',
-  },
-  {
-    id: 'grok',
-    name: 'Grok Bot',
-    steps: [
-      'Add a custom MCP connector pointing to https://heypedalcrew.com/api/mcp.',
-      'Approve the sign-in screen with Google or Apple on heypedalcrew.com.',
-      'Say “Set me up as a rider” — you can also schedule your 7 AM morning brief.',
-    ],
-    note: 'Works with automated daily brief check-ins and plain-English ride logging.',
-  },
-  {
-    id: 'lechat',
-    name: 'Le Chat',
-    steps: [
-      'In Mistral Le Chat, open the Connectors directory and choose to add a custom MCP connector.',
+      'Open OpenAI Dots → Settings → Connectors → Add custom MCP connector.',
       'Paste https://heypedalcrew.com/api/mcp as the server URL.',
+      'Sign in with Google or Apple on heypedalcrew.com and approve access.',
+      'Say “Set me up as a rider” to build your first adaptive week.',
+    ],
+    note: 'Always-on cloud agent — handles scheduled daily check-ins, Strava syncs, and route briefings in the background.',
+  },
+  {
+    id: 'meta-muse',
+    name: 'Meta Muse',
+    steps: [
+      'Open Meta Muse → Connectors → Add custom MCP server.',
+      'Enter https://heypedalcrew.com/api/mcp and choose OAuth sign-in.',
       'Sign in with Google or Apple on heypedalcrew.com and approve.',
       'Start a chat and say: “Set me up as a rider.”',
     ],
-    note: 'Mistral offers custom MCP connectors on Le Chat, including the free plan.',
+    note: 'Hosted cloud agent with scheduled tasks for morning check-ins, pre-ride briefings, and weekend ride picks.',
   },
   {
-    id: 'perplexity',
-    name: 'Perplexity',
+    id: 'grok-bot',
+    name: 'Grok Bot',
     steps: [
-      'In Perplexity, open Plugins (connectors) and choose Add custom connector.',
-      'Paste https://heypedalcrew.com/api/mcp as the server URL and choose OAuth sign-in.',
+      'Open Grok Bot → Connectors → Add custom MCP connector.',
+      'Paste https://heypedalcrew.com/api/mcp as the server URL.',
       'Sign in with Google or Apple on heypedalcrew.com and approve.',
-      'Ask: “Set me up as a rider.”',
+      'Say “Set me up as a rider” — daily briefs and ride checks turn on automatically.',
     ],
-    note: 'Custom connectors are available on Perplexity plans that allow them; on team accounts an admin may need to enable them.',
+    note: 'Always-on hosted agent on its own cloud computer — runs your morning brief, evening check, and ride syncs automatically.',
   },
 ];
 
 export function ConnectSection() {
   const [copied, setCopied] = useState(false);
-  const [platform, setPlatform] = useState<PlatformId>('claude');
+  const [platform, setPlatform] = useState<PlatformId>('claude-duet');
   const current = PLATFORMS.find((p) => p.id === platform) ?? PLATFORMS[0];
 
   async function handleCopy() {
@@ -96,7 +86,7 @@ export function ConnectSection() {
           <div className="step-body">
             <h3 className="font-display step-title">Add the connector URL</h3>
             <p className="step-desc">
-              Paste <code className="inline-code">https://heypedalcrew.com/api/mcp</code> into your chat app&apos;s custom connector settings.
+              Paste <code className="inline-code">https://heypedalcrew.com/api/mcp</code> into your agent app&apos;s custom connector settings.
             </p>
           </div>
         </div>
@@ -121,13 +111,13 @@ export function ConnectSection() {
       </div>
 
       <p className="platform-intro">
-        Pedal Crew runs inside hosted chat apps that let you add your own connectors — not a developer tool you install. Pick your chat app for the steps.
+        Pedal Crew works with always-on hosted agent apps that have their own cloud computer and scheduled tasks — not a developer tool you install. Pick your app for the steps.
       </p>
 
       <div className="platform-box">
         <div className="platform-header">
-          <span className="font-mono platform-eyebrow">QUICK SETUP BY CHAT APP</span>
-          <div className="platform-tabs" role="tablist" aria-label="Chat app instructions">
+          <span className="font-mono platform-eyebrow">QUICK SETUP BY AGENT APP</span>
+          <div className="platform-tabs" role="tablist" aria-label="Agent app instructions">
             {PLATFORMS.map((p) => (
               <button
                 key={p.id}

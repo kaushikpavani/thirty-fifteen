@@ -273,7 +273,7 @@ export function ConsentClient({ providers }: { providers: SocialProviderAvailabi
         <Brand />
         <h1 style={{ margin: '0 0 10px', fontSize: 26 }}>Connect your chat app</h1>
         <p style={{ color: COLORS.muted, margin: 0 }}>
-          This link is missing its connection request. Start the connection from Claude, ChatGPT, or Grok Bot using{' '}
+          This link is missing its connection request. Start the connection from Claude Duet, OpenAI Dots, Meta Muse, or Grok Bot using{' '}
           <code>https://{BRAND.domain}/api/mcp</code>.
         </p>
       </div>

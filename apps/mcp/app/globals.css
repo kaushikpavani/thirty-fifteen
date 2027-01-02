@@ -3055,3 +3055,365 @@ img {
     opacity: 1;
   }
 }
+
+/* ==========================================================================
+   Light-Mode Mobile Gmail (Step 3) & Modern AI Agent Chat Chrome
+   ========================================================================== */
+
+.iphone-screen-gmail {
+  background: #ffffff;
+  color: #111827;
+}
+
+.ios-statusbar-light {
+  color: #111827;
+}
+
+.ios-statusbar-light .ios-status-right {
+  color: #111827;
+}
+
+.ios-home-bar-dark {
+  background: rgba(15, 23, 42, 0.72);
+}
+
+/* Floating iOS Liquid Glass Garmin Connect notification sliding down over Gmail */
+.gmail-garmin-banner {
+  position: relative;
+  z-index: 6;
+  margin: 0 10px 4px;
+  padding: 8px 11px;
+  border-radius: 18px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  background: linear-gradient(135deg, rgba(16, 24, 38, 0.9) 0%, rgba(12, 20, 32, 0.84) 100%);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  border: 0.5px solid rgba(0, 241, 159, 0.42);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 10px 24px rgba(15, 23, 42, 0.24);
+}
+
+.gmail-garmin-anim {
+  animation: pcSpringDrop 480ms cubic-bezier(0.22, 1.12, 0.36, 1) 180ms both;
+}
+
+.gmail-topbar {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 15px 6px;
+  color: #374151;
+}
+
+.gmail-topbar-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.iphone-body-gmail {
+  padding: 4px 14px 6px;
+}
+
+.gmail-scene {
+  gap: 8px;
+}
+
+.gmail-subject-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.gmail-subject-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.gmail-subject {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.24;
+  color: #111827;
+}
+
+.gmail-inbox-badge {
+  display: inline-block;
+  padding: 1.5px 6px;
+  border-radius: 4px;
+  background: #e5e7eb;
+  color: #374151;
+  font-size: 9.5px;
+  font-weight: 600;
+}
+
+.gmail-star-icon {
+  color: #6b7280;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.gmail-sender-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.gmail-avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  background: #0d1520;
+  border: 1px solid rgba(5, 150, 105, 0.35);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.gmail-sender-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.gmail-sender-line {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.gmail-sender-line strong {
+  font-size: 12px;
+  font-weight: 700;
+  color: #111827;
+}
+
+.gmail-sender-line span {
+  font-size: 10px;
+  color: #6b7280;
+}
+
+.gmail-to-line {
+  display: block;
+  font-size: 10.5px;
+  color: #6b7280;
+}
+
+.gmail-sender-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: #4b5563;
+}
+
+.gmail-email-card {
+  padding: 10px 11px;
+  border-radius: 13px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.gmail-email-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.gmail-kicker {
+  font-family: var(--font-mono), monospace;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #059669;
+}
+
+.gmail-dist {
+  font-size: 11px;
+  font-weight: 600;
+  color: #334155;
+}
+
+.gmail-map-box {
+  border-radius: 10px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  padding: 5px 7px 4px;
+}
+
+.gmail-map-svg {
+  width: 100%;
+  height: 50px;
+  display: block;
+}
+
+.gmail-map-caption {
+  display: block;
+  margin-top: 2px;
+  font-family: var(--font-mono), monospace;
+  font-size: 8.8px;
+  color: #64748b;
+}
+
+.gmail-weather-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.gmail-weather-cell {
+  padding: 6px 6px;
+  border-radius: 9px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.gmail-weather-lbl {
+  font-family: var(--font-mono), monospace;
+  font-size: 8.5px;
+  font-weight: 600;
+  color: #64748b;
+}
+
+.gmail-weather-cell strong {
+  font-size: 13.5px;
+  color: #0f172a;
+}
+
+.gmail-weather-cell span:last-child {
+  font-size: 9px;
+  color: #64748b;
+}
+
+.gmail-prep-box {
+  padding: 8px 9px;
+  border-radius: 10px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+}
+
+.gmail-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 4px;
+}
+
+.gmail-chip {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 9.8px;
+  font-weight: 600;
+}
+
+.gmail-chip-amber {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.gmail-chip-emerald {
+  background: #d1fae5;
+  color: #065f46;
+}
+
+.gmail-prep-text {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: #334155;
+}
+
+.gmail-bottom-actions {
+  position: relative;
+  z-index: 3;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding: 4px 14px 4px;
+}
+
+.gmail-pill-btn {
+  height: 32px;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  font-size: 11.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+
+/* Modern Brand-Neutral AI Agent Chat Thread Touches */
+.ios-chat-icon-btn {
+  color: rgba(226, 232, 240, 0.85);
+  display: inline-flex;
+  align-items: center;
+}
+
+.ios-chat-icon-right {
+  justify-content: flex-end;
+}
+
+.ios-chat-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.ios-chat-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--accent);
+  box-shadow: 0 0 8px rgba(0, 241, 159, 0.65);
+}
+
+.chat-timestamp {
+  display: block;
+  text-align: center;
+  font-size: 10px;
+  font-weight: 500;
+  color: rgba(148, 163, 184, 0.78);
+  margin: -2px 0 2px;
+}
+
+.chat-agent-msg {
+  margin: 0;
+  padding: 0 3px;
+  font-size: 12.2px;
+  line-height: 1.42;
+  color: rgba(241, 245, 249, 0.92);
+}
+
+.ios-composer-mic {
+  color: rgba(203, 213, 225, 0.72);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gmail-garmin-anim {
+    animation: none !important;
+  }
+}

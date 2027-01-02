@@ -136,16 +136,6 @@ function CardHeader({ badge }: { badge: string }) {
   );
 }
 
-function TypingDots() {
-  return (
-    <div className="ios-typing-pill" aria-hidden="true">
-      <span />
-      <span />
-      <span />
-    </div>
-  );
-}
-
 function StepScene({ index, animate }: { index: number; animate: boolean }) {
   const anim = animate ? 'pc-anim' : 'pc-static';
 
@@ -200,9 +190,10 @@ function StepScene({ index, animate }: { index: number; animate: boolean }) {
   if (index === 1) {
     return (
       <div className={`pc-scene ${anim}`} key="scene-1">
-        <div className="ios-typing-wrap pc-stagger-1">
-          <TypingDots />
-        </div>
+        <span className="chat-timestamp">Wed 12:30 PM</span>
+        <p className="chat-agent-msg pc-stagger-1">
+          Found three road options that fit Saturday’s block:
+        </p>
         <div className="pc-card pc-stagger-2">
           <CardHeader badge="Road · 3 plans" />
           <span className="pc-kicker">WEEKEND PREVIEW</span>
@@ -242,86 +233,91 @@ function StepScene({ index, animate }: { index: number; animate: boolean }) {
 
   if (index === 2) {
     return (
-      <div className={`pc-scene pc-scene-mail ${anim}`} key="scene-2">
-        {/* Authentic iOS Mail subject + sender block */}
-        <div className="ios-mail-meta pc-stagger-1">
-          <strong className="ios-mail-subject">Tomorrow’s ride brief: Valley Steady Loop</strong>
-          <div className="ios-mail-sender-row">
-            <AppIconBadge size={24} />
-            <div className="ios-mail-sender-info">
-              <span className="ios-mail-sender">Pedal Crew Coach</span>
-              <span className="ios-mail-to">To: You · Today, 6:00 PM</span>
+      <div className={`pc-scene gmail-scene ${anim}`} key="scene-2">
+        {/* Authentic Mobile Gmail Subject + Inbox Badge + Star */}
+        <div className="gmail-subject-row pc-stagger-1">
+          <div className="gmail-subject-wrap">
+            <strong className="gmail-subject">Tomorrow’s ride brief: Valley Steady Loop</strong>
+            <span className="gmail-inbox-badge">Inbox</span>
+          </div>
+          <svg width="16" height="16" viewBox="0 0 20 20" fill="none" className="gmail-star-icon" aria-hidden="true">
+            <path d="M10 2.5L12.3 7.1L17.4 7.8L13.7 11.4L14.6 16.5L10 14.1L5.4 16.5L6.3 11.4L2.6 7.8L7.7 7.1L10 2.5Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+          </svg>
+        </div>
+
+        {/* Authentic Gmail Sender Row */}
+        <div className="gmail-sender-row pc-stagger-1">
+          <span className="gmail-avatar" aria-hidden="true">
+            <img src="/logo.png" width={20} height={20} alt="" />
+          </span>
+          <div className="gmail-sender-meta">
+            <div className="gmail-sender-line">
+              <strong>Pedal Crew Coach</strong>
+              <span>6:00 PM</span>
             </div>
+            <span className="gmail-to-line">to me ⌄</span>
+          </div>
+          <div className="gmail-sender-actions" aria-hidden="true">
+            <svg width="14" height="14" viewBox="0 0 18 18" fill="none">
+              <path d="M7.5 5.2L3.2 9L7.5 12.8M3.8 9H11.5C13.3 9 14.8 10.3 14.8 12.2V13.2" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            <svg width="14" height="14" viewBox="0 0 18 18" fill="none">
+              <circle cx="9" cy="4" r="1.2" fill="currentColor" />
+              <circle cx="9" cy="9" r="1.2" fill="currentColor" />
+              <circle cx="9" cy="14" r="1.2" fill="currentColor" />
+            </svg>
           </div>
         </div>
 
-        {/* Pre-ride brief email body */}
-        <div className="pc-card pc-card-compact pc-stagger-2">
-          <div className="pc-mail-top-line">
-            <span className="pc-kicker" style={{ marginBottom: 0 }}>ROLLOUT 8:30 AM</span>
-            <span className="pc-option-meta">42.0 mi · +2,100 ft</span>
+        {/* Clean Light-Mode HTML Email Body */}
+        <div className="gmail-email-card pc-stagger-2">
+          <div className="gmail-email-top">
+            <span className="gmail-kicker">ROLLOUT 8:30 AM</span>
+            <span className="gmail-dist">42.0 mi · +2,100 ft</span>
           </div>
 
-          {/* Route map thumbnail */}
-          <div className="pc-map-thumb" aria-hidden="true">
-            <svg viewBox="0 0 260 72" fill="none" className="pc-map-svg">
-              <defs>
-                <linearGradient id="pcRouteGrad" x1="0" y1="0" x2="260" y2="72" gradientUnits="userSpaceOnUse">
-                  <stop offset="0%" stopColor="#00f19f" />
-                  <stop offset="100%" stopColor="#38bdf8" />
-                </linearGradient>
-              </defs>
-              <path d="M0 20H260M0 46H260M64 0V72M144 0V72M212 0V72" stroke="rgba(255,255,255,0.05)" strokeWidth="1" />
+          <div className="gmail-map-box" aria-hidden="true">
+            <svg viewBox="0 0 260 66" fill="none" className="gmail-map-svg">
+              <path d="M0 18H260M0 44H260M64 0V66M144 0V66M212 0V66" stroke="rgba(15,23,42,0.06)" strokeWidth="1" />
               <path
-                d="M34 54 C56 24, 96 14, 138 18 C178 22, 218 16, 226 36 C234 54, 186 60, 136 56 C94 52, 62 62, 34 54 Z"
-                stroke="url(#pcRouteGrad)"
+                d="M34 50 C56 22, 96 12, 138 16 C178 20, 218 14, 226 33 C234 50, 186 56, 136 52 C94 48, 62 58, 34 50 Z"
+                stroke="#059669"
                 strokeWidth="2.8"
                 strokeLinecap="round"
-                fill="rgba(0,241,159,0.07)"
+                fill="rgba(5,150,105,0.09)"
               />
-              <circle cx="34" cy="54" r="4.5" fill="#00f19f" />
-              <circle cx="226" cy="36" r="3.8" fill="#f5c451" />
+              <circle cx="34" cy="50" r="4.5" fill="#059669" />
+              <circle cx="226" cy="33" r="3.8" fill="#d97706" />
             </svg>
-            <span className="pc-map-caption">Park → Valley Rd → River Climb → Park</span>
+            <span className="gmail-map-caption">Park → Valley Rd → River Climb → Park</span>
           </div>
 
-          {/* Weather strip */}
-          <div className="pc-weather-grid">
-            <div className="pc-weather-cell">
-              <span className="pc-weather-lbl">START</span>
+          <div className="gmail-weather-grid">
+            <div className="gmail-weather-cell">
+              <span className="gmail-weather-lbl">START</span>
               <strong>41°F</strong>
               <span>3 mph · 2%</span>
             </div>
-            <div className="pc-weather-cell">
-              <span className="pc-weather-lbl">MID</span>
+            <div className="gmail-weather-cell">
+              <span className="gmail-weather-lbl">MID</span>
               <strong>44°F</strong>
               <span>6 mph · 1%</span>
             </div>
-            <div className="pc-weather-cell">
-              <span className="pc-weather-lbl">FINISH</span>
+            <div className="gmail-weather-cell">
+              <span className="gmail-weather-lbl">FINISH</span>
               <strong>45°F</strong>
               <span>7 mph · 1%</span>
             </div>
           </div>
 
-          <div className="pc-sub-box">
-            <div className="pc-chip-row" style={{ marginBottom: 3 }}>
-              <span className="pc-chip pc-chip-gold">Steady 12–14 mph</span>
-              <span className="pc-chip pc-chip-green">Hold Zone 2</span>
+          <div className="gmail-prep-box">
+            <div className="gmail-chip-row">
+              <span className="gmail-chip gmail-chip-amber">Steady 12–14 mph</span>
+              <span className="gmail-chip gmail-chip-emerald">Hold Zone 2</span>
             </div>
-            <p className="pc-sub-muted">Tonight: carb-forward dinner, stage 2 bottles + tire check.</p>
-          </div>
-        </div>
-
-        {/* Frosted iOS Garmin Connect confirmation toast */}
-        <div className="ios-garmin-toast pc-stagger-3">
-          <span className="ios-garmin-badge" aria-hidden="true">▲</span>
-          <div className="ios-notif-body">
-            <div className="ios-notif-row">
-              <strong className="ios-notif-title">Garmin Connect</strong>
-              <span className="ios-notif-time">now</span>
-            </div>
-            <p className="ios-notif-text">Route sent to Edge 840 ✓</p>
+            <p className="gmail-prep-text">
+              Tonight: carb-forward dinner, stage 2 bottles, and quick tire check.
+            </p>
           </div>
         </div>
       </div>
@@ -331,10 +327,10 @@ function StepScene({ index, animate }: { index: number; animate: boolean }) {
   if (index === 3) {
     return (
       <div className={`pc-scene ${anim}`} key="scene-3">
-        <div className="pc-sync-pill pc-stagger-1">
-          <span className="pc-sync-dot" aria-hidden="true" />
-          Synced from Strava · just now
-        </div>
+        <span className="chat-timestamp">Sat 1:10 PM</span>
+        <p className="chat-agent-msg pc-stagger-1">
+          Pulled your Lake Sammamish loop from Strava:
+        </p>
 
         <div className="pc-card pc-stagger-2">
           <CardHeader badge="Ride logged" />
@@ -375,14 +371,13 @@ function StepScene({ index, animate }: { index: number; animate: boolean }) {
   if (index === 4) {
     return (
       <div className={`pc-scene ${anim}`} key="scene-4">
-        {/* Authentic iOS user message bubble */}
+        <span className="chat-timestamp">Mon 7:05 AM</span>
         <div className="ios-user-bubble pc-stagger-1">
           Slept badly and feel off today.
         </div>
-
-        <div className="ios-typing-wrap pc-stagger-1">
-          <TypingDots />
-        </div>
+        <p className="chat-agent-msg pc-stagger-2">
+          Got it — dialed Monday back and cancelled Wednesday’s signup:
+        </p>
 
         {/* Coach reply + adjusted plan card */}
         <div className="pc-card pc-stagger-2">
@@ -425,7 +420,11 @@ function StepScene({ index, animate }: { index: number; animate: boolean }) {
 
   return (
     <div className={`pc-scene ${anim}`} key="scene-5">
-      <div className="pc-card pc-stagger-1">
+      <span className="chat-timestamp">Sun 6:00 PM</span>
+      <p className="chat-agent-msg pc-stagger-1">
+        Solid week. Here’s where you stand:
+      </p>
+      <div className="pc-card pc-stagger-2">
         <CardHeader badge="Week 4" />
         <span className="pc-kicker">WEEKLY REVIEW</span>
         <strong className="pc-session-title">Consistent week in the bank</strong>
@@ -534,7 +533,7 @@ function PhoneFrame({
       <span className="iphone-btn iphone-btn-power" aria-hidden="true" />
 
       {/* Inner OLED display */}
-      <div className={`iphone-screen ${isLock ? 'iphone-screen-lock' : ''}`}>
+      <div className={`iphone-screen ${isLock ? 'iphone-screen-lock' : ''} ${isMail ? 'iphone-screen-gmail' : ''}`}>
         {isLock && (
           <div className="ios-lock-wallpaper" aria-hidden="true">
             <img src="/images/day-story/step1-dawn-poster.jpg" alt="" />
@@ -543,7 +542,7 @@ function PhoneFrame({
         )}
 
         {/* iOS Status Bar + Dynamic Island with camera lens reflection */}
-        <div className="ios-statusbar" aria-hidden="true">
+        <div className={`ios-statusbar ${isMail ? 'ios-statusbar-light' : ''}`} aria-hidden="true">
           <span className="ios-status-time">{step.statusBarTime}</span>
           <div className="ios-dynamic-island">
             <span className="ios-island-lens" />
@@ -551,68 +550,102 @@ function PhoneFrame({
           <StatusIcons />
         </div>
 
-        {/* Context-accurate iOS App Bar */}
+        {/* Floating iOS Liquid Glass Garmin Connect notification sliding down over Gmail */}
+        {isMail && (
+          <div className={`gmail-garmin-banner ${animate ? 'gmail-garmin-anim' : ''}`} aria-hidden="true">
+            <span className="ios-garmin-badge">▲</span>
+            <div className="ios-notif-body">
+              <div className="ios-notif-row">
+                <strong className="ios-notif-title">Garmin Connect</strong>
+                <span className="ios-notif-time">now</span>
+              </div>
+              <p className="ios-notif-text">Route sent to Edge 840 ✓</p>
+            </div>
+          </div>
+        )}
+
+        {/* Context-accurate App Bar: Light Gmail Toolbar vs Modern AI Agent Chat Bar */}
         {isMail ? (
-          <div className="ios-mail-bar" aria-hidden="true">
-            <span className="ios-back-link">
-              <svg width="9" height="15" viewBox="0 0 9 15" fill="none">
-                <path d="M7.5 1.5L1.5 7.5L7.5 13.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+          <div className="gmail-topbar" aria-hidden="true">
+            <svg width="17" height="17" viewBox="0 0 20 20" fill="none">
+              <path d="M15.5 10H4.5M4.5 10L9.5 5M4.5 10L9.5 15" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            <div className="gmail-topbar-right">
+              {/* Archive */}
+              <svg width="16" height="16" viewBox="0 0 18 18" fill="none">
+                <rect x="2.5" y="3.5" width="13" height="3.2" rx="0.8" stroke="currentColor" strokeWidth="1.4" />
+                <path d="M4 6.7V13.5C4 14.1 4.4 14.5 5 14.5H13C13.6 14.5 14 14.1 14 13.5V6.7M7.2 10H10.8" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
               </svg>
-              Inbox
-            </span>
-            <span className="ios-mail-icons">
-              <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
-                <path d="M2.5 5.5H13.5M6 5.5V3.5H10V5.5M4 5.5L4.7 13H11.3L12 5.5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+              {/* Trash */}
+              <svg width="16" height="16" viewBox="0 0 18 18" fill="none">
+                <path d="M3.5 5.5H14.5M7 5.5V3.5H11V5.5M5 5.5L5.7 14.5H12.3L13 5.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
-              <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
-                <path d="M6.5 4.5L2.5 8L6.5 11.5M3 8H10.5C12.2 8 13.5 9.2 13.5 11V12" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+              {/* Mark unread envelope */}
+              <svg width="16" height="16" viewBox="0 0 18 18" fill="none">
+                <rect x="2.5" y="4.5" width="13" height="9" rx="1.4" stroke="currentColor" strokeWidth="1.4" />
+                <path d="M3.2 5.4L9 9.8L14.8 5.4" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
-            </span>
+              {/* Three dots */}
+              <svg width="15" height="15" viewBox="0 0 18 18" fill="none">
+                <circle cx="9" cy="4" r="1.25" fill="currentColor" />
+                <circle cx="9" cy="9" r="1.25" fill="currentColor" />
+                <circle cx="9" cy="14" r="1.25" fill="currentColor" />
+              </svg>
+            </div>
           </div>
         ) : !isLock ? (
           <div className="ios-chat-bar" aria-hidden="true">
-            <span className="ios-back-chevron">
-              <svg width="9" height="15" viewBox="0 0 9 15" fill="none">
-                <path d="M7.5 1.5L1.5 7.5L7.5 13.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+            <span className="ios-chat-icon-btn">
+              <svg width="15" height="15" viewBox="0 0 18 18" fill="none">
+                <path d="M3 6H15M3 12H11" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
               </svg>
             </span>
-            <div className="ios-chat-title-wrap">
-              <span className="ios-chat-title">Coach Chat</span>
-              <span className="ios-chat-sub">Pedal Crew · connected</span>
+            <div className="ios-chat-pill">
+              <span className="ios-chat-dot" />
+              <span className="ios-chat-title">Pedal Crew</span>
             </div>
-            <span className="ios-chat-more">•••</span>
+            <span className="ios-chat-icon-btn ios-chat-icon-right">
+              <svg width="15" height="15" viewBox="0 0 18 18" fill="none">
+                <path d="M10.5 3.5H4.5C3.9 3.5 3.5 3.9 3.5 4.5V13.5C3.5 14.1 3.9 14.5 4.5 14.5H13.5C14.1 14.5 14.5 14.1 14.5 13.5V7.5M13.8 3.2L14.8 4.2L9.2 9.8L7.4 10.2L7.8 8.4L13.8 3.2Z" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </span>
           </div>
         ) : null}
 
         {/* Screen content */}
-        <div className="iphone-body">
+        <div className={`iphone-body ${isMail ? 'iphone-body-gmail' : ''}`}>
           <StepScene index={stepIndex} animate={animate} />
         </div>
 
-        {/* Authentic iOS bottom chrome per screen type */}
+        {/* Authentic bottom chrome per screen type */}
         {step.chrome === 'chat' && (
           <div className="ios-composer" aria-hidden="true">
             <span className="ios-composer-plus">+</span>
             <span className="ios-composer-input">Message your coach…</span>
+            <span className="ios-composer-mic">
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
+                <rect x="5.8" y="2" width="4.4" height="7.2" rx="2.2" stroke="currentColor" strokeWidth="1.4" />
+                <path d="M3.5 7.5C3.5 10 5.5 11.8 8 11.8C10.5 11.8 12.5 10 12.5 7.5M8 11.8V14" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+              </svg>
+            </span>
             <span className="ios-composer-send">↑</span>
           </div>
         )}
 
         {step.chrome === 'mail' && (
-          <div className="ios-mail-toolbar" aria-hidden="true">
-            <svg width="16" height="16" viewBox="0 0 18 18" fill="none">
-              <path d="M3.5 3.5V14.5M3.5 4.2H13.2L11.4 7.4L13.2 10.6H3.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-            <svg width="16" height="16" viewBox="0 0 18 18" fill="none">
-              <rect x="2.5" y="3.5" width="13" height="3.2" rx="1" stroke="currentColor" strokeWidth="1.4" />
-              <path d="M4 6.7V13.5C4 14.1 4.5 14.5 5 14.5H13C13.5 14.5 14 14.1 14 13.5V6.7M7.2 9.8H10.8" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-            </svg>
-            <svg width="16" height="16" viewBox="0 0 18 18" fill="none">
-              <path d="M7.5 5.2L3.2 9L7.5 12.8M3.8 9H11.5C13.3 9 14.8 10.3 14.8 12.2V13.2" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-            <svg width="16" height="16" viewBox="0 0 18 18" fill="none">
-              <path d="M10.5 3.5H4.5C3.9 3.5 3.5 3.9 3.5 4.5V13.5C3.5 14.1 3.9 14.5 4.5 14.5H13.5C14.1 14.5 14.5 14.1 14.5 13.5V7.5M13.8 3.2L14.8 4.2L9.2 9.8L7.4 10.2L7.8 8.4L13.8 3.2Z" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
+          <div className="gmail-bottom-actions" aria-hidden="true">
+            <span className="gmail-pill-btn">
+              <svg width="13" height="13" viewBox="0 0 18 18" fill="none">
+                <path d="M7.5 5.2L3.2 9L7.5 12.8M3.8 9H11.5C13.3 9 14.8 10.3 14.8 12.2V13.2" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              Reply
+            </span>
+            <span className="gmail-pill-btn">
+              <svg width="13" height="13" viewBox="0 0 18 18" fill="none">
+                <path d="M10.5 5.2L14.8 9L10.5 12.8M14.2 9H6.5C4.7 9 3.2 10.3 3.2 12.2V13.2" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              Forward
+            </span>
           </div>
         )}
 
@@ -634,7 +667,7 @@ function PhoneFrame({
         )}
 
         <div className="ios-home-bar-wrap" aria-hidden="true">
-          <span className="ios-home-bar" />
+          <span className={`ios-home-bar ${isMail ? 'ios-home-bar-dark' : ''}`} />
         </div>
       </div>
     </div>

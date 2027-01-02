@@ -128,7 +128,7 @@ export default function HomePage() {
                 <span className="eyebrow">CONNECT IN 60 SECONDS</span>
                 <h2 className="section-title">Three steps to your first week.</h2>
                 <p className="section-lead">
-                  Copy the server URL, sign in with Google or Apple, and say &ldquo;Set me up as a rider&rdquo; in Claude, ChatGPT, Grok, Le Chat, or Perplexity.
+                  Copy the server URL, sign in with Google or Apple, and say &ldquo;Set me up as a rider&rdquo; in Claude Duet, OpenAI Dots, Meta Muse, or Grok Bot.
                 </p>
               </div>
             </Reveal>
