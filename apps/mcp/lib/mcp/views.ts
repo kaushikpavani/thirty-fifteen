@@ -2129,6 +2129,7 @@ const CLIENT_SCRIPT = `
       h('div', { class: gridClass }, statTiles),
       note && note.goal_impact ? h('div', { class: 'tile accent' }, [
         h('div', { class: 'stat-label' }, 'Post-ride note'),
+        p.post_ride_note.adherence_line ? h('div', { class: 'adherence-pill ' + (p.post_ride_note.adherence_status || 'on_target') }, p.post_ride_note.adherence_line) : null,
         h('p', { style: 'font-size:13px;color:var(--fg);margin-top:4px;line-height:1.45;' }, note.goal_impact),
         note.fuel_recovery ? h('p', { class: 'muted', style: 'font-size:12.5px;margin-top:6px;line-height:1.4;' }, 'Fuel & recovery: ' + note.fuel_recovery) : null,
       ]) : null,
