@@ -21,6 +21,8 @@ export const PEDAL_CREW_USER_TABLES = [
   'plan_days',
   'external_connections',
   'local_ride_results',
+  'rider_club_memberships',
+  'ride_option_picks',
   'daily_loop_prefs',
   'daily_loop_sends',
   'mcp_write_idempotency',
@@ -45,7 +47,7 @@ export const USER_OWNED_TABLES = [
 export type UserOwnedTableName = (typeof USER_OWNED_TABLES)[number];
 
 /** Shared read-only reference / catalog tables (not user-owned). */
-export const CATALOG_TABLES = ['measurement_types', 'mcp_view_telemetry'] as const;
+export const CATALOG_TABLES = ['measurement_types', 'mcp_view_telemetry', 'local_clubs'] as const;
 
 /** Maps every user-owned table to its top-level key inside data.json of export_my_data. */
 export const EXPORT_KEY_BY_TABLE: Record<UserOwnedTableName, string> = {
@@ -62,6 +64,8 @@ export const EXPORT_KEY_BY_TABLE: Record<UserOwnedTableName, string> = {
   plan_days: 'plan_days',
   external_connections: 'external_connections',
   local_ride_results: 'local_ride_results',
+  rider_club_memberships: 'rider_club_memberships',
+  ride_option_picks: 'ride_option_picks',
   daily_loop_prefs: 'daily_loop_prefs',
   daily_loop_sends: 'daily_loop_sends',
   mcp_write_idempotency: 'mcp_write_idempotency',

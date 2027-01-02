@@ -11,8 +11,9 @@
 3. **Personalized from sign-in:** The Welcome card greets the rider by first name from their Google or Apple auth identity (falling back to email local part, or generic "Welcome to Pedal Crew" if unavailable).
 4. **One effortless setup card, zero bloat:** Onboarding is **Welcome → 1 Quick Setup card → All set** (no Set 2). Every question is optional, defaults count as answered (so one tap on "Looks right" finishes setup), unanswered optional questions without defaults (age range, sex) never block submission, and tapping all visible questions auto-advances after a cancellable 600 ms beat. Riding level, units, and training philosophy are never asked during onboarding — level is inferred from the goal and logged rides, units are inferred from host locale or timezone (US → miles, otherwise km; changeable anytime by asking), and philosophy defaults silently.
 5. **Zero passwords, zero API keys, no `/settings` page:** Pedal Crew never holds passwords or asks riders to copy/paste API keys into a web page. `/settings` redirects to `/`. Email timing, pause, export, and delete live as chat tools/cards. Ride imports run through the rider's own hosted chat assistant using their own logins (bulk-imported via `log_activity` with automatic deduplication).
-6. **Lazy-ask for city & weight:**
-   - **City** is never asked at onboarding. It is resolved/asked the first time the rider asks for local group rides, then saved.
+6. **Lazy-ask for city, ride type & weight:**
+   - **City** is never asked at onboarding. It is resolved/asked the first time the rider asks for local group rides or ride options, then saved.
+   - **Ride type** (`road` | `gravel` | `mtb` | `mixed`) is never asked at onboarding. It is inferred from activity history and club memberships, and asked with a one-tap picker only when unknown (no rides yet). See `docs/ux/ride-options.md`.
    - **Weight** is never asked at onboarding. Tools that genuinely need weight (W/kg calculations, exact fueling gram targets) ask for it at that moment via a compact card prompt, then save it to `rider_profiles.weight_kg`.
 
 ---
@@ -94,3 +95,12 @@ Conservative, modest, evidence-based adjustments only — no speculative claims:
 - The daily brief and week plan never return an empty result: if the week has no saved plan, they generate and save one. A rider who hasn’t finished setup gets a starter brief from default settings, plus a line saying Quick Setup is still open.
 - The `recommended_routine.prompt` on the All set card tells the assistant to message the brief in plain text, using the summary in the tool result when no card is shown.
 - **Bridge:** `ui/initialize` (`2026-01-26`) -> `ui/notifications/initialized`, `ui/notifications/tool-result`, `ui/notifications/host-context-changed`, `ui/notifications/size-changed`, `tools/call` (12 s timeout when advertised, with automatic fallback to unambiguous `ui/message`), `ui/message`, `ui/resource-teardown`.
+
+---
+
+## 5. Ride Options Card (`ui://pedalcrew/ride-options`)
+
+Full spec in [`docs/ux/ride-options.md`](./ride-options.md).
+- Connects upcoming plan workouts to strictly ride-type-filtered **organized rides**, **club group rides**, and **solo routes**.
+- Supports both **3-plan weekend comparison** (*“suggest three plans for this weekend”*) and **per-workout option lists** with one-tap **Pick this plan** / **Pick for plan**, **Register me**, and **Save to Strava / Garmin** actions.
+- Paired with the **Wednesday 18:00 Weekend preview** routine (plus a quiet Friday noon nudge only when nothing is picked yet), surfaced on the **All set** card and in `get_sync_status.recommended_routines`.

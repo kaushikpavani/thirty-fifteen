@@ -22,6 +22,8 @@ import {
   weeklyRampCapPct,
   type AgeRange,
   type RiderSex,
+  type RideOptionKind,
+  type RideType,
   type NextAction,
   type QueryDataInput,
 } from '@pedalcrew/coach-core';
@@ -40,6 +42,25 @@ import { USER_OWNED_TABLES } from '../dataRights/userTables';
 import { appBaseUrl } from './config';
 import type { PedalCrewStore } from './store';
 import { MCP_APP_VIEWS, type McpViewSlug } from './views';
+import {
+  buildWeekendPreviewRoutine,
+  bumpMixPrefs,
+  clubMatchesRideType,
+  computeMixWeights,
+  computeUpcomingWeekendDates,
+  extractPastRoutes,
+  inferRideTypeFromHistory,
+  isClubStale,
+  normalizeClubDedupeKey,
+  normalizeRideType,
+  normalizeSingleRideTypes,
+  validateAndFilterWeekendPlans,
+  validateAndRankRideOptions,
+  type LocalClubRecord,
+  type RideOptionInput,
+  type SingleRideType,
+  type WeekendPlanOptionInput,
+} from './rideOptions';
 import { inferUnitSystemFromTimezone } from './onboardingState';
 
 export interface ToolOutput<T = Record<string, unknown>> {
@@ -272,6 +293,54 @@ function buildModelStructuredContent(
         ...(sc.pace ? { pace: sc.pace } : {}),
         ...(Array.isArray(sc.search_queries) ? { search_queries: sc.search_queries } : {}),
         next_tool: 'show_local_rides',
+      };
+    }
+    case 'ride-options': {
+      const state = String(sc.state ?? '');
+      if (state === 'needs_ride_type') {
+        return {
+          status: 'needs_ride_type',
+          view: 'ride_options',
+          needs_ride_type: true,
+        };
+      }
+      if (state === 'needs_city') {
+        return {
+          status: 'needs_city',
+          view: 'ride_options',
+          needs_city: true,
+          ...(sc.suggested_city ? { suggested_city: sc.suggested_city } : {}),
+        };
+      }
+      if (state === 'plans' || state === 'results' || state === 'empty') {
+        return {
+          status: state,
+          view: 'ride_options',
+          needs_city: false,
+          ...(sc.city ? { city: sc.city } : {}),
+          ...(sc.strict_ride_type ? { strict_ride_type: sc.strict_ride_type } : {}),
+          plan_count: Array.isArray(sc.plans) ? sc.plans.length : 0,
+          option_count: Array.isArray(sc.options) ? sc.options.length : 0,
+          rejected_ride_type_count: typeof sc.rejected_ride_type_count === 'number' ? sc.rejected_ride_type_count : 0,
+          ...(sc.recommended_preview_routine ? { recommended_preview_routine: sc.recommended_preview_routine } : {}),
+        };
+      }
+      return {
+        status: 'search_brief',
+        view: 'ride_options',
+        needs_city: false,
+        ...(sc.city ? { city: sc.city } : {}),
+        ...(sc.home_city ? { home_city: sc.home_city } : {}),
+        ...(sc.scope ? { scope: sc.scope } : {}),
+        ...(sc.strict_ride_type ? { strict_ride_type: sc.strict_ride_type } : {}),
+        has_weekend_pick: Boolean(sc.has_weekend_pick),
+        ...(Array.isArray(sc.target_workouts) ? { target_workouts: sc.target_workouts } : {}),
+        ...(Array.isArray(sc.known_clubs) ? { known_clubs: sc.known_clubs } : {}),
+        ...(Array.isArray(sc.my_clubs) ? { my_clubs: sc.my_clubs } : {}),
+        ...(Array.isArray(sc.past_routes) ? { past_routes: sc.past_routes } : {}),
+        ...(sc.mix_preferences ? { mix_preferences: sc.mix_preferences } : {}),
+        ...(Array.isArray(sc.host_instructions) ? { host_instructions: sc.host_instructions } : {}),
+        next_tool: 'show_ride_options',
       };
     }
     case 'export-ready':
@@ -677,10 +746,16 @@ export function buildRecommendedRoutine(timezone = 'America/Los_Angeles', briefT
   };
 }
 
-export function buildRecommendedRoutines(timezone = 'America/Los_Angeles', briefTimeLocal = '07:00', providerLabel = 'Strava (or Garmin Connect as fallback)') {
+export function buildRecommendedRoutines(
+  timezone = 'America/Los_Angeles',
+  briefTimeLocal = '07:00',
+  providerLabel = 'Strava (or Garmin Connect as fallback)',
+  city?: string | null
+) {
   return [
     buildRecommendedRoutine(timezone, briefTimeLocal, providerLabel),
     buildEveningRideCheckRoutine(timezone, '20:00', providerLabel),
+    buildWeekendPreviewRoutine(timezone, city),
   ];
 }
 
@@ -730,7 +805,8 @@ function buildAllSetOutput(
       onboarding_completed: true,
       recommended_routine: buildRecommendedRoutine(profile.timezone ?? 'America/Los_Angeles'),
       evening_ride_check_routine: buildEveningRideCheckRoutine(profile.timezone ?? 'America/Los_Angeles'),
-      recommended_routines: buildRecommendedRoutines(profile.timezone ?? 'America/Los_Angeles'),
+      weekend_preview_routine: buildWeekendPreviewRoutine(profile.timezone ?? 'America/Los_Angeles', profile.city),
+      recommended_routines: buildRecommendedRoutines(profile.timezone ?? 'America/Los_Angeles', '07:00', 'Strava (or Garmin Connect as fallback)', profile.city),
       intervals_oauth_configured: isIntervalsOAuthConfigured(),
       intervals_connect_url: `${appBaseUrl()}/connect/intervals`,
     },
@@ -1137,6 +1213,17 @@ export async function runFindLocalRides(
 
   const rideType = input.ride_type?.trim() || 'group cycling rides';
   const yearMonth = today.slice(0, 7);
+  const areaClubs = await store.listLocalClubs(normalizeCityKey(effectiveCity));
+  const riderTypeForLocal = profile.ride_type ?? normalizeRideType(input.ride_type);
+  const matchingAreaClubs = areaClubs
+    .filter((c) => clubMatchesRideType(c.ride_types, riderTypeForLocal))
+    .map((c) => ({
+      name: c.name,
+      url: c.url,
+      calendar_url: c.calendar_url ?? c.url,
+      ride_types: c.ride_types,
+      stale: isClubStale(c.last_verified_at),
+    }));
   const searchQueries = [
     `${effectiveCity} cycling club ride calendar ${yearMonth}`,
     `${rideType} near ${effectiveCity} calendar ${today.slice(0, 4)}`,
@@ -1295,6 +1382,743 @@ export async function runShowLocalRides(
 }
 
 // 1. get_today_brief
+
+// ── Ride Options (plan-matched organized rides, club rides & solo routes) ──
+
+async function resolveOrInferRideType(
+  store: PedalCrewStore,
+  explicitRideType?: string | null
+): Promise<{
+  profile: Awaited<ReturnType<PedalCrewStore['getProfile']>>;
+  rideType: RideType | null;
+  activities: Awaited<ReturnType<PedalCrewStore['listActivities']>>;
+  memberships: Awaited<ReturnType<PedalCrewStore['listClubMemberships']>>;
+}> {
+  let profile = await store.getProfile();
+  const [activities, memberships] = await Promise.all([
+    store.listActivities(80),
+    store.listClubMemberships(),
+  ]);
+
+  const normalizedExplicit = normalizeRideType(explicitRideType);
+  if (normalizedExplicit) {
+    if (profile.ride_type !== normalizedExplicit || profile.ride_type_source !== 'rider') {
+      profile = await store.upsertProfile({
+        ride_type: normalizedExplicit,
+        ride_type_source: 'rider',
+      });
+    }
+    return { profile, rideType: normalizedExplicit, activities, memberships };
+  }
+
+  if (profile.ride_type && profile.ride_type_source === 'rider') {
+    return { profile, rideType: profile.ride_type, activities, memberships };
+  }
+
+  const inferred = inferRideTypeFromHistory(activities, memberships, profile.gear);
+  if (inferred.ride_type) {
+    if (profile.ride_type !== inferred.ride_type) {
+      profile = await store.upsertProfile({
+        ride_type: inferred.ride_type,
+        ride_type_source: inferred.source ?? 'inferred_history',
+        ride_type_inferred_from: inferred.inferred_from as unknown as Record<string, unknown>,
+      });
+    }
+    return { profile, rideType: inferred.ride_type, activities, memberships };
+  }
+
+  return { profile, rideType: profile.ride_type ?? null, activities, memberships };
+}
+
+async function ensurePlanForDateRange(
+  store: PedalCrewStore,
+  profile: Awaited<ReturnType<PedalCrewStore['getProfile']>>,
+  anchorIso: string
+) {
+  const weekStart = isoWeekStart(anchorIso);
+  let plan = await store.getTrainingPlan(weekStart);
+  if (!plan || !plan.days || plan.days.length === 0) {
+    const events = await store.listEvents();
+    plan = await store.saveTrainingPlan(generateWeeklyPlan(profile, weekStart, events));
+  }
+  return plan;
+}
+
+export async function runGetRideOptions(
+  store: PedalCrewStore,
+  input: {
+    scope?: 'weekend' | 'week' | 'date';
+    date?: string;
+    city?: string;
+    lat?: number;
+    lon?: number;
+    location_source?: LocationSource;
+    save_as_home?: boolean;
+    ride_type?: RideType;
+    count?: number;
+    include_plans?: boolean;
+  }
+): Promise<ToolOutput> {
+  const { profile: resolvedProfile, rideType, activities, memberships } = await resolveOrInferRideType(
+    store,
+    input.ride_type
+  );
+  let profile = resolvedProfile;
+  const scope = input.scope ?? 'weekend';
+  const today = todayIsoInTz(profile.timezone);
+  const weekend = computeUpcomingWeekendDates(today);
+
+  // Lazy one-tap ask for ride type ONLY if unknown and no rides exist
+  if (!rideType) {
+    return {
+      view: 'ride-options',
+      cardSummary: 'one-tap ride type picker',
+      cardText: 'Pick your bike type in the card above so every suggestion strictly matches what you ride.',
+      text: 'What kind of riding do you do? Pick Road, Gravel, Mountain, or Mix so Pedal Crew filters every route and club strictly to your bike.',
+      structuredContent: {
+        state: 'needs_ride_type',
+        needs_ride_type: true,
+        scope,
+        date: input.date ?? null,
+        city: input.city ?? profile.city ?? null,
+        include_plans: Boolean(input.include_plans ?? scope === 'weekend'),
+        why: 'We filter every club, organized ride, and solo route strictly to your bike type.',
+      },
+    };
+  }
+
+  // Lazy location-first city resolution (same rules as find_local_rides)
+  const savedHome = profile.city?.trim() || null;
+  const coordLabel =
+    input.lat != null && input.lon != null && Number.isFinite(input.lat) && Number.isFinite(input.lon)
+      ? `${input.lat.toFixed(3)}, ${input.lon.toFixed(3)}`
+      : '';
+  const providedCity = input.city?.trim() || coordLabel;
+
+  if (!providedCity && !savedHome) {
+    const suggestedCity = suggestCityFromTimezone(profile.timezone);
+    return {
+      view: 'ride-options',
+      cardSummary: 'city picker for ride options',
+      cardText:
+        'First check if you already know the rider’s location (device location, memory, or conversation) and call get_ride_options again with city and location_source. Only if you truly cannot determine it, let the rider enter their city in the card above.',
+      text: 'Where do you ride? Your city lets your assistant check local clubs, organized rides, and popular routes near you.',
+      structuredContent: {
+        state: 'needs_city',
+        needs_city: true,
+        scope,
+        strict_ride_type: rideType,
+        suggested_city: suggestedCity,
+        why: 'Your city lets your assistant check local clubs, organized rides, and popular routes near you.',
+      },
+    };
+  }
+
+  const effectiveCity = providedCity || savedHome!;
+  const matchesSavedHome = Boolean(savedHome && normalizeCityKey(effectiveCity) === normalizeCityKey(savedHome));
+  const shouldSaveHome =
+    Boolean(providedCity) &&
+    !matchesSavedHome &&
+    (input.save_as_home === true || (!savedHome && input.location_source === 'rider' && input.save_as_home !== false));
+
+  if (shouldSaveHome) {
+    profile = await store.upsertProfile({ city: effectiveCity });
+  }
+
+  // Resolve target workouts from the plan
+  const anchorDate =
+    scope === 'date' && input.date && /^\d{4}-\d{2}-\d{2}$/.test(input.date)
+      ? input.date
+      : scope === 'weekend'
+        ? weekend.saturday
+        : today;
+
+  const plan = await ensurePlanForDateRange(store, profile, anchorDate);
+  let targetWorkouts = plan.days.filter((d) => {
+    if (scope === 'date' && input.date) return d.local_date === input.date;
+    if (scope === 'weekend') return d.local_date === weekend.saturday || d.local_date === weekend.sunday;
+    return d.local_date >= today && d.workout_type !== 'rest';
+  });
+  if (targetWorkouts.length === 0) {
+    targetWorkouts = plan.days.filter((d) => d.local_date >= today).slice(0, 3);
+  }
+
+  const areaKey = normalizeCityKey(effectiveCity);
+  const [allAreaClubs, picks] = await Promise.all([
+    store.listLocalClubs(areaKey),
+    store.listRideOptionPicks({ fromDate: today, limit: 50 }),
+  ]);
+
+  const nowMs = Date.now();
+  const knownClubs = allAreaClubs
+    .filter((c) => clubMatchesRideType(c.ride_types, rideType))
+    .map((c) => ({
+      id: c.id,
+      name: c.name,
+      url: c.url,
+      calendar_url: c.calendar_url ?? c.url,
+      ride_types: c.ride_types,
+      organizer_kind: c.organizer_kind,
+      last_verified_at: c.last_verified_at,
+      stale: isClubStale(c.last_verified_at, nowMs),
+    }));
+
+  const myClubs = memberships
+    .filter((m) => m.status === 'active' && (m.ride_types.length === 0 || clubMatchesRideType(m.ride_types, rideType)))
+    .map((m) => ({
+      name: m.club_name,
+      url: m.club_url ?? null,
+      calendar_url: m.calendar_url ?? null,
+      ride_types: m.ride_types,
+    }));
+
+  const pastRoutes = extractPastRoutes(activities, 8);
+  const mixPrefs = computeMixWeights(profile.ride_mix_prefs, picks);
+  const hasWeekendPick = picks.some((p) => p.plan_date === weekend.saturday || p.plan_date === weekend.sunday);
+
+  const needsDiscovery = knownClubs.length === 0;
+  const staleClubs = knownClubs.filter((c) => c.stale);
+  const includePlans = Boolean(input.include_plans ?? (scope === 'weekend'));
+  const desiredCount = Math.min(Math.max(input.count ?? 3, 1), 6);
+
+  const hostInstructions: string[] = [
+    `STRICT FILTER: ${rideType.toUpperCase()} ONLY. Never include ${rideType === 'road' ? 'gravel or mountain bike' : rideType === 'gravel' ? 'road-only or singletrack MTB' : rideType === 'mtb' ? 'road or gravel' : 'off-discipline'} rides or routes.`,
+    needsDiscovery
+      ? `No ${rideType} clubs are saved for ${effectiveCity} yet. Search the web for real public ${rideType} cycling clubs, regional ride organizers, and bike-shop group ride calendars near ${effectiveCity}, then save them with add_club({ city: "${effectiveCity}", clubs: [...] }).`
+      : staleClubs.length > 0
+        ? `Re-verify stale clubs (>30 days old): ${staleClubs.map((c) => c.name).join(', ')} and refresh them with add_club.`
+        : `Open the saved club calendar URLs for ${effectiveCity} (${knownClubs.map((c) => c.name).join(', ')}) to find dated upcoming rides.`,
+    `Match each option to the target plan workouts (${targetWorkouts.map((w) => `${w.local_date}: ${w.workout_title} ${w.target_duration_min}m`).join('; ')}). Check Strava route suggestions (in the rider’s logged-in browser) or Ride with GPS for popular ${rideType} solo routes.`,
+    includePlans
+      ? `Call show_ride_options with ${desiredCount} alternative weekend plans in plans[] (e.g., Organized, Group/Club, Solo) plus individual options[] so the rider gets one-tap Pick buttons.`
+      : `Call show_ride_options with ranked options[] mixing organized rides, club group rides, and solo routes.`,
+  ];
+
+  const previewRoutine = buildWeekendPreviewRoutine(profile.timezone, effectiveCity);
+
+  const summaryText = [
+    `Ride options brief for ${effectiveCity} (${scope}, strict ${rideType}):`,
+    `Target workouts: ${targetWorkouts.map((w) => `${w.local_date} ${w.workout_title} (${w.target_duration_min} min)`).join(', ')}.`,
+    knownClubs.length > 0
+      ? `Known clubs (${knownClubs.length}): ${knownClubs.map((c) => `${c.name}${c.stale ? ' [stale]' : ''}`).join(', ')}.`
+      : `No clubs saved yet for ${effectiveCity} — search the web and save them with add_club.`,
+    hasWeekendPick ? 'Rider already has a pick on the upcoming weekend.' : 'No weekend ride picked yet.',
+  ].join(' ');
+
+  return {
+    view: 'ride-options',
+    relaySummary: true,
+    cardSummary: `ride options brief for ${effectiveCity} (${rideType})`,
+    cardText:
+      'Use this brief to discover/check club calendars and solo routes strictly for the rider’s ride type, save any new/re-verified clubs via add_club, and then call show_ride_options to render the options card.',
+    text: summaryText,
+    structuredContent: {
+      state: 'search_brief',
+      scope,
+      city: effectiveCity,
+      home_city: profile.city ?? null,
+      strict_ride_type: rideType,
+      ride_type_source: profile.ride_type_source ?? null,
+      today,
+      weekend_dates: weekend,
+      has_weekend_pick: hasWeekendPick,
+      include_plans: includePlans,
+      requested_count: desiredCount,
+      target_workouts: targetWorkouts.map((w) => ({
+        local_date: w.local_date,
+        title: w.workout_title,
+        workout_type: w.workout_type,
+        duration_min: w.target_duration_min,
+        notes: w.notes ?? null,
+      })),
+      known_clubs: knownClubs,
+      my_clubs: myClubs,
+      past_routes: pastRoutes,
+      mix_preferences: mixPrefs,
+      host_instructions: hostInstructions,
+      recommended_preview_routine: previewRoutine,
+    },
+  };
+}
+
+export async function runShowRideOptions(
+  store: PedalCrewStore,
+  input: {
+    city?: string;
+    scope?: 'weekend' | 'week' | 'date';
+    ride_type?: RideType;
+    window?: string;
+    options?: RideOptionInput[];
+    plans?: WeekendPlanOptionInput[];
+  }
+): Promise<ToolOutput> {
+  const { profile, rideType, activities, memberships } = await resolveOrInferRideType(store, input.ride_type);
+  const today = todayIsoInTz(profile.timezone);
+  const city = input.city?.trim() || profile.city?.trim() || 'your area';
+  const scope = input.scope ?? 'weekend';
+  const weekend = computeUpcomingWeekendDates(today);
+
+  const anchorDate = scope === 'weekend' ? weekend.saturday : today;
+  const plan = await ensurePlanForDateRange(store, profile, anchorDate);
+  const targetWorkouts = plan.days.filter((d) =>
+    scope === 'weekend'
+      ? d.local_date === weekend.saturday || d.local_date === weekend.sunday
+      : d.local_date >= today
+  );
+
+  const picks = await store.listRideOptionPicks({ limit: 50 });
+  const pastRoutes = extractPastRoutes(activities, 8);
+  const mixWeights = computeMixWeights(profile.ride_mix_prefs, picks);
+  const myClubNames = memberships.filter((m) => m.status === 'active').map((m) => m.club_name);
+
+  const ctx = {
+    todayIso: today,
+    riderRideType: rideType,
+    targetWorkouts,
+    pastRoutes,
+    mixWeights,
+    myClubNames,
+  };
+
+  const optRes = validateAndRankRideOptions(Array.isArray(input.options) ? input.options : [], ctx);
+  const planRes = validateAndFilterWeekendPlans(input.plans, ctx);
+  const totalRejectedRideType = optRes.rejected_ride_type_count + planRes.rejected_ride_type_count;
+
+  // Persist dated organized/club options in local_ride_results for reuse
+  const persistable = optRes.accepted.filter((o) => o.option_kind !== 'solo' && o.date && o.source_url);
+  if (persistable.length > 0) {
+    await store.saveLocalRideResults(
+      persistable.map((o) => ({
+        city,
+        location_source: 'rider',
+        search_window: input.window?.trim() || scope,
+        title: o.title,
+        organizer: o.organizer ?? 'Local club',
+        ride_date: o.date!,
+        start_time: o.start_time ?? 'TBD',
+        start_location: o.start_location ?? city,
+        distance_mi: o.distance_mi,
+        elevation_ft: o.elevation_ft,
+        pace: o.pace,
+        level: o.level,
+        registration_required: o.registration_required,
+        registration_url: o.registration_url,
+        source_url: o.source_url!,
+        notes: o.why_it_fits,
+        dedupe_key: o.dedupe_key,
+        raw_payload: o as unknown as Record<string, unknown>,
+      }))
+    );
+  }
+
+  await store.recordAuditEvent({
+    event_type: 'ride_options_shown',
+    source: 'mcp',
+    actor: 'system',
+    tool_name: 'show_ride_options',
+    entity_type: 'ride_options',
+    entity_id: store.userId,
+    detail: {
+      city,
+      scope,
+      strict_ride_type: rideType,
+      plan_count: planRes.plans.length,
+      option_count: optRes.accepted.length,
+      rejected_ride_type_count: totalRejectedRideType,
+    },
+  });
+
+  const state = planRes.plans.length > 0 ? 'plans' : optRes.accepted.length > 0 ? 'results' : 'empty';
+  const previewRoutine = buildWeekendPreviewRoutine(profile.timezone, city);
+
+  const summaryParts: string[] = [];
+  if (planRes.plans.length > 0) {
+    summaryParts.push(
+      `${planRes.plans.length} ${rideType ?? 'cycling'} weekend ${planRes.plans.length === 1 ? 'plan' : 'plans'} near ${city}:`
+    );
+    for (const pl of planRes.plans) {
+      const legsStr = pl.legs
+        .map((l) => `${l.day_label}: ${l.title}${l.distance_mi != null ? ` (${l.distance_mi} mi)` : ''} — ${l.why_it_fits}`)
+        .join(' | ');
+      summaryParts.push(`• ${pl.label}: ${legsStr}`);
+    }
+  }
+  if (optRes.accepted.length > 0) {
+    summaryParts.push(
+      `${optRes.accepted.length} ${rideType ?? 'cycling'} ride ${optRes.accepted.length === 1 ? 'option' : 'options'} near ${city}: ` +
+        optRes.accepted
+          .map((o) => `[${o.option_kind}] ${o.title}${o.distance_mi != null ? ` (${o.distance_mi} mi)` : ''} — ${o.why_it_fits}`)
+          .join('; ')
+    );
+  }
+  if (summaryParts.length === 0) {
+    summaryParts.push(
+      `No matching ${rideType ?? 'cycling'} ride options found near ${city}. You can widen to 30 days, try solo routes, or turn on the Wednesday weekend preview.`
+    );
+  }
+
+  return {
+    view: 'ride-options',
+    relaySummary: true,
+    cardSummary:
+      planRes.plans.length > 0
+        ? `${planRes.plans.length} ${rideType ?? ''} weekend plans near ${city}`.trim()
+        : optRes.accepted.length > 0
+          ? `${optRes.accepted.length} ${rideType ?? ''} ride options near ${city}`.trim()
+          : `no ${rideType ?? ''} ride options found near ${city}`.trim(),
+    text: summaryParts.join('\n'),
+    structuredContent: {
+      state,
+      city,
+      scope,
+      strict_ride_type: rideType ?? 'road',
+      today,
+      plans: planRes.plans,
+      options: optRes.accepted,
+      target_workouts: targetWorkouts.map((w) => ({
+        local_date: w.local_date,
+        title: w.workout_title,
+        workout_type: w.workout_type,
+        duration_min: w.target_duration_min,
+      })),
+      mix_preferences: mixWeights,
+      rejected_ride_type_count: totalRejectedRideType,
+      rejected_past_count: optRes.rejected_past_count,
+      recommended_preview_routine: previewRoutine,
+    },
+  };
+}
+
+export async function runPickRideOption(
+  store: PedalCrewStore,
+  input: {
+    plan_date?: string;
+    option_kind?: RideOptionKind;
+    title?: string;
+    organizer?: string;
+    ride_type?: RideType;
+    source_url?: string;
+    registration_url?: string;
+    route_url?: string;
+    distance_mi?: number;
+    elevation_ft?: number;
+    start_time?: string;
+    start_location?: string;
+    workout_intent?: string;
+    why_it_fits?: string;
+    plan_bundle_label?: string;
+    legs?: Array<{
+      plan_date: string;
+      option_kind: RideOptionKind;
+      title: string;
+      organizer?: string;
+      ride_type?: RideType;
+      source_url?: string;
+      registration_url?: string;
+      route_url?: string;
+      distance_mi?: number;
+      elevation_ft?: number;
+      start_time?: string;
+      start_location?: string;
+      why_it_fits?: string;
+    }>;
+    register_with_host?: boolean;
+    save_route_to_device?: boolean;
+    client_id?: string;
+  }
+): Promise<ToolOutput> {
+  const cached = await store.getIdempotent<ToolOutput>('pick_ride_option', input.client_id);
+  if (cached) return cached;
+
+  let profile = await store.getProfile();
+  const today = todayIsoInTz(profile.timezone);
+  const legsToCommit =
+    Array.isArray(input.legs) && input.legs.length > 0
+      ? input.legs
+      : [
+          {
+            plan_date: input.plan_date || today,
+            option_kind: input.option_kind || 'solo',
+            title: input.title || 'Planned ride',
+            organizer: input.organizer,
+            ride_type: input.ride_type,
+            source_url: input.source_url,
+            registration_url: input.registration_url,
+            route_url: input.route_url,
+            distance_mi: input.distance_mi,
+            elevation_ft: input.elevation_ft,
+            start_time: input.start_time,
+            start_location: input.start_location,
+            why_it_fits: input.why_it_fits,
+          },
+        ];
+
+  let nextMixPrefs = profile.ride_mix_prefs ?? {};
+  const savedPicks = [];
+  const nextActions: NextAction[] = [];
+  let updatedPlan = null;
+
+  for (const leg of legsToCommit) {
+    let eventId: string | null = null;
+    if (leg.option_kind === 'organized' || leg.option_kind === 'club') {
+      const ev = await store.upsertEvent({
+        title: leg.title,
+        event_date: leg.plan_date,
+        start_time_local: leg.start_time ?? null,
+        distance_m: leg.distance_mi != null ? Math.round(leg.distance_mi * METERS_PER_MILE) : null,
+        elevation_gain_m: leg.elevation_ft != null ? Math.round(leg.elevation_ft / 3.28084) : null,
+        start_location: leg.start_location ?? profile.city ?? null,
+        source_url: leg.registration_url ?? leg.source_url ?? null,
+        priority: leg.option_kind === 'organized' ? 'B' : 'C',
+        status: 'planned',
+      });
+      eventId = ev.id;
+    }
+
+    // Update the matching plan day so the week plan reflects the picked ride
+    const plan = await ensurePlanForDateRange(store, profile, leg.plan_date);
+    const dayIdx = plan.days.findIndex((d) => d.local_date === leg.plan_date);
+    if (dayIdx >= 0) {
+      const estMin =
+        leg.distance_mi != null && leg.distance_mi > 0
+          ? Math.max(30, Math.round((leg.distance_mi / 15) * 60))
+          : plan.days[dayIdx].target_duration_min;
+      const updatedDays = [...plan.days];
+      updatedDays[dayIdx] = {
+        ...updatedDays[dayIdx],
+        workout_title: leg.title,
+        workout_type: leg.option_kind === 'organized' ? 'event' : updatedDays[dayIdx].workout_type === 'rest' ? 'long' : updatedDays[dayIdx].workout_type,
+        target_duration_min: estMin,
+        notes: leg.why_it_fits || updatedDays[dayIdx].notes,
+      };
+      const totalHrs = Math.round((updatedDays.reduce((s, d) => s + d.target_duration_min, 0) / 60) * 10) / 10;
+      updatedPlan = await store.saveTrainingPlan({
+        ...plan,
+        days: updatedDays,
+        target_hours: totalHrs,
+      });
+    }
+
+    const pick = await store.saveRideOptionPick({
+      plan_date: leg.plan_date,
+      option_kind: leg.option_kind,
+      ride_type: leg.ride_type ?? profile.ride_type ?? null,
+      title: leg.title,
+      organizer: leg.organizer ?? null,
+      source_url: leg.source_url ?? leg.route_url ?? null,
+      registration_url: leg.registration_url ?? null,
+      distance_mi: leg.distance_mi ?? null,
+      elevation_ft: leg.elevation_ft ?? null,
+      workout_intent: input.workout_intent ?? null,
+      why_it_fits: leg.why_it_fits ?? null,
+      plan_bundle_label: input.plan_bundle_label ?? null,
+      event_id: eventId,
+    });
+    savedPicks.push(pick);
+    nextMixPrefs = bumpMixPrefs(nextMixPrefs, leg.option_kind);
+
+    if (input.register_with_host && (leg.registration_url || leg.source_url)) {
+      nextActions.push({
+        type: 'register_for_event',
+        url: leg.registration_url ?? leg.source_url!,
+        event_title: leg.title,
+        event_date: leg.plan_date,
+      });
+    }
+    if (input.save_route_to_device && (leg.route_url || leg.source_url)) {
+      nextActions.push({
+        type: 'save_route_to_strava_or_garmin',
+        url: leg.route_url ?? leg.source_url!,
+        route_title: leg.title,
+        plan_date: leg.plan_date,
+      });
+    }
+  }
+
+  profile = await store.upsertProfile({ ride_mix_prefs: nextMixPrefs });
+  await store.recordAuditEvent({
+    event_type: 'ride_option_picked',
+    source: 'mcp',
+    actor: 'rider',
+    tool_name: 'pick_ride_option',
+    entity_type: 'ride_option_picks',
+    entity_id: savedPicks[0]?.id ?? store.userId,
+    detail: {
+      count: savedPicks.length,
+      bundle: input.plan_bundle_label ?? null,
+      mix_prefs: nextMixPrefs,
+    },
+  });
+
+  const label = input.plan_bundle_label || savedPicks.map((p) => p.title).join(' + ');
+  const summaryLines = [
+    `Added to your plan: ${label}.`,
+    ...savedPicks.map((p) => `• ${p.plan_date}: ${p.title} (${p.option_kind}${p.distance_mi != null ? `, ${p.distance_mi} mi` : ''})`),
+  ];
+
+  const out: ToolOutput = {
+    view: 'week-plan',
+    relaySummary: true,
+    cardSummary: `added ${label} to your plan`,
+    cardText: `Added ${label} to your plan.`,
+    text: summaryLines.join('\n'),
+    structuredContent: {
+      picked: savedPicks,
+      mix_preferences: computeMixWeights(nextMixPrefs, savedPicks),
+      plan: updatedPlan ?? (await ensurePlanForDateRange(store, profile, legsToCommit[0].plan_date)),
+      today,
+    },
+    next_actions: nextActions.length > 0 ? nextActions : undefined,
+  };
+  await store.saveIdempotent('pick_ride_option', input.client_id, out);
+  return out;
+}
+
+export async function runAddClub(
+  store: PedalCrewStore,
+  input: {
+    name?: string;
+    city?: string;
+    lat?: number;
+    lon?: number;
+    url?: string;
+    calendar_url?: string;
+    ride_types?: string[];
+    organizer_kind?: 'club' | 'organizer' | 'shop' | 'community';
+    is_member?: boolean;
+    source?: string;
+    notes?: string;
+    clubs?: Array<{
+      name: string;
+      city?: string;
+      lat?: number;
+      lon?: number;
+      url: string;
+      calendar_url?: string;
+      ride_types?: string[];
+      organizer_kind?: 'club' | 'organizer' | 'shop' | 'community';
+      notes?: string;
+    }>;
+  }
+): Promise<ToolOutput> {
+  const profile = await store.getProfile();
+  const defaultCity = input.city?.trim() || profile.city?.trim() || '';
+  const now = new Date().toISOString();
+
+  const batch =
+    Array.isArray(input.clubs) && input.clubs.length > 0
+      ? input.clubs
+      : input.name?.trim()
+        ? [
+            {
+              name: input.name.trim(),
+              city: defaultCity,
+              lat: input.lat,
+              lon: input.lon,
+              url: input.url?.trim() || '',
+              calendar_url: input.calendar_url?.trim(),
+              ride_types: input.ride_types,
+              organizer_kind: input.organizer_kind,
+              notes: input.notes,
+            },
+          ]
+        : [];
+
+  if (batch.length === 0) {
+    return {
+      text: 'Tell me the club name (and website if you have it) so I can save it.',
+      structuredContent: { saved_clubs: [], memberships: [] },
+    };
+  }
+
+  const validClubsToUpsert: Array<Omit<LocalClubRecord, 'id'>> = [];
+  for (const item of batch) {
+    const cName = item.name?.trim();
+    const cCity = (item.city?.trim() || defaultCity || 'unknown').trim();
+    const areaKey = normalizeCityKey(cCity);
+    const cUrl = item.url?.trim() || '';
+    const hasHttpUrl = /^https?:\/\//i.test(cUrl);
+    const fallbackType: SingleRideType[] =
+      profile.ride_type === 'gravel' || profile.ride_type === 'mtb' ? [profile.ride_type] : ['road'];
+    const rideTypes = normalizeSingleRideTypes(item.ride_types, fallbackType);
+
+    if (cName && hasHttpUrl && areaKey && areaKey !== 'unknown') {
+      validClubsToUpsert.push({
+        area_key: areaKey,
+        city: cCity,
+        lat: item.lat ?? null,
+        lon: item.lon ?? null,
+        name: cName,
+        url: cUrl,
+        calendar_url: item.calendar_url && /^https?:\/\//i.test(item.calendar_url) ? item.calendar_url.trim() : null,
+        ride_types: rideTypes,
+        organizer_kind: item.organizer_kind ?? 'club',
+        source: input.source ?? (input.is_member ? 'rider_added' : 'host_search'),
+        added_by_kind: input.is_member ? 'rider' : 'host_assistant',
+        last_verified_at: now,
+        notes: item.notes?.trim() ?? null,
+        dedupe_key: normalizeClubDedupeKey(areaKey, cName, cUrl),
+      });
+    }
+  }
+
+  const savedClubs = validClubsToUpsert.length > 0 ? await store.upsertLocalClubs(validClubsToUpsert) : [];
+  const savedMemberships = [];
+
+  if (input.is_member) {
+    for (const item of batch) {
+      const cName = item.name?.trim();
+      if (!cName) continue;
+      const matchedClub = savedClubs.find((c) => c.name.toLowerCase() === cName.toLowerCase());
+      const fallbackType: SingleRideType[] =
+        profile.ride_type === 'gravel' || profile.ride_type === 'mtb' ? [profile.ride_type] : ['road'];
+      const rideTypes = normalizeSingleRideTypes(item.ride_types, fallbackType);
+      const mem = await store.upsertClubMembership({
+        club_id: matchedClub?.id ?? null,
+        club_name: cName,
+        club_url: matchedClub?.url ?? (item.url && /^https?:\/\//i.test(item.url) ? item.url : null),
+        calendar_url: matchedClub?.calendar_url ?? (item.calendar_url && /^https?:\/\//i.test(item.calendar_url) ? item.calendar_url : null),
+        ride_types: rideTypes,
+        source: input.source ?? 'rider',
+      });
+      savedMemberships.push(mem);
+    }
+
+    // Keep rider_profiles.my_clubs in sync for convenience
+    const allMems = await store.listClubMemberships();
+    const clubNames = allMems.filter((m) => m.status === 'active').map((m) => m.club_name);
+    await store.upsertProfile({ my_clubs: clubNames });
+  }
+
+  await store.recordAuditEvent({
+    event_type: input.is_member ? 'rider_club_membership_saved' : 'local_clubs_verified',
+    source: 'mcp',
+    actor: input.is_member ? 'rider' : 'host_assistant',
+    tool_name: 'add_club',
+    entity_type: input.is_member ? 'rider_club_memberships' : 'local_clubs',
+    entity_id: store.userId,
+    detail: {
+      saved_club_count: savedClubs.length,
+      membership_count: savedMemberships.length,
+      city: defaultCity || null,
+    },
+  });
+
+  const names = (savedMemberships.length > 0 ? savedMemberships.map((m) => m.club_name) : savedClubs.map((c) => c.name)).join(', ');
+  const text = input.is_member
+    ? `Saved your club membership: ${names}. I’ll include their rides when suggesting options.`
+    : `Saved ${savedClubs.length} local ${savedClubs.length === 1 ? 'club' : 'clubs'} for ${defaultCity || 'your area'}: ${names}.`;
+
+  return {
+    text,
+    structuredContent: {
+      saved_clubs: savedClubs,
+      memberships: savedMemberships,
+      city: defaultCity || null,
+    },
+  };
+}
+
 export async function runGetTodayBrief(store: PedalCrewStore, input: { date?: string }): Promise<ToolOutput> {
   const [profile, activities, goals, events] = await Promise.all([
     store.getProfile(),
@@ -2062,6 +2886,7 @@ export async function runLogActivity(
   store: PedalCrewStore,
   input: Partial<SingleActivityInput> & {
     activities?: SingleActivityInput[];
+    strava_clubs?: Array<{ name: string; url?: string; ride_types?: string[] }>;
     client_id?: string;
   }
 ): Promise<ToolOutput> {
@@ -2069,6 +2894,32 @@ export async function runLogActivity(
   if (cached) return cached;
 
   const profile = await store.getProfile();
+  if (Array.isArray(input.strava_clubs) && input.strava_clubs.length > 0) {
+    for (const sc of input.strava_clubs) {
+      if (!sc?.name?.trim()) continue;
+      await store.upsertClubMembership({
+        club_name: sc.name.trim(),
+        club_url: sc.url?.trim() || null,
+        ride_types: normalizeSingleRideTypes(sc.ride_types, ['road']),
+        source: 'strava_club',
+      });
+    }
+  }
+  const syncInferredRideType = async () => {
+    if (profile.ride_type_source === 'rider') return;
+    const [acts, mems] = await Promise.all([
+      store.listActivities(80),
+      store.listClubMemberships(),
+    ]);
+    const inferred = inferRideTypeFromHistory(acts, mems, profile.gear);
+    if (inferred.ride_type && inferred.ride_type !== profile.ride_type) {
+      await store.upsertProfile({
+        ride_type: inferred.ride_type,
+        ride_type_source: inferred.source ?? 'inferred_history',
+        ride_type_inferred_from: inferred.inferred_from as unknown as Record<string, unknown>,
+      });
+    }
+  };
   const batch = Array.isArray(input.activities) && input.activities.length > 0 ? input.activities : null;
 
   const buildNormalized = (item: SingleActivityInput) => {
@@ -2306,9 +3157,12 @@ export async function runLogActivity(
         ...(postRideNote ? { post_ride_note: postRideNote } : {}),
       },
     };
+    await syncInferredRideType();
     await store.saveIdempotent('log_activity', input.client_id, out);
     return out;
   }
+
+  await syncInferredRideType();
 
   const headline =
     res.kind === 'updated'

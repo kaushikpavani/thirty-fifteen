@@ -78,6 +78,8 @@ describe('Backend Data Rights, Provenance & RLS Coverage Guard', () => {
       training_plans: [],
       plan_days: [],
       local_ride_results: [],
+      rider_club_memberships: [],
+      ride_option_picks: [],
       external_connections: [{ provider: 'intervals_icu', status: 'connected', encrypted_credentials: 'SECRET_SHOULD_BE_REDACTED' }],
       daily_loop_prefs: [],
       daily_loop_sends: [],

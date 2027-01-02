@@ -16,6 +16,10 @@ import {
   runExportMyData,
   runFindLocalRides,
   runShowLocalRides,
+  runGetRideOptions,
+  runShowRideOptions,
+  runPickRideOption,
+  runAddClub,
   runGetOnboarding,
   runGetPlan,
   runGetProgress,
@@ -600,6 +604,199 @@ export function registerPedalCrewMcpServer(server: McpServer, getStore: () => Pe
     },
     async (args) => formatToolResult(await runDeleteMyData(getStore(), args))
   );
+
+  // 16. get_ride_options
+  registerPedalCrewTool(
+    server,
+    'get_ride_options',
+    {
+      title: 'Get Ride Options',
+      description:
+        'Plan-linked ride options brief for upcoming workouts (weekend, week, or a specific date). Strictly filters by the rider’s bike/ride type (road/gravel/mtb/mixed, inferred from history/clubs or asked lazily via 1-tap card), returns target workouts, known local clubs (with 30-day staleness), rider club memberships, past routes, mix preferences, and instructions for the host to check calendars/routes and call show_ride_options. ' + CARD_TOOL_RULE,
+      inputSchema: {
+        scope: z.enum(['weekend', 'week', 'date']).optional().describe('Target window: weekend (upcoming Sat+Sun), week, or date'),
+        date: z.string().optional().describe('YYYY-MM-DD when scope is date'),
+        city: z.string().optional().describe('City or metro area if known from device/memory/conversation'),
+        lat: z.number().optional(),
+        lon: z.number().optional(),
+        location_source: z.enum(['rider', 'device', 'memory', 'ip_guess']).optional(),
+        save_as_home: z.boolean().optional(),
+        ride_type: z.enum(['road', 'gravel', 'mtb', 'mixed']).optional().describe('Explicit rider bike type (strictly filters all options)'),
+        count: z.number().int().min(1).max(6).optional().describe('Number of alternative plans/options requested (default 3)'),
+        include_plans: z.boolean().optional().describe('When true (default for weekend), ask host to build alternative full-weekend plans'),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    async (args) => formatToolResult(await runGetRideOptions(getStore(), args))
+  );
+
+  // 17. show_ride_options
+  registerPedalCrewTool(
+    server,
+    'show_ride_options',
+    {
+      title: 'Show Ride Options',
+      description:
+        'Validate, strictly filter by ride type, rank by workout fit and learned mix preference, attach history-aware why-it-fits lines, persist dated events, and render the Ride Options card (supporting 3 alternative weekend plans and/or per-workout options). ' + CARD_TOOL_RULE,
+      inputSchema: {
+        city: z.string().optional(),
+        scope: z.enum(['weekend', 'week', 'date']).optional(),
+        ride_type: z.enum(['road', 'gravel', 'mtb', 'mixed']).optional(),
+        window: z.string().optional(),
+        options: z
+          .array(
+            z.object({
+              title: z.string(),
+              option_kind: z.enum(['organized', 'club', 'solo']),
+              ride_type: z.string().optional(),
+              workout_date: z.string().optional(),
+              date: z.string().optional(),
+              start_time: z.string().optional(),
+              start_location: z.string().optional(),
+              organizer: z.string().optional(),
+              distance_mi: z.number().optional(),
+              elevation_ft: z.number().optional(),
+              pace: z.string().optional(),
+              level: z.string().optional(),
+              registration_required: z.boolean().optional(),
+              registration_url: z.string().optional(),
+              route_url: z.string().optional(),
+              source_url: z.string().optional(),
+              why_it_fits: z.string().optional(),
+              notes: z.string().optional(),
+            })
+          )
+          .optional(),
+        plans: z
+          .array(
+            z.object({
+              label: z.string(),
+              style: z.enum(['organized', 'club', 'solo', 'mixed']).optional(),
+              summary: z.string().optional(),
+              legs: z.array(
+                z.object({
+                  day_label: z.string().optional(),
+                  title: z.string(),
+                  option_kind: z.enum(['organized', 'club', 'solo']),
+                  ride_type: z.string().optional(),
+                  workout_date: z.string().optional(),
+                  date: z.string().optional(),
+                  start_time: z.string().optional(),
+                  start_location: z.string().optional(),
+                  organizer: z.string().optional(),
+                  distance_mi: z.number().optional(),
+                  elevation_ft: z.number().optional(),
+                  pace: z.string().optional(),
+                  level: z.string().optional(),
+                  registration_required: z.boolean().optional(),
+                  registration_url: z.string().optional(),
+                  route_url: z.string().optional(),
+                  source_url: z.string().optional(),
+                  why_it_fits: z.string().optional(),
+                  notes: z.string().optional(),
+                })
+              ),
+            })
+          )
+          .optional(),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    async (args) => formatToolResult(await runShowRideOptions(getStore(), args))
+  );
+
+  // 18. pick_ride_option
+  registerPedalCrewTool(
+    server,
+    'pick_ride_option',
+    {
+      title: 'Pick Ride Option',
+      description:
+        'Add a picked ride option or multi-day weekend plan to the rider’s training plan and events, record the pick to learn mix preferences (organized/club/solo), and optionally hand off registration or Strava/Garmin route saving to the host assistant. ' + CARD_TOOL_RULE,
+      inputSchema: {
+        plan_date: z.string().optional(),
+        option_kind: z.enum(['organized', 'club', 'solo']).optional(),
+        title: z.string().optional(),
+        organizer: z.string().optional(),
+        ride_type: z.enum(['road', 'gravel', 'mtb', 'mixed']).optional(),
+        source_url: z.string().optional(),
+        registration_url: z.string().optional(),
+        route_url: z.string().optional(),
+        distance_mi: z.number().optional(),
+        elevation_ft: z.number().optional(),
+        start_time: z.string().optional(),
+        start_location: z.string().optional(),
+        workout_intent: z.string().optional(),
+        why_it_fits: z.string().optional(),
+        plan_bundle_label: z.string().optional(),
+        legs: z
+          .array(
+            z.object({
+              plan_date: z.string(),
+              option_kind: z.enum(['organized', 'club', 'solo']),
+              title: z.string(),
+              organizer: z.string().optional(),
+              ride_type: z.enum(['road', 'gravel', 'mtb', 'mixed']).optional(),
+              source_url: z.string().optional(),
+              registration_url: z.string().optional(),
+              route_url: z.string().optional(),
+              distance_mi: z.number().optional(),
+              elevation_ft: z.number().optional(),
+              start_time: z.string().optional(),
+              start_location: z.string().optional(),
+              why_it_fits: z.string().optional(),
+            })
+          )
+          .optional(),
+        register_with_host: z.boolean().optional(),
+        save_route_to_device: z.boolean().optional(),
+        client_id: z.string().optional(),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    async (args) => formatToolResult(await runPickRideOption(getStore(), args))
+  );
+
+  // 19. add_club
+  registerPedalCrewTool(
+    server,
+    'add_club',
+    {
+      title: 'Add Local Club or Membership',
+      description:
+        'Save real public cycling clubs/organizers discovered for an area into Pedal Crew’s shared per-area club directory (with 30-day verification timestamp), and/or record a rider’s private club membership (e.g. "I ride with X", is_member: true). ' + CARD_TOOL_RULE,
+      inputSchema: {
+        name: z.string().optional(),
+        city: z.string().optional(),
+        lat: z.number().optional(),
+        lon: z.number().optional(),
+        url: z.string().optional(),
+        calendar_url: z.string().optional(),
+        ride_types: z.array(z.string()).optional(),
+        organizer_kind: z.enum(['club', 'organizer', 'shop', 'community']).optional(),
+        is_member: z.boolean().optional(),
+        source: z.string().optional(),
+        notes: z.string().optional(),
+        clubs: z
+          .array(
+            z.object({
+              name: z.string(),
+              city: z.string().optional(),
+              lat: z.number().optional(),
+              lon: z.number().optional(),
+              url: z.string(),
+              calendar_url: z.string().optional(),
+              ride_types: z.array(z.string()).optional(),
+              organizer_kind: z.enum(['club', 'organizer', 'shop', 'community']).optional(),
+              notes: z.string().optional(),
+            })
+          )
+          .optional(),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    async (args) => formatToolResult(await runAddClub(getStore(), args))
+  );
 }
 
 const PEDAL_CREW_INSTRUCTIONS = [
@@ -609,6 +806,7 @@ const PEDAL_CREW_INSTRUCTIONS = [
   'Push + Pull Daily Routine: Hosted chat apps can run scheduled/recurring tasks (Grok Bot routines, ChatGPT Tasks, Claude scheduled tasks). At the end of onboarding (when the "All set" card returns structuredContent.recommended_routine), ask the rider if they want you to set up that daily morning routine. With their OK, create the recurring task at recommended_routine.schedule using recommended_routine.prompt verbatim so each morning you pull yesterday’s rides (if they have Strava/Garmin/Intervals.icu logins in their chat app), log them via log_activity, call get_today_brief, and message them the brief. Pedal Crew also sends daily emails as an additional push channel.',
   'Ride Sources (Zero Passwords / Zero API Keys): Pedal Crew NEVER holds passwords or asks riders to paste API keys into a web page. Never tell a rider "Pedal Crew can’t connect to Strava or Garmin" as a dead end. If you (the hosted chat assistant) can browse with the rider’s own logins, offer to sign in to Strava, Garmin Connect, or Intervals.icu on their behalf (they approve sign-in in their chat app), read their recent rides, and bulk-import them into Pedal Crew via log_activity({ activities: [...] }) — duplicates are skipped automatically. Otherwise, the rider can log rides directly in chat.',
   'Local Rides (Location-First + Browser Calendar Search + Card): Do NOT ask where the rider lives during onboarding, and do NOT ask for their city when they ask for local rides if you already know roughly where they are (device location, memory, or conversation). Call find_local_rides directly with city (or lat/lon + city label) and location_source ("device" | "memory" | "ip_guess" | "rider"). Only omit city if you truly cannot determine their location (if find_local_rides returns needs_city, first check your own location tools/memory and retry; only stop to let the card prompt them if you genuinely cannot determine it). Once a home city is saved, Pedal Crew uses it silently; if the rider is traveling, pass their current city without save_as_home so home is not overwritten. After find_local_rides returns search guidance, open real local cycling club and bike shop ride calendar pages in your browser (not stale search snippets), filter strictly to dated rides in the returned window, discard past/undated pages, and ALWAYS call show_local_rides with the structured rides (or rides: [] if none) — NEVER list rides in chat text. When the rider taps Register me, open the ride URL in your browser and register them with their own account.',
+  'Ride Options (Plan-Matched Routes & Clubs, Push + Pull): When a rider asks for weekend plans, route ideas, or group rides (e.g. "suggest three plans for this weekend"), call get_ride_options first. Respect strict_ride_type strictly — road riders NEVER see gravel or MTB options. If known_clubs is empty or any club is stale (>30 days), search the web for real public clubs/organizers in that city and save them with add_club. If the rider says "I ride with X", call add_club({ name: "X", is_member: true }). Check club calendars + Strava route suggestions / Ride with GPS, then call show_ride_options with 3 alternative weekend plans (plans[]) and/or per-workout options[]. When they pick one, call pick_ride_option. For push, offer the Wednesday 18:00 Weekend Preview routine (with a quiet Friday 12:00 nudge only if nothing is picked yet).',
   'Ride Sync & Sensor Silence: When pulling rides from Strava or Garmin Connect, prefer downloading the original file (Strava: strava.com/activities/<id>/export_original or "..." → Export Original; Garmin Connect: Export File) and POSTing it to activity_upload_url from get_sync_status (or passing file_base64 to log_activity) so Pedal Crew saves the raw file and full per-second streams. Only if file export is unavailable, read BOTH Strava Overview and Analysis tabs and include avg/max HR, avg/weighted/max power, cadence, calories, elevation, and moving time — power and HR recorded by the rider’s devices are real data and must never be left out. Re-logging a ride quietly backfills missing fields. Only mention metrics that exist; never comment on missing sensors or say you checked for heart rate or power.',
   'MCP App Cards: When a tool returns a card, the card IS the answer. Never say "Here is what Pedal Crew sent back", never list days, numbers, or fields from the card in bullets, tables, or prose, and never add duplicate option chips or suggested follow-up replies (the card’s own buttons are the single place for choices). Reply with at most one short sentence that adds something new, such as a brief coaching tip. This no-repeat rule applies only when the card is actually displayed: in scheduled or background runs (daily routines, email/SMS pushes) or hosts that show no card, read tools (get_today_brief, get_plan, get_progress, query_data) include a compact summary in the result text and key facts in structuredContent, and you must relay that summary to the rider in plain text instead of saying Pedal Crew returned no details.',
 ].join(' ');

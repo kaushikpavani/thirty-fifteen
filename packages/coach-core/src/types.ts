@@ -24,6 +24,15 @@ export type LoadMethod = 'tss' | 'hrtss' | 'trimp' | 'srpe' | 'none';
 export type WorkoutType = 'rest' | 'easy' | 'moderate' | 'hard' | 'long' | 'event' | 'strength';
 export type FuelDayType = 'easy' | 'moderate' | 'hard' | 'long' | 'race';
 export type EventPriority = 'A' | 'B' | 'C';
+export type RideType = 'road' | 'gravel' | 'mtb' | 'mixed';
+export type RideTypeSource = 'rider' | 'inferred_history' | 'inferred_clubs';
+export type RideOptionKind = 'organized' | 'club' | 'solo';
+
+export interface RideMixPrefs {
+  organized?: number;
+  club?: number;
+  solo?: number;
+}
 
 export interface RiderProfile {
   user_id: string;
@@ -45,6 +54,10 @@ export interface RiderProfile {
   weekly_hours_target?: number | null;
   availability?: Record<string, unknown>;
   gear?: Record<string, unknown>;
+  ride_type?: RideType | null;
+  ride_type_source?: RideTypeSource | null;
+  ride_type_inferred_from?: Record<string, unknown>;
+  ride_mix_prefs?: RideMixPrefs;
   my_clubs?: string[];
   verified_email_aliases?: string[];
   onboarding_completed_at?: string | null;
@@ -237,4 +250,5 @@ export type NextAction =
       url: string;
       label: string;
     }
+  | { type: 'save_route_to_strava_or_garmin'; url: string; route_title: string; plan_date?: string }
   | { type: 'chat_app_pull_rides'; provider: string; target_tool: 'log_activity'; batch_supported: boolean; deduped: boolean; label: string };

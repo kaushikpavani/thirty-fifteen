@@ -13,6 +13,12 @@ import type {
   TrainingPlan,
 } from '@pedalcrew/coach-core';
 import type { ExportBundleInput } from '../dataRights/exportZip';
+import type {
+  LocalClubRecord,
+  RideOptionPickRecord,
+  RiderClubMembershipRecord,
+  SingleRideType,
+} from './rideOptions';
 import { ACTIVITY_FILES_BUCKET } from '../dataRights/deleteAccount';
 import { revokeIntervalsConnection } from '../ingest/intervalsOAuth';
 
@@ -95,6 +101,20 @@ export interface PedalCrewStore {
   cancelEvent(eventId: string): Promise<EventRecord | null>;
   saveLocalRideResults(rides: Array<Omit<LocalRideResultRecord, 'id' | 'user_id' | 'created_at' | 'updated_at'>>): Promise<LocalRideResultRecord[]>;
   listLocalRideResults(city?: string): Promise<LocalRideResultRecord[]>;
+  listLocalClubs(areaKey: string): Promise<LocalClubRecord[]>;
+  upsertLocalClubs(clubs: Array<Omit<LocalClubRecord, 'id'>>): Promise<LocalClubRecord[]>;
+  listClubMemberships(): Promise<RiderClubMembershipRecord[]>;
+  upsertClubMembership(input: {
+    club_id?: string | null;
+    club_name: string;
+    club_url?: string | null;
+    calendar_url?: string | null;
+    ride_types?: SingleRideType[];
+    source?: string;
+    status?: 'active' | 'muted';
+  }): Promise<RiderClubMembershipRecord>;
+  listRideOptionPicks(opts?: { fromDate?: string; limit?: number }): Promise<RideOptionPickRecord[]>;
+  saveRideOptionPick(input: Omit<RideOptionPickRecord, 'id' | 'user_id' | 'picked_at'>): Promise<RideOptionPickRecord>;
   getTrainingPlan(weekStart: string): Promise<TrainingPlan | null>;
   saveTrainingPlan(plan: TrainingPlan): Promise<TrainingPlan>;
   getPrefs(): Promise<DailyLoopPrefs>;
@@ -135,6 +155,10 @@ const DEFAULT_PROFILE = (userId: string, email: string | null, displayName: stri
   sex: null,
   availability: {},
   gear: {},
+  ride_type: null,
+  ride_type_source: null,
+  ride_type_inferred_from: {},
+  ride_mix_prefs: {},
   my_clubs: [],
   verified_email_aliases: [],
 });
@@ -626,6 +650,133 @@ export function createSupabaseStore(
       }
       return { firstConnect: false };
     },
+    async listLocalClubs(areaKey) {
+      const db = serviceClientFactory ? serviceClientFactory() : supabase;
+      const { data } = await db
+        .from('local_clubs')
+        .select('*')
+        .eq('area_key', areaKey)
+        .order('last_verified_at', { ascending: false })
+        .limit(50);
+      return (data ?? []) as LocalClubRecord[];
+    },
+    async upsertLocalClubs(clubs) {
+      if (clubs.length === 0) return [];
+      const db = serviceClientFactory ? serviceClientFactory() : supabase;
+      const now = new Date().toISOString();
+      const rows = clubs.map((c) => ({
+        area_key: c.area_key,
+        city: c.city,
+        lat: c.lat ?? null,
+        lon: c.lon ?? null,
+        name: c.name,
+        url: c.url,
+        calendar_url: c.calendar_url ?? null,
+        ride_types: c.ride_types,
+        organizer_kind: c.organizer_kind,
+        source: c.source,
+        added_by_kind: c.added_by_kind,
+        last_verified_at: c.last_verified_at || now,
+        notes: c.notes ?? null,
+        dedupe_key: c.dedupe_key,
+        updated_at: now,
+      }));
+      const { data, error } = await db
+        .from('local_clubs')
+        .upsert(rows, { onConflict: 'dedupe_key' })
+        .select();
+      if (error) {
+        console.error('[pedal-crew] local_clubs upsert failed:', error.message);
+        return [];
+      }
+      return (data ?? []) as LocalClubRecord[];
+    },
+    async listClubMemberships() {
+      const { data } = await supabase
+        .from('rider_club_memberships')
+        .select('*')
+        .eq('user_id', userId)
+        .order('created_at', { ascending: false })
+        .limit(50);
+      return (data ?? []) as RiderClubMembershipRecord[];
+    },
+    async upsertClubMembership(input) {
+      const now = new Date().toISOString();
+      const cleanName = input.club_name.trim();
+      const existing = await this.listClubMemberships();
+      const found = existing.find((m) => m.club_name.toLowerCase() === cleanName.toLowerCase());
+      if (found) {
+        const { data, error } = await supabase
+          .from('rider_club_memberships')
+          .update({
+            club_id: input.club_id ?? found.club_id ?? null,
+            club_url: input.club_url ?? found.club_url ?? null,
+            calendar_url: input.calendar_url ?? found.calendar_url ?? null,
+            ride_types: input.ride_types && input.ride_types.length > 0 ? input.ride_types : found.ride_types,
+            source: input.source ?? found.source,
+            status: input.status ?? 'active',
+            updated_at: now,
+          })
+          .eq('id', found.id)
+          .eq('user_id', userId)
+          .select()
+          .single();
+        if (error) throw new Error(`rider_club_memberships update failed: ${error.message}`);
+        return data as RiderClubMembershipRecord;
+      }
+      const { data, error } = await supabase
+        .from('rider_club_memberships')
+        .insert({
+          user_id: userId,
+          club_id: input.club_id ?? null,
+          club_name: cleanName,
+          club_url: input.club_url ?? null,
+          calendar_url: input.calendar_url ?? null,
+          ride_types: input.ride_types ?? [],
+          source: input.source ?? 'rider',
+          status: input.status ?? 'active',
+          updated_at: now,
+        })
+        .select()
+        .single();
+      if (error) throw new Error(`rider_club_memberships insert failed: ${error.message}`);
+      return data as RiderClubMembershipRecord;
+    },
+    async listRideOptionPicks(opts) {
+      let q = supabase
+        .from('ride_option_picks')
+        .select('*')
+        .eq('user_id', userId)
+        .order('plan_date', { ascending: false })
+        .limit(opts?.limit ?? 100);
+      if (opts?.fromDate) q = q.gte('plan_date', opts.fromDate);
+      const { data } = await q;
+      return (data ?? []) as RideOptionPickRecord[];
+    },
+    async saveRideOptionPick(input) {
+      const { data, error } = await supabase
+        .from('ride_option_picks')
+        .insert({
+          user_id: userId,
+          plan_date: input.plan_date,
+          option_kind: input.option_kind,
+          ride_type: input.ride_type ?? null,
+          title: input.title,
+          organizer: input.organizer ?? null,
+          source_url: input.source_url ?? null,
+          registration_url: input.registration_url ?? null,
+          distance_mi: input.distance_mi ?? null,
+          elevation_ft: input.elevation_ft ?? null,
+          workout_intent: input.workout_intent ?? null,
+          why_it_fits: input.why_it_fits ?? null,
+          plan_bundle_label: input.plan_bundle_label ?? null,
+          event_id: input.event_id ?? null,
+        })
+        .select()
+        .single();
+      if (error) throw new Error(`ride_option_picks insert failed: ${error.message}`);
+      return data as RideOptionPickRecord;
+    },
     async exportAllUserData() {
       // Use service client (strictly scoped to userId) when available so 30/15 tables
       // with restricted rider SELECT policies (app_events, app_feedback) are included.
@@ -652,6 +803,8 @@ export function createSupabaseStore(
         plan_days,
         external_connections,
         local_ride_results,
+        rider_club_memberships,
+        ride_option_picks,
         daily_loop_prefs,
         daily_loop_sends,
         mcp_write_idempotency,
@@ -677,6 +830,8 @@ export function createSupabaseStore(
         fetchTable('plan_days'),
         fetchTable('external_connections'),
         fetchTable('local_ride_results'),
+        fetchTable('rider_club_memberships'),
+        fetchTable('ride_option_picks'),
         fetchTable('daily_loop_prefs'),
         fetchTable('daily_loop_sends'),
         fetchTable('mcp_write_idempotency'),
@@ -705,6 +860,8 @@ export function createSupabaseStore(
         plan_days,
         external_connections,
         local_ride_results,
+        rider_club_memberships,
+        ride_option_picks,
         daily_loop_prefs,
         daily_loop_sends,
         mcp_write_idempotency,
@@ -738,9 +895,10 @@ export function createSupabaseStore(
 export function createMemoryStore(
   userId = '00000000-0000-4000-8000-000000000001',
   userEmail = 'rider@example.com',
-  userDisplayName: string | null = null
+  userDisplayName: string | null = null,
+  seed?: { profile?: Partial<RiderProfile>; localClubs?: LocalClubRecord[] }
 ): PedalCrewStore {
-  let profile = DEFAULT_PROFILE(userId, userEmail, userDisplayName);
+  let profile: RiderProfile = { ...DEFAULT_PROFILE(userId, userEmail, userDisplayName), ...(seed?.profile ?? {}), user_id: userId };
   let prefs = DEFAULT_PREFS(userId);
   const activities: ActivityRecord[] = [];
   const powerCurve: PowerCurvePoint[] = [];
@@ -748,6 +906,9 @@ export function createMemoryStore(
   const goals: GoalRecord[] = [];
   const events: EventRecord[] = [];
   const localRideResults: LocalRideResultRecord[] = [];
+  const localClubs: LocalClubRecord[] = seed?.localClubs ?? [];
+  const clubMemberships: RiderClubMembershipRecord[] = [];
+  const rideOptionPicks: RideOptionPickRecord[] = [];
   const plans = new Map<string, TrainingPlan>();
   const connections = new Map<string, ExternalConnectionRow>();
   const activityStreams = new Map<string, Record<string, unknown>>();
@@ -939,6 +1100,72 @@ export function createMemoryStore(
       }
       return { firstConnect: false };
     },
+    async listLocalClubs(areaKey) {
+      return localClubs.filter((c) => c.area_key === areaKey);
+    },
+    async upsertLocalClubs(clubs) {
+      const saved: LocalClubRecord[] = [];
+      for (const c of clubs) {
+        const idx = localClubs.findIndex((x) => x.dedupe_key === c.dedupe_key);
+        if (idx >= 0) {
+          localClubs[idx] = { ...localClubs[idx], ...c, id: localClubs[idx].id };
+          saved.push(localClubs[idx]);
+        } else {
+          const rec: LocalClubRecord = { ...c, id: nextId('club') };
+          localClubs.push(rec);
+          saved.push(rec);
+        }
+      }
+      return saved;
+    },
+    async listClubMemberships() {
+      return [...clubMemberships];
+    },
+    async upsertClubMembership(input) {
+      const cleanName = input.club_name.trim();
+      const idx = clubMemberships.findIndex((m) => m.club_name.toLowerCase() === cleanName.toLowerCase());
+      if (idx >= 0) {
+        clubMemberships[idx] = {
+          ...clubMemberships[idx],
+          club_id: input.club_id ?? clubMemberships[idx].club_id ?? null,
+          club_url: input.club_url ?? clubMemberships[idx].club_url ?? null,
+          calendar_url: input.calendar_url ?? clubMemberships[idx].calendar_url ?? null,
+          ride_types: input.ride_types && input.ride_types.length > 0 ? input.ride_types : clubMemberships[idx].ride_types,
+          source: input.source ?? clubMemberships[idx].source,
+          status: input.status ?? 'active',
+        };
+        return clubMemberships[idx];
+      }
+      const rec: RiderClubMembershipRecord = {
+        id: nextId('mem'),
+        user_id: userId,
+        club_id: input.club_id ?? null,
+        club_name: cleanName,
+        club_url: input.club_url ?? null,
+        calendar_url: input.calendar_url ?? null,
+        ride_types: input.ride_types ?? [],
+        source: input.source ?? 'rider',
+        status: input.status ?? 'active',
+        created_at: new Date().toISOString(),
+      };
+      clubMemberships.unshift(rec);
+      return rec;
+    },
+    async listRideOptionPicks(opts) {
+      let rows = [...rideOptionPicks].sort((a, b) => b.plan_date.localeCompare(a.plan_date));
+      if (opts?.fromDate) rows = rows.filter((r) => r.plan_date >= opts.fromDate!);
+      return rows.slice(0, opts?.limit ?? 100);
+    },
+    async saveRideOptionPick(input) {
+      const rec: RideOptionPickRecord = {
+        ...input,
+        id: nextId('pick'),
+        user_id: userId,
+        picked_at: new Date().toISOString(),
+      };
+      rideOptionPicks.unshift(rec);
+      return rec;
+    },
     async exportAllUserData() {
       const planRows = Array.from(plans.values()).map((p) => ({
         week_start: p.week_start,
@@ -967,6 +1194,8 @@ export function createMemoryStore(
         plan_days: planDayRows as unknown as Record<string, unknown>[],
         external_connections: Array.from(connections.values()) as unknown as Record<string, unknown>[],
         local_ride_results: localRideResults as unknown as Record<string, unknown>[],
+        rider_club_memberships: clubMemberships as unknown as Record<string, unknown>[],
+        ride_option_picks: rideOptionPicks as unknown as Record<string, unknown>[],
         daily_loop_prefs: [{ ...prefs } as unknown as Record<string, unknown>],
         daily_loop_sends: [],
         mcp_write_idempotency: Array.from(idempotency.entries()).map(([k, v]) => ({ key: k, response_json: v })),
@@ -986,6 +1215,8 @@ export function createMemoryStore(
       goals.length = 0;
       events.length = 0;
       localRideResults.length = 0;
+      clubMemberships.length = 0;
+      rideOptionPicks.length = 0;
       plans.clear();
       auditEvents.length = 0;
       return {

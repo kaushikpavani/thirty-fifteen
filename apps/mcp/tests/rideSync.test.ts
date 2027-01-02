@@ -61,7 +61,7 @@ describe('Automatic ride sync, file ingest, silent backfill & Intervals.icu OAut
     expect(typeof sc1.check_to_date).toBe('string');
     expect(String(sc1.activity_upload_url)).toContain('/api/activities/upload?token=');
     const routines = sc1.recommended_routines as Array<{ id: string; prompt: string }>;
-    expect(routines.map((r) => r.id)).toEqual(['morning_brief', 'evening_ride_check']);
+    expect(routines.map((r) => r.id)).toEqual(['morning_brief', 'evening_ride_check', 'weekend_preview']);
     expect(routines[1].prompt).toContain('export_original');
     expect(routines[1].prompt).toContain('skip quietly');
     expect(routines[1].prompt).toContain('Only mention metrics that exist');

@@ -212,6 +212,7 @@ export async function runHourlyDailyLoop(supabase: SupabaseClient, now = new Dat
         `Trend chart: ${chartUrl}`,
         `Interactive insights: ${appBaseUrl()}/insights`,
         digest.length > 0 ? '\nWeekly Cycling Digest:\n' + digest.map((d) => `• ${d.title}: ${d.summary}`).join('\n') : '',
+        '\nWeekend ride options: ask Pedal Crew in chat to "suggest three plans for this weekend" anytime, or turn on the Wednesday evening Weekend Preview routine.',
         '\nReply directly to log a ride, update your weight, or adjust next week.',
       ]
         .filter(Boolean)
@@ -223,7 +224,7 @@ export async function runHourlyDailyLoop(supabase: SupabaseClient, now = new Dat
         to: rider.email,
         subject: `[${BRAND.name}] Your Weekly Cycling Insights (${clock.isoDate})`,
         text,
-        html: `<p><strong>Week in review:</strong> ${weekActs.length} rides · ${formatDurationHuman(totalSec)} · ${formatDistance(totalDist, rider.unit_system)}</p><p><img src="${chartUrl}" alt="Weekly Ride Duration" width="600" style="max-width:100%;border-radius:10px" /></p><p><a href="${appBaseUrl()}/insights">Open interactive insights →</a></p><p style="color:#64748b;font-size:13px">Reply directly to this email to log a ride or adjust next week.</p>`,
+        html: `<p><strong>Week in review:</strong> ${weekActs.length} rides · ${formatDurationHuman(totalSec)} · ${formatDistance(totalDist, rider.unit_system)}</p><p><img src="${chartUrl}" alt="Weekly Ride Duration" width="600" style="max-width:100%;border-radius:10px" /></p><p><a href="${appBaseUrl()}/insights">Open interactive insights →</a></p><p style="color:#334155;font-size:14px"><strong>Weekend ride options:</strong> ask Pedal Crew in chat to &ldquo;suggest three plans for this weekend&rdquo; anytime, or turn on the Wednesday evening Weekend Preview routine.</p><p style="color:#64748b;font-size:13px">Reply directly to this email to log a ride or adjust next week.</p>`,
         kind: 'weekly_insight',
         idempotencyKey: `weekly/${rider.user_id}/${clock.isoDate}`,
       });

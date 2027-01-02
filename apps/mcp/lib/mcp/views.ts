@@ -15,6 +15,7 @@ export const MCP_VIEW_SLUGS = [
   'sources-status',
   'preferences-saved',
   'local-rides',
+  'ride-options',
   'export-ready',
   'delete-warning',
   'deleted',
@@ -108,6 +109,12 @@ export const MCP_APP_VIEWS: Record<McpViewSlug, McpViewDefinition> = {
     title: 'Local Group Rides',
     description: 'City context and upcoming local rides near you.',
   },
+  'ride-options': {
+    slug: 'ride-options',
+    uri: `${BRAND.uiScheme}/ride-options`,
+    title: 'Ride Options',
+    description: 'Plan-matched organized rides, club group rides, and solo routes strictly filtered to your bike type.',
+  },
   'export-ready': {
     slug: 'export-ready',
     uri: `${BRAND.uiScheme}/export-ready`,
@@ -146,6 +153,10 @@ export const MCP_TOOL_VIEWS = {
   get_onboarding: MCP_APP_VIEWS.welcome.uri,
   find_local_rides: MCP_APP_VIEWS['local-rides'].uri,
   show_local_rides: MCP_APP_VIEWS['local-rides'].uri,
+  get_ride_options: MCP_APP_VIEWS['ride-options'].uri,
+  show_ride_options: MCP_APP_VIEWS['ride-options'].uri,
+  pick_ride_option: MCP_APP_VIEWS['week-plan'].uri,
+  add_club: MCP_APP_VIEWS['ride-options'].uri,
   get_today_brief: MCP_APP_VIEWS['today-brief'].uri,
   get_progress: MCP_APP_VIEWS['goal-dashboard'].uri,
   query_data: MCP_APP_VIEWS['metric-trends'].uri,
@@ -2505,6 +2516,325 @@ const CLIENT_SCRIPT = `
     ]);
   }
 
+
+  function renderRideOptions(p) {
+    const state = p.state || 'search_brief';
+    const rideTypeLabel = (rt) => {
+      if (rt === 'road') return 'Road only';
+      if (rt === 'gravel') return 'Gravel only';
+      if (rt === 'mtb') return 'Mountain only';
+      return 'Mixed bikes';
+    };
+    const kindLabel = (k) => (k === 'organized' ? 'Organized' : k === 'club' ? 'Club' : 'Solo');
+    const previewRoutine = p.recommended_preview_routine || {};
+
+    const makePreviewBtn = (label) => {
+      const btn = h('button', { class: 'btn', type: 'button' }, label || 'Turn on Wed preview');
+      btn.addEventListener('click', () => {
+        const msg = previewRoutine.prompt
+          ? 'Please create a weekly recurring routine (' + (previewRoutine.schedule || 'Every Wednesday at 18:00') + ') with this exact prompt: ' + previewRoutine.prompt
+          : 'Please set up a Wednesday 6 PM routine to preview weekend ride options in Pedal Crew (plus a quiet Friday noon nudge only if nothing is picked).';
+        sendUserMessage(msg, btn);
+      });
+      return btn;
+    };
+
+    // 1. Lazy 1-tap ride type picker
+    if (state === 'needs_ride_type' || p.needs_ride_type) {
+      setPill('Bike type', 'accent');
+      const choices = [
+        { id: 'road', title: 'Road', sub: 'Paved roads & trails' },
+        { id: 'gravel', title: 'Gravel', sub: 'Unpaved & mixed' },
+        { id: 'mtb', title: 'Mountain', sub: 'Singletrack & trails' },
+        { id: 'mixed', title: 'Mix', sub: 'More than one bike' },
+      ];
+      return h('div', { class: 'stack' }, [
+        h('div', null, [
+          h('p', { class: 'kicker' }, 'Ride options'),
+          h('h1', null, 'What do you ride?'),
+          h('p', { class: 'lead' }, p.why || 'We filter every club, organized ride, and solo route strictly to your bike type.'),
+        ]),
+        h('div', { class: 'type-grid' }, choices.map((c) => {
+          const btn = h('button', { class: 'btn', type: 'button', style: 'display:flex;flex-direction:column;align-items:flex-start;padding:12px;gap:2px;text-align:left;' }, [
+            h('span', { style: 'font-weight:700;font-size:14px;' }, c.title),
+            h('span', { style: 'font-size:11px;opacity:0.75;' }, c.sub),
+          ]);
+          btn.addEventListener('click', () => {
+            btn.disabled = true;
+            callServerTool(
+              'get_ride_options',
+              {
+                ride_type: c.id,
+                scope: p.scope || 'weekend',
+                ...(p.date ? { date: p.date } : {}),
+                ...(p.city ? { city: p.city } : {}),
+                include_plans: p.include_plans !== false,
+              },
+              'Pedal Crew: I ride ' + c.title.toLowerCase() + ' — show my ride options'
+            );
+          });
+          return btn;
+        })),
+      ]);
+    }
+
+    // 2. Lazy city picker
+    if (state === 'needs_city' || p.needs_city) {
+      setPill(rideTypeLabel(p.strict_ride_type), 'accent');
+      const input = h('input', {
+        class: 'text-input',
+        type: 'text',
+        placeholder: p.suggested_city ? 'e.g. ' + p.suggested_city : 'City, State (e.g. Redmond, WA)',
+        value: '',
+      });
+      const goBtn = h('button', { class: 'btn primary', type: 'button' }, 'Find ride options');
+      const submit = () => {
+        const val = (input.value || '').trim();
+        if (!val) { input.focus(); return; }
+        goBtn.disabled = true;
+        goBtn.textContent = 'Checking…';
+        callServerTool(
+          'get_ride_options',
+          {
+            city: val,
+            location_source: 'rider',
+            save_as_home: true,
+            scope: p.scope || 'weekend',
+            ride_type: p.strict_ride_type || undefined,
+          },
+          'Pedal Crew: my home city is ' + val + ' — find ride options near me'
+        );
+      };
+      goBtn.addEventListener('click', submit);
+      input.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') submit(); });
+      return h('div', { class: 'stack' }, [
+        h('div', null, [
+          h('p', { class: 'kicker' }, 'Ride options'),
+          h('h1', null, 'Where do you ride?'),
+          h('p', { class: 'lead' }, p.why || 'Your city lets your assistant check local clubs, organized rides, and popular routes near you.'),
+        ]),
+        h('div', { class: 'row', style: 'gap:8px;' }, [input, goBtn]),
+      ]);
+    }
+
+    // 3. Search brief state
+    if (state === 'search_brief') {
+      setPill(rideTypeLabel(p.strict_ride_type), 'accent');
+      const workouts = Array.isArray(p.target_workouts) ? p.target_workouts : [];
+      const clubs = Array.isArray(p.known_clubs) ? p.known_clubs : [];
+      return h('div', { class: 'stack' }, [
+        h('div', null, [
+          h('p', { class: 'kicker' }, 'Ride options · ' + (p.city || 'Local')),
+          h('h1', null, 'Checking clubs & routes…'),
+          h('p', { class: 'lead' }, 'Matching ' + (workouts.length || 1) + ' upcoming workout' + (workouts.length === 1 ? '' : 's') + ' strictly to ' + (p.strict_ride_type || 'your') + ' rides.'),
+        ]),
+        workouts.length > 0
+          ? h('div', { class: 'stack', style: 'gap:6px;' }, workouts.map((w) =>
+              h('div', { class: 'plan-card', style: 'padding:9px 12px;gap:2px;' }, [
+                h('div', { class: 'plan-leg-top' }, [
+                  h('span', { class: 'plan-leg-title' }, w.local_date + ' · ' + w.title),
+                  h('span', { class: 'plan-leg-meta' }, w.duration_min + ' min'),
+                ]),
+              ])
+            ))
+          : null,
+        clubs.length > 0
+          ? h('div', { class: 'meta-row' }, clubs.slice(0, 6).map((c) =>
+              h('span', { class: 'kind-badge club' }, c.name + (c.stale ? ' (refresh)' : ''))
+            ))
+          : h('p', { class: 'why-line' }, 'Discovering public clubs and calendars near ' + (p.city || 'you') + ' for the first time.'),
+      ]);
+    }
+
+    // 4. Weekend Plans and/or Options Results
+    const plans = Array.isArray(p.plans) ? p.plans : [];
+    const options = Array.isArray(p.options) ? p.options : [];
+
+    if (plans.length > 0 || options.length > 0) {
+      setPill(rideTypeLabel(p.strict_ride_type), 'good');
+      const nodes = [
+        h('div', null, [
+          h('p', { class: 'kicker' }, (p.city || 'Local') + ' · ' + rideTypeLabel(p.strict_ride_type)),
+          h('h1', null, plans.length > 0 ? plans.length + ' weekend plans' : options.length + ' ride ' + (options.length === 1 ? 'option' : 'options')),
+          h('p', { class: 'lead' }, plans.length > 0
+            ? 'Matched to your weekend workouts. Pick one to add it to your plan.'
+            : 'Matched to your upcoming workouts and riding history.'),
+        ]),
+      ];
+
+      if (plans.length > 0) {
+        nodes.push(
+          h('div', { class: 'stack', style: 'gap:10px;' }, plans.map((pl) => {
+            const pickPlanBtn = h('button', { class: 'btn primary', type: 'button' }, 'Pick this plan');
+            pickPlanBtn.addEventListener('click', () => {
+              pickPlanBtn.disabled = true;
+              pickPlanBtn.textContent = 'Adding…';
+              const legsPayload = (pl.legs || []).map((l) => ({
+                plan_date: l.workout_date || l.date || p.today,
+                option_kind: l.option_kind,
+                title: l.title,
+                organizer: l.organizer || undefined,
+                ride_type: l.ride_type || p.strict_ride_type || undefined,
+                source_url: l.source_url || undefined,
+                registration_url: l.registration_url || undefined,
+                route_url: l.route_url || undefined,
+                distance_mi: l.distance_mi != null ? l.distance_mi : undefined,
+                elevation_ft: l.elevation_ft != null ? l.elevation_ft : undefined,
+                start_time: l.start_time || undefined,
+                start_location: l.start_location || undefined,
+                why_it_fits: l.why_it_fits || undefined,
+              }));
+              callServerTool(
+                'pick_ride_option',
+                { plan_bundle_label: pl.label, legs: legsPayload },
+                'Pedal Crew: pick the "' + pl.label + '" weekend plan and add it to my training plan',
+                {
+                  onFallback: () => {
+                    pickPlanBtn.disabled = false;
+                    pickPlanBtn.textContent = 'Picked ✓';
+                  },
+                }
+              );
+            });
+
+            const regLeg = (pl.legs || []).find((l) => l.registration_url || l.registration_required);
+            const regBtn = regLeg && (regLeg.registration_url || regLeg.source_url)
+              ? h('button', { class: 'btn', type: 'button' }, 'Register me')
+              : null;
+            if (regBtn && regLeg) {
+              regBtn.addEventListener('click', () => {
+                sendUserMessage(
+                  'Please open ' + (regLeg.registration_url || regLeg.source_url) + ' and register me for "' + regLeg.title + '" on ' + (regLeg.date || regLeg.workout_date || 'this weekend') + '.',
+                  regBtn
+                );
+              });
+            }
+
+            return h('div', { class: 'plan-card' }, [
+              h('div', { class: 'plan-head' }, [
+                h('h2', { class: 'plan-title' }, pl.label),
+                h('span', { class: 'kind-badge ' + (pl.style || 'solo') }, kindLabel(pl.style || 'solo')),
+              ]),
+              ...(pl.legs || []).map((l) => {
+                const stats = [
+                  l.distance_mi != null ? l.distance_mi + ' mi' : null,
+                  l.elevation_ft != null ? '+' + l.elevation_ft.toLocaleString() + ' ft' : null,
+                  l.start_time || null,
+                ].filter(Boolean).join(' · ');
+                return h('div', { class: 'plan-leg' }, [
+                  h('div', { class: 'plan-leg-top' }, [
+                    h('div', null, [
+                      h('span', { class: 'plan-leg-day' }, l.day_label || 'Ride'),
+                      h('span', { class: 'plan-leg-title' }, l.title),
+                    ]),
+                    h('span', { class: 'kind-badge ' + l.option_kind }, kindLabel(l.option_kind)),
+                  ]),
+                  stats ? h('div', { class: 'plan-leg-meta' }, stats + (l.organizer ? ' · ' + l.organizer : '')) : null,
+                  l.why_it_fits ? h('div', { class: 'why-line' }, l.why_it_fits) : null,
+                ]);
+              }),
+              h('div', { class: 'ride-actions' }, [pickPlanBtn, regBtn]),
+            ]);
+          }))
+        );
+      }
+
+      if (options.length > 0) {
+        nodes.push(
+          h('div', { class: 'stack', style: 'gap:8px;' }, options.map((o) => {
+            const pickBtn = h('button', { class: 'btn primary', type: 'button' }, 'Pick for plan');
+            pickBtn.addEventListener('click', () => {
+              pickBtn.disabled = true;
+              pickBtn.textContent = 'Adding…';
+              callServerTool(
+                'pick_ride_option',
+                {
+                  plan_date: o.workout_date || o.date || p.today,
+                  option_kind: o.option_kind,
+                  title: o.title,
+                  organizer: o.organizer || undefined,
+                  ride_type: o.ride_type || p.strict_ride_type || undefined,
+                  source_url: o.source_url || undefined,
+                  registration_url: o.registration_url || undefined,
+                  route_url: o.route_url || undefined,
+                  distance_mi: o.distance_mi != null ? o.distance_mi : undefined,
+                  elevation_ft: o.elevation_ft != null ? o.elevation_ft : undefined,
+                  start_time: o.start_time || undefined,
+                  start_location: o.start_location || undefined,
+                  why_it_fits: o.why_it_fits || undefined,
+                },
+                'Pedal Crew: add "' + o.title + '" to my plan on ' + (o.workout_date || o.date || 'this weekend'),
+                {
+                  onFallback: () => {
+                    pickBtn.disabled = false;
+                    pickBtn.textContent = 'Added ✓';
+                  },
+                }
+              );
+            });
+
+            let secondBtn = null;
+            if (o.registration_url || (o.option_kind === 'organized' && o.source_url)) {
+              secondBtn = h('button', { class: 'btn', type: 'button' }, 'Register me');
+              secondBtn.addEventListener('click', () => {
+                sendUserMessage(
+                  'Please open ' + (o.registration_url || o.source_url) + ' and register me for "' + o.title + '".',
+                  secondBtn
+                );
+              });
+            } else if (o.option_kind === 'solo' && (o.route_url || o.source_url)) {
+              secondBtn = h('button', { class: 'btn', type: 'button' }, 'Save to Strava / Garmin');
+              secondBtn.addEventListener('click', () => {
+                sendUserMessage(
+                  'Please save this route to my Strava or Garmin Connect so it syncs to my bike computer: ' + (o.route_url || o.source_url) + ' ("' + o.title + '").',
+                  secondBtn
+                );
+              });
+            }
+
+            const stats = [
+              o.workout_date || o.date || null,
+              o.distance_mi != null ? o.distance_mi + ' mi' : null,
+              o.elevation_ft != null ? '+' + o.elevation_ft.toLocaleString() + ' ft' : null,
+              o.start_time || null,
+            ].filter(Boolean).join(' · ');
+
+            return h('div', { class: 'plan-card' }, [
+              h('div', { class: 'plan-head' }, [
+                h('h2', { class: 'plan-title' }, o.title),
+                h('span', { class: 'kind-badge ' + o.option_kind }, kindLabel(o.option_kind)),
+              ]),
+              stats ? h('div', { class: 'plan-leg-meta' }, stats + (o.organizer ? ' · ' + o.organizer : '')) : null,
+              o.why_it_fits ? h('div', { class: 'why-line' }, o.why_it_fits) : null,
+              h('div', { class: 'ride-actions' }, [pickBtn, secondBtn]),
+            ]);
+          }))
+        );
+      }
+
+      nodes.push(h('div', { class: 'actions' }, [makePreviewBtn('Turn on Wed preview')]));
+      return h('div', { class: 'stack' }, nodes);
+    }
+
+    // 5. Empty state
+    setPill('No matches', 'gold');
+    const widenBtn = h('button', { class: 'btn primary', type: 'button' }, 'Widen to 30 days');
+    widenBtn.addEventListener('click', () => {
+      sendUserMessage(
+        'Pedal Crew: widen ' + (p.strict_ride_type || '') + ' ride options near ' + (p.city || 'me') + ' to the next 30 days and include solo routes.',
+        widenBtn
+      );
+    });
+    return h('div', { class: 'stack' }, [
+      h('div', null, [
+        h('p', { class: 'kicker' }, (p.city || 'Local') + ' · ' + rideTypeLabel(p.strict_ride_type)),
+        h('h1', null, 'No matching rides found'),
+        h('p', { class: 'lead' }, 'No dated ' + (p.strict_ride_type || '') + ' rides matched this window near ' + (p.city || 'you') + '.'),
+      ]),
+      h('div', { class: 'actions' }, [widenBtn, makePreviewBtn('Turn on Wed preview')]),
+    ]);
+  }
+
   function renderExportReady(p) {
     setPill('Valid 24 hours', 'accent');
     const c = p.counts || {};
@@ -2567,6 +2897,7 @@ const CLIENT_SCRIPT = `
     'sources-status': renderSourcesStatus,
     'preferences-saved': renderPreferencesSaved,
     'local-rides': renderLocalRides,
+    'ride-options': renderRideOptions,
     'export-ready': renderExportReady,
     'delete-warning': renderDeleteWarning,
     deleted: renderDeleted,
@@ -2695,7 +3026,87 @@ export function renderMcpViewHtml(slug: McpViewSlug): string {
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <title>${escapeHtml(def.title)} — ${escapeHtml(BRAND.name)}</title>
-<style>${SHARED_CSS}</style>
+<style>${SHARED_CSS}
+  .plan-card {
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--surface-2);
+    padding: 13px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .plan-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .plan-title {
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--text);
+    margin: 0;
+  }
+  .plan-leg {
+    border-top: 1px solid var(--border);
+    padding-top: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .plan-leg-top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 13px;
+  }
+  .plan-leg-day {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--accent);
+    margin-right: 6px;
+  }
+  .plan-leg-title {
+    font-weight: 600;
+    color: var(--text);
+  }
+  .plan-leg-meta {
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .why-line {
+    font-size: 12px;
+    color: var(--text-soft, var(--muted));
+    line-height: 1.4;
+  }
+  .kind-badge {
+    display: inline-flex;
+    align-items: center;
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    padding: 2px 7px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    color: var(--muted);
+    background: var(--surface);
+    white-space: nowrap;
+  }
+  .kind-badge.organized { color: #f59e0b; border-color: rgba(245, 158, 11, 0.35); }
+  .kind-badge.club { color: #38bdf8; border-color: rgba(56, 189, 248, 0.35); }
+  .kind-badge.solo { color: #34d399; border-color: rgba(52, 211, 153, 0.35); }
+  .type-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+</style>
 </head>
 <body data-view="${escapeHtml(slug)}">
   <main class="shell" aria-label="${escapeHtml(def.title)}">
