@@ -589,12 +589,47 @@ function PhoneFrame({
           <StepScene index={stepIndex} animate={animate} />
         </div>
 
-        {/* Bottom iOS composer (chat scenes) + Home indicator bar */}
+        {/* Authentic iOS bottom chrome per screen type */}
         {step.chrome === 'chat' && (
           <div className="ios-composer" aria-hidden="true">
             <span className="ios-composer-plus">+</span>
             <span className="ios-composer-input">Message your coach…</span>
             <span className="ios-composer-send">↑</span>
+          </div>
+        )}
+
+        {step.chrome === 'mail' && (
+          <div className="ios-mail-toolbar" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 18 18" fill="none">
+              <path d="M3.5 3.5V14.5M3.5 4.2H13.2L11.4 7.4L13.2 10.6H3.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            <svg width="16" height="16" viewBox="0 0 18 18" fill="none">
+              <rect x="2.5" y="3.5" width="13" height="3.2" rx="1" stroke="currentColor" strokeWidth="1.4" />
+              <path d="M4 6.7V13.5C4 14.1 4.5 14.5 5 14.5H13C13.5 14.5 14 14.1 14 13.5V6.7M7.2 9.8H10.8" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+            </svg>
+            <svg width="16" height="16" viewBox="0 0 18 18" fill="none">
+              <path d="M7.5 5.2L3.2 9L7.5 12.8M3.8 9H11.5C13.3 9 14.8 10.3 14.8 12.2V13.2" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            <svg width="16" height="16" viewBox="0 0 18 18" fill="none">
+              <path d="M10.5 3.5H4.5C3.9 3.5 3.5 3.9 3.5 4.5V13.5C3.5 14.1 3.9 14.5 4.5 14.5H13.5C14.1 14.5 14.5 14.1 14.5 13.5V7.5M13.8 3.2L14.8 4.2L9.2 9.8L7.4 10.2L7.8 8.4L13.8 3.2Z" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </div>
+        )}
+
+        {step.chrome === 'lockscreen' && (
+          <div className="ios-lock-bottom-actions" aria-hidden="true">
+            <span className="ios-lock-circle-btn">
+              <svg width="14" height="16" viewBox="0 0 14 18" fill="none">
+                <path d="M4.5 2H9.5L10.5 5.5L9 7.2V15.5C9 16.1 8.6 16.5 8 16.5H6C5.4 16.5 5 16.1 5 15.5V7.2L3.5 5.5L4.5 2Z" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+                <circle cx="7" cy="10.2" r="0.9" fill="currentColor" />
+              </svg>
+            </span>
+            <span className="ios-lock-circle-btn">
+              <svg width="16" height="14" viewBox="0 0 18 15" fill="none">
+                <path d="M2.5 5C2.5 4.2 3.2 3.5 4 3.5H5.6L6.7 2H11.3L12.4 3.5H14C14.8 3.5 15.5 4.2 15.5 5V12C15.5 12.8 14.8 13.5 14 13.5H4C3.2 13.5 2.5 12.8 2.5 12V5Z" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+                <circle cx="9" cy="8.5" r="2.6" stroke="currentColor" strokeWidth="1.3" />
+              </svg>
+            </span>
           </div>
         )}
 

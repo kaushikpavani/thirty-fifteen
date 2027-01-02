@@ -1654,15 +1654,15 @@ img {
 /* Right Sticky Stage */
 .ds-stage-col {
   position: sticky;
-  top: 84px;
+  top: 78px;
   align-self: start;
 }
 
 .ds-stage {
   position: relative;
   border-radius: 36px;
-  padding: 28px 26px;
-  min-height: 700px;
+  padding: 22px 24px;
+  min-height: 742px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1752,24 +1752,25 @@ img {
 
 .iphone-shell {
   position: relative;
-  width: 100%;
-  max-width: 342px;
-  padding: 9px;
+  width: 320px;
+  max-width: 100%;
+  aspect-ratio: 9 / 19.5;
+  padding: 5.5px;
   border-radius: 52px;
   background: linear-gradient(
     145deg,
-    #3d4149 0%,
-    #1f2228 24%,
-    #15171c 56%,
-    #2e3239 86%,
-    #454952 100%
+    #424750 0%,
+    #21252b 24%,
+    #15181d 56%,
+    #30343c 86%,
+    #4a4f59 100%
   );
   box-shadow:
-    0 34px 70px rgba(0, 0, 0, 0.78),
-    0 12px 26px rgba(0, 0, 0, 0.52),
-    0 0 0 1px rgba(255, 255, 255, 0.22),
-    inset 0 1px 1.5px rgba(255, 255, 255, 0.34),
-    inset 0 -1px 2px rgba(0, 0, 0, 0.75);
+    0 34px 72px rgba(0, 0, 0, 0.8),
+    0 12px 26px rgba(0, 0, 0, 0.54),
+    0 0 0 1px rgba(255, 255, 255, 0.24),
+    inset 0 1px 1.2px rgba(255, 255, 255, 0.36),
+    inset 0 -1px 1.8px rgba(0, 0, 0, 0.78);
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", var(--font-inter), sans-serif;
   letter-spacing: -0.012em;
 }
@@ -1807,17 +1808,19 @@ img {
   height: 68px;
 }
 
-/* Inner OLED screen with accurate nested squircle radius */
+/* Inner OLED screen with razor-thin bezel & concentric nested radius */
 .iphone-screen {
   position: relative;
-  min-height: 626px;
-  border-radius: 43px;
+  width: 100%;
+  height: 100%;
+  border-radius: 46.5px;
   background: #090d14;
   box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.08),
-    0 0 0 2px #030406;
+    inset 0 0 0 2.5px #030406,
+    inset 0 0 0 3.4px rgba(255, 255, 255, 0.08);
   display: flex;
   flex-direction: column;
+  justify-content: space-between;
   overflow: hidden;
 }
 
@@ -1872,15 +1875,15 @@ img {
 
 .ios-dynamic-island {
   position: relative;
-  width: 94px;
-  height: 25px;
+  width: 90px;
+  height: 24px;
   border-radius: 999px;
   background: #000000;
   box-shadow: inset 0 0 0 0.75px rgba(255, 255, 255, 0.08);
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  padding-right: 9px;
+  padding-right: 8px;
 }
 
 .ios-island-lens {
@@ -1907,17 +1910,23 @@ img {
   letter-spacing: -0.01em;
 }
 
-/* iOS Chat Bar */
+/* iOS Liquid Glass Floating Chat Pill Header */
 .ios-chat-bar {
   position: relative;
   z-index: 3;
   display: grid;
-  grid-template-columns: 28px 1fr 28px;
+  grid-template-columns: 26px 1fr 26px;
   align-items: center;
-  padding: 5px 16px 9px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
-  background: rgba(12, 17, 25, 0.78);
-  backdrop-filter: blur(14px);
+  margin: 2px 12px 6px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.11) 0%, rgba(255, 255, 255, 0.035) 100%);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.15),
+    0 8px 20px rgba(0, 0, 0, 0.32);
 }
 
 .ios-back-chevron {
@@ -1952,16 +1961,23 @@ img {
   color: var(--muted);
 }
 
-/* iOS Mail Bar */
+/* iOS Liquid Glass Floating Mail Pill Header */
 .ios-mail-bar {
   position: relative;
   z-index: 3;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 5px 16px 9px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
-  background: rgba(12, 17, 25, 0.85);
+  margin: 2px 12px 6px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.11) 0%, rgba(255, 255, 255, 0.035) 100%);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.15),
+    0 8px 20px rgba(0, 0, 0, 0.32);
 }
 
 .ios-back-link {
@@ -1995,7 +2011,7 @@ img {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 6px 0 4px;
+  padding: 12px 0 8px;
   text-shadow: 0 2px 14px rgba(0, 0, 0, 0.45);
 }
 
@@ -2007,11 +2023,14 @@ img {
 }
 
 .ios-lock-time {
-  font-size: 54px;
-  font-weight: 700;
-  line-height: 0.98;
+  font-size: 60px;
+  font-weight: 600;
+  line-height: 0.96;
   letter-spacing: -0.04em;
-  color: #ffffff;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.98) 0%, rgba(226, 232, 240, 0.78) 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 4px 16px rgba(0, 0, 0, 0.52));
   font-variant-numeric: tabular-nums;
 }
 
@@ -2029,15 +2048,16 @@ img {
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  padding: 10px 12px;
-  border-radius: 18px;
-  background: rgba(28, 34, 46, 0.72);
-  backdrop-filter: blur(22px) saturate(160%);
-  -webkit-backdrop-filter: blur(22px) saturate(160%);
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  padding: 11px 12px;
+  border-radius: 20px;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.13) 0%, rgba(255, 255, 255, 0.045) 100%);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  border: 0.5px solid rgba(255, 255, 255, 0.2);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.2),
-    0 12px 26px rgba(0, 0, 0, 0.42);
+    inset 0 1px 0 rgba(255, 255, 255, 0.32),
+    inset 1px 0 0 rgba(255, 255, 255, 0.14),
+    0 14px 30px rgba(0, 0, 0, 0.44);
 }
 
 .ios-notif-body {
@@ -2120,14 +2140,16 @@ img {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 9px 11px;
-  border-radius: 16px;
-  background: rgba(18, 28, 38, 0.86);
-  backdrop-filter: blur(20px);
-  border: 1px solid rgba(0, 241, 159, 0.34);
+  padding: 9px 12px;
+  border-radius: 18px;
+  background: linear-gradient(135deg, rgba(0, 241, 159, 0.13) 0%, rgba(255, 255, 255, 0.05) 100%);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  border: 0.5px solid rgba(0, 241, 159, 0.36);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.16),
-    0 10px 24px rgba(0, 0, 0, 0.45);
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    inset 1px 0 0 rgba(255, 255, 255, 0.12),
+    0 12px 26px rgba(0, 0, 0, 0.44);
 }
 
 .ios-garmin-badge {
@@ -2191,15 +2213,20 @@ img {
   box-shadow: 0 4px 12px rgba(10, 132, 255, 0.28);
 }
 
-/* iOS Composer & Home Indicator */
+/* iOS Liquid Glass Floating Composer & Home Indicator */
 .ios-composer {
   position: relative;
   z-index: 3;
-  margin: 0 12px 6px;
-  padding: 6px 8px 6px 9px;
+  margin: 0 12px 5px;
+  padding: 6px 7px 6px 9px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.11) 0%, rgba(255, 255, 255, 0.035) 100%);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.16),
+    0 8px 20px rgba(0, 0, 0, 0.34);
   display: flex;
   align-items: center;
   gap: 8px;
@@ -2237,10 +2264,55 @@ img {
   font-weight: 800;
 }
 
+.ios-mail-toolbar {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 16px 4px;
+  padding: 9px 20px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.11) 0%, rgba(255, 255, 255, 0.035) 100%);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.16),
+    0 8px 20px rgba(0, 0, 0, 0.36);
+  color: #38bdf8;
+}
+
+.ios-lock-bottom-actions {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 28px 2px;
+}
+
+.ios-lock-circle-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.18) 0%, rgba(255, 255, 255, 0.05) 100%);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.36),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.2),
+    0 8px 18px rgba(0, 0, 0, 0.38);
+  color: rgba(255, 255, 255, 0.95);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .ios-home-bar-wrap {
   position: relative;
   z-index: 3;
-  padding: 6px 0 8px;
+  padding: 5px 0 8px;
   display: flex;
   justify-content: center;
 }
@@ -2897,14 +2969,15 @@ img {
     justify-content: center;
   }
   .ds-mobile-phone-wrap .iphone-shell {
-    width: calc(100% - 8px);
-    max-width: 396px;
-    padding: 8px;
-    border-radius: 46px;
+    width: 312px;
+    max-width: calc(100% - 8px);
+    aspect-ratio: 9 / 19.5;
+    padding: 5.5px;
+    border-radius: 50px;
   }
   .ds-mobile-phone-wrap .iphone-screen {
-    min-height: 0;
-    border-radius: 38px;
+    height: 100%;
+    border-radius: 44.5px;
   }
   .ds-mobile-phone-wrap .iphone-body {
     padding: 13px 14px 10px;
